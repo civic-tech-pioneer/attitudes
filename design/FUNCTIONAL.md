@@ -1,0 +1,89 @@
+# Attitudes: functional
+
+What the attitude layer does, without technology. `VISION.md` says why,
+`TECHNICAL.md` how.
+
+## 1. Terms
+
+| Term | Meaning |
+|---|---|
+| author | Who holds an attitude: a participant, or an agent voice. |
+| agent voice | An agent that states in its own name, with the participant behind it, such as "rater (Claude) for Alice". |
+| subject | What an attitude is about: an item, an option, a claim, an edge between claims, a dimension. It has a type, a title and the capability that made it. |
+| attitude | One author's stance on one subject, of one kind: a credence, a rating, a preference of one subject over another. |
+| kind | An attitude type a capability defines, such as `rating.score`. |
+| current attitude | An author's newest attitude of a kind on a subject. Older ones are history. |
+| draft | An attitude an agent proposed in its participant's name, not yet confirmed. |
+| space | A set of subjects and the authors whose attitudes on them count: one participant and their agents (stage 2), or a group (stage 5). |
+| aggregate | A value computed from the current attitudes of a space, such as a mean rating or a claim's credence. |
+| lens | A reader's choice of whose attitudes an aggregate counts and how much: people only, agents only, both, minus authors the reader dropped. |
+| worklist | An aggregate that lists what is still needed: a subject unrated, a split rating, a crux. |
+| role | An agent profile that takes items from a worklist and states or drafts attitudes for them. |
+
+## 2. Requirements
+
+### 2.1 Subjects
+
+- **F-SUB-1** A capability creates a subject in a space, with a type and a title.
+- **F-SUB-2** Any capability can refer to a subject that another one made, and both see the same subject.
+- **F-SUB-3** A subject can name other subjects (a comparison names two, an edge names its ends).
+
+### 2.2 Attitudes
+
+- **F-ATT-1** An author states an attitude of a kind on a subject. It replaces that author's earlier attitude of the kind on the subject.
+- **F-ATT-2** An author can retract an attitude.
+- **F-ATT-3** Each attitude records its provenance: which capability, which role or page, and what it was based on (a transcript line, a comparison, another subject).
+- **F-ATT-4** The participant sees every attitude in the space with its author, and can sort it by author.
+
+### 2.3 People and agents
+
+- **F-AGT-1** An agent states attitudes in its own voice, always labelled as an agent.
+- **F-AGT-2** An agent can instead draft an attitude in its participant's name. It counts as the participant's only after the participant confirms it, and stays marked "agent-assisted".
+- **F-AGT-3** The participant can confirm, change or drop drafts one by one or as a list.
+- **F-AGT-4** The participant can mute an agent voice in a space; its attitudes then count nowhere.
+
+### 2.4 Aggregates and lenses
+
+- **F-AGG-1** An aggregate gives the same value on every home that holds the same attitudes.
+- **F-AGG-2** Every aggregate can be read through a lens, and shows which lens it used.
+- **F-AGG-3** Every aggregate can show the attitudes it came from.
+- **F-AGG-4** An aggregate of one capability can be the input of another (a credence feeding a rating).
+
+### 2.5 Worklists
+
+- **F-WRK-1** Each capability gives a worklist per space: the item, what is needed, why, and how much it matters.
+- **F-WRK-2** People and roles read the same worklist.
+- **F-WRK-3** A taker can claim an item so others skip it; a claim lapses after a time.
+- **F-WRK-4** A role only takes items the participant allowed it, within the agent layer's limits.
+
+### 2.6 Safety
+
+- **F-SAF-1** A capability reads and writes only the kinds it declared, in spaces the participant granted it.
+- **F-SAF-2** Everything works offline in stages 2 to 4.
+
+### 2.7 Showcase pages
+
+Every capability's page meets these; each capability adds its own in its
+`FUNCTIONAL.md`.
+
+- **F-SHW-1** The page starts a demo in one click: seeded subjects and the capability's agent roles, in a space of its own that the participant can delete.
+- **F-SHW-2** The page updates live as attitudes arrive, and animates each change of an aggregate, so a viewer sees what moved it.
+- **F-SHW-3** Every number opens to the attitudes behind it, with author, voice and provenance (F-AGG-3).
+- **F-SHW-4** The lens switch (people, agents, both) sits on every view, and switching animates the change.
+- **F-SHW-5** The worklist is always visible, and a person can take an item from it in place.
+- **F-SHW-6** An inside view shows the aggregates as a graph: which aggregate reads which, and the attitudes flowing in, as ComputeNet's inspector did.
+- **F-SHW-7** People and agent voices look different everywhere, and the difference does not rely on color alone.
+- **F-SHW-8** The pages work by keyboard and at phone width, and share one look across capabilities.
+
+## 3. Journeys
+
+**Alice and two agents rate.** Alice opens a space "Q1 backlog" with twelve
+items. She lets the rater role run with two profiles. Within a minute each
+item has two agent ratings, labelled. She rates the four she knows best.
+The aggregate under the lens "people and agents" puts item 7 on top; under
+"people only" it is item 3. She opens item 7, sees both agents rated it 8
+on urgency, disagrees, and rates it 4.
+
+**A draft from an agent.** The extractor role reads Alice's meeting notes and
+drafts "Alice: support for 'ship weekly'". Alice confirms it; it becomes her
+attitude, marked agent-assisted.

@@ -1,0 +1,153 @@
+# Attitudes: technical
+
+How the attitude layer does what `FUNCTIONAL.md` says. Interface names are
+proposals until the mod is adopted; section 9 holds the open questions.
+
+## 1. Two parts
+
+- **The mod** `attitudes`: the store of subjects and attitudes per space,
+  drafts, lenses, worklist claims, `changed` events, and later sharing. One
+  instance per home; capabilities call it.
+- **The crate** `attitudes-agg`: the aggregate contract, the recompute
+  engine and the test oracle. Each capability mod links it and computes its
+  own aggregates from what it reads. A watane mod cannot run another mod's
+  code, so the engine travels as a library, not as a service.
+
+```
+capability mods ── draft/state/read ──► attitudes (store, lenses, events)
+      │ link
+      └── attitudes-agg (contract; recompute engine; later the incremental one)
+```
+
+## 2. Subjects
+
+| Field | Meaning |
+|---|---|
+| `id` | `<type>:<key>`; the key is a content hash where two authors must meet on one subject (a claim's canonical text), else random |
+| `type` | owned by one capability: `item`, `rating.dimension`, `deliberation.claim`, `deliberation.edge`, … |
+| `title`, `body` | text, at most 1 KiB and 8 KiB |
+| `refs` | other subject ids, ordered (an edge's source and target, a comparison's pair) |
+| `origin` | the capability and space that made it |
+
+A subject is immutable. A changed title is a new attitude of kind
+`subject.title` by its author, so wording disagreements stay visible.
+
+## 3. Attitudes
+
+| Field | Meaning |
+|---|---|
+| `author` | participant key, and a voice: `self`, or `agent:<role>/<profile>` |
+| `subject` | a subject id |
+| `kind` | `<capability>.<name>`, declared by the capability |
+| `value` | CBOR, at most 4 KiB, validated by the kind's capability; numbers are integers (per-mille, milli-points) so every home computes the same |
+| `prov` | capability, page or role, and source refs (subject ids, transcript lines) |
+| `seq` | the position in the author's own log |
+| `state` | `stated`, or `draft` (an agent's proposal in its participant's name) |
+
+Current attitude = the newest `stated` per (author, voice, subject, kind).
+Each author's log is totally ordered, so there is no merge rule and no
+conflict: disagreement between authors is the data.
+
+## 4. The aggregate contract (L2)
+
+```
+Aggregate<In, Out>:
+  name, version              // a change of arithmetic is a new version, as ComputeNet's ai:…-1 raters
+  reads: kinds and subject types
+  fn(attitudes: current, lens, inputs: other aggregates) -> Out   // pure, deterministic
+```
+
+- **Batch equals incremental.** For every time t, an engine's output equals
+  `fn` over the current attitudes at t. The recompute engine is `fn` itself
+  and is the oracle; any other engine is tested against it on seeded
+  random logs, as ComputeNet tested incremental against batch.
+- **A DAG between aggregates.** One aggregate may read others (F-AGG-4).
+  Cycles exist only inside one aggregate (deliberation's argument cycles)
+  and must quiesce there.
+- **Lenses are parameters,** never stored state: `{voices: people | agents
+  | both, weights per author or voice, dropped authors}`. The reader's
+  lens is private storage.
+- **Worklists are aggregates** with output `[(subject, need, reason,
+  priority)]`, so they obey the same contract and tests.
+
+The incremental engine is ComputeNet's (`../computenet-next`: signed deltas
+with time and frontiers, cells, regions). These aggregates become its
+stacked application: its acceptance scenarios are this contract's.
+
+## 5. Roles
+
+A role is a profile on the agent layer (`../agentic-harness`) plus:
+which worklist it takes from, which kinds it may write, and whether it
+states in its own voice or drafts. A capability ships its roles; the
+participant enables each per space. Roles claim worklist items
+(`F-WRK-3`), so two roles and a person do not do the same work.
+
+## 6. Pages
+
+- **One kit.** A shared UI kit (tokens, components for subjects, authors
+  and voices, lens switch, worklist, provenance popover, the inside view)
+  lives in this repository and is copied into each capability's `ui/` at
+  build, the way `wit/deps` is. A watane page calls only its own mod's
+  logic and cannot embed another mod's page (`spec/FUNCTIONAL.md` F-RUN-4),
+  so an app such as triage composes capabilities by rendering the kit's
+  components over data it reads through their interfaces.
+- **Design first.** Each page gets a design brief and canvas before its
+  build slice, as watane's own UIs do (`spec/design/`), and is checked
+  against it.
+  The canvas: ["Collective capabilities: showcase pages"](https://claude.ai/artifact/C4BjPjTToba2GCiY6XLvBm),
+  with the kit and the rating, ranking and deliberation pages (2026-11-30).
+- **Stack.** The kit and the pages are SolidJS built with Vite, as
+  ComputeNet's agora UI; each page's `ui/` holds the built bundle. Decided
+  by the human, 2026-11-30.
+- **Demo seed.** Each capability ships a seed: subjects, a short script of
+  role runs, and a recorded cassette of agent answers, so the demo also
+  runs in a preview with no agent plan (`spec/FUNCTIONAL.md` F-MAKE-4).
+- **Live.** Pages listen to `changed` and recompute; aggregates carry their
+  previous value so the page can animate the difference.
+
+## 7. The interface
+
+`attitudes.wit` (proposal):
+
+- `subject(space, type, title, body, refs) -> id`, `get(id)`.
+- `state(space, subject, kind, value, prov, voice)`, `draft(...)`,
+  `retract(space, subject, kind, voice)`.
+- `current(space, kinds, subjects?) -> list<attitude>`; `drafts(space)`.
+- `confirm(drafts)`: shown in the attitudes page, never by the caller.
+- `claim(space, worklist, item, ttl)`, `claims(space)`.
+- event `changed(space, kinds)`.
+
+## 8. Sharing (stage 5)
+
+The earlier `circle` design, unchanged in substance: a shared space is a
+circle of members, each with a per-member log; current = newest per
+author; membership = convener's invites ∩ joins − leaves − removals. A
+share is one signed batch the participant confirms. Agent voices travel
+inside the participant's batch.
+
+What sharing needs from watane, each a V7 ask:
+
+| # | Need | Today |
+|---|---|---|
+| W1 | sign a batch with the identity after the participant confirms it | host signs only `dist` kinds (`spec/TECHNICAL.md` W15) |
+| W2 | publish files beside the own channel, and read them from a followed one | publication writes packages and the channel only (F-PUB-3) |
+| W3 | verify a statement against a channel key | not offered |
+| W4 | mod-defined kinds on the step 8 data plane | "kinds that mods define wait for the step of V7" (`spec/PEERS.md`) |
+
+## 9. Open questions
+
+- **Q1 Engine language.** Proposed: the crate is Rust (watane mods are Rust
+  in wasm), and `../computenet-next`'s Python model stays the reference
+  spec it is checked against. This shapes computenet-next; the human
+  decides.
+- **Q2 Agent voices when shared.** Inside the participant's confirmed batch
+  (stage 5 default), or a delegated key that publishes without asking.
+  The second weakens a security check: the human decides.
+- **Q3 Where the log lives when shared.** Beside the channel (default), or
+  in it, which goes against V7's "watane itself does not carry these
+  statements".
+- **Q4 Public until private.** Shared spaces are public until watane has
+  private channels.
+- **Q5 One store or per capability.** Default one `attitudes` mod, so
+  subjects travel (A2). Per-capability stores would need a cross-mod
+  subject scheme instead.
