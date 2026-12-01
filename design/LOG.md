@@ -1,5 +1,14 @@
 # Design change log
 
+## 2026-12-01: who guarantees a statement's source (Q6)
+
+The human, 2026-12-01: "So, this is where we have to emphasize the previous rule: This is primarily a capability layer. We have to offer other mods the ability to write statements, either from agents or from the humans. Guarantees that the source is one particular (ai/human) agent don't have to live in one particular mod. They just need to be guaranteed _somewhere_ , and that somewhere isn't yet defined." And: "team rules should go always in the repo ... So this should be clarified in the specification itself."
+
+- TECHNICAL 9 Q6 added (open; the human decides, a security check): where the source guarantee lives; options A, B, C from the collective-stack ledger (D-AUTH, consults of watane and attitudes).
+- TECHNICAL 7: "only the attitudes page may state or retract as `self`" marked interim until Q6; level unchanged (must), no check weakened.
+- Proposed to the human, not written: a VISION sentence (capability layer; other mods write as the person or an agent; the source is guaranteed) and FUNCTIONAL F-AGT-6 under it. Waiting on the human.
+- spec-adopt has not run; spec-lint findings remain warnings.
+
 ## 2026-12-01: Drift, the house style
 
 The human, 2026-12-01: one house style, named Drift, for watane and every mod: slick lines, soft corners (12 px cards, 8 px controls), aurora ground with glass cards, a lit top edge and a 15% coloured glow, Geist for text and Space Mono for numbers and labels, cool neutrals and a peach-lilac-mint gradient, applied consistently across the app and its mods.

@@ -229,7 +229,9 @@ another role can take an item while its prior claim is still live.
   states it; capability and agent calls specify a basis explicitly.
 - Attitudes derives voice from the authenticated host caller identity and
   rejects a mismatched voice argument. Only the attitudes page may state or
-  retract as `self`. A direct mod call uses `agent:<full mod identity>`;
+  retract as `self` (interim, until Q6 is decided: the host caller identity
+  names only the immediate caller, so a call from another mod cannot show
+  that the participant made it). A direct mod call uses `agent:<full mod identity>`;
   a declared role uses `agent:<identity>/<role>/<profile>`. MCP agents reach a capability through its tools; C1 sees the
   capability's authenticated mod identity. The capability may state in its
   mod voice or draft for the participant, whose confirmation happens on the page.
@@ -290,6 +292,19 @@ What sharing needs from watane, each a V7 ask:
   statements".
 - **Q4 Public until private.** Shared spaces are public until watane has
   private channels.
+- **Q6 Who guarantees a statement's source.** Attitudes is a capability
+  layer: other mods are to write statements as the participant or as an
+  agent, and the guarantee that the named source is the real one may live
+  outside attitudes. Where it lives is open; the human decides (a security
+  check). Options (collective-stack ledger, D-AUTH): (A) the watane host
+  exposes where a call chain began (the page of mod X, an agent, the host,
+  a mod's logic), copied across nested calls; attitudes accepts `self` from
+  a call that began on X's own page once the participant approved X for
+  that space on the attitudes page, and stamps how the voice was
+  established into `prov`; (B) A plus a per-call proof of the participant's
+  input that the app shell mints; (C) attitudes alone, a labelled
+  "self (claimed by X)" voice, which guarantees nothing. Until decided, the
+  rule of section 7 holds and other mods draft.
 - **Q5 One store or per capability.** Default one `attitudes` mod, so
   subjects travel (A2). Per-capability stores would need a cross-mod
   subject scheme instead.
