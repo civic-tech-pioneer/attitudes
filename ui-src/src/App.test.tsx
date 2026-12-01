@@ -16,7 +16,7 @@ const button = (label: string) => Array.from(document.querySelectorAll('button')
 
 afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); });
 
-test('actions stay bound to the loaded space', async () => {
+test('ac2 owner review uses kit while actions stay bound to the loaded space', async () => {
   const calls: { name: string; args: unknown }[] = [];
   window.watane = {
     call: async (name, args) => {
@@ -34,6 +34,8 @@ test('actions stay bound to the loaded space', async () => {
   await vi.waitFor(() => expect(button('Approve selected').disabled).toBe(false));
   expect(host.textContent).toContain('Basis');
   expect(host.textContent).toContain('assessment');
+  expect(host.textContent).toContain('Agent voice');
+  expect(host.querySelector('table')).not.toBeNull();
   const input = document.querySelector('#space') as HTMLInputElement;
   input.value = 'b';
   input.dispatchEvent(new Event('input', { bubbles: true }));
