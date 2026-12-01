@@ -9,13 +9,16 @@ proposals until the mod is adopted; section 9 holds the open questions.
   drafts, lenses, worklist claims, `changed` events, and later sharing. One
   instance per home; capabilities call it.
 - **The crate** `attitudes-agg`: the aggregate contract, the recompute
-  engine and the test oracle. Each capability mod links it and computes its
-  own aggregates from what it reads. A watane mod cannot run another mod's
-  code, so the engine travels as a library, not as a service.
+  engine and the test oracle. Each capability mod copies its source into `logic/src/attitudes_agg/`
+  from a named attitudes commit and computes its own aggregates from what it
+  reads. `scripts/copy-agg.py <commit> <consumer>` writes the copy;
+  `--check` verifies it against that commit in CI. Watane mods cannot link
+  local crates outside watane-dev's allowlist, so the source is copied
+  verbatim with a checked origin commit.
 
 ```
 capability mods ── draft/state/read ──► attitudes (store, lenses, events)
-      │ link
+      │ checked source copy
       └── attitudes-agg (contract; recompute engine; later the incremental one)
 ```
 
@@ -93,6 +96,7 @@ capability gives it: a judge role states assessments. Roles claim worklist items
 
 ## 6. Pages
 
+- **Checked source copies.** The aggregate crate travels as verbatim Rust source into each capability's `logic/src/attitudes_agg/`, with the attitudes origin commit in its header and a CI `--check` against that commit. The UI kit uses the same checked-copy pattern for page source. Consumers run the aggregate oracle against their own engine on seeded logs, comparing every prefix with `Recompute` (section 4).
 - **One kit.** A shared UI kit (tokens, components for subjects, authors
   and voices, lens switch, worklist, provenance popover, the inside view)
   lives in this repository and is copied into each capability's `ui/` at

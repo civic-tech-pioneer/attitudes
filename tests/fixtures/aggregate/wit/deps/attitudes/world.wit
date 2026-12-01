@@ -1,0 +1,9 @@
+package mods:attitudes@0.1.0;
+
+world attitudes {
+  import watane:host/state@0.1.0;
+  import watane:host/caller@0.1.0;
+  import changes;
+  export api;
+  export owner;
+}
