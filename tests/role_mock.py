@@ -33,9 +33,9 @@ def mock_source(dest):
         return Path(source).resolve()
     checkout = dest / 'agentic-harness'
     command('git', 'clone', '--quiet', '--filter=blob:none', MOCK_PR, str(checkout))
-    # The PR ref remains available before merge; main contains the mod after merge.
+    # The source branch remains available before merge; main contains the mod after merge.
     if not (checkout / 'mock/mod.toml').exists():
-        command('git', 'fetch', '--quiet', 'origin', 'pull/223/head')
+        command('git', 'fetch', '--quiet', 'origin', 'slice/S239', cwd=checkout)
         command('git', 'checkout', '--quiet', 'FETCH_HEAD', cwd=checkout)
     return checkout / 'mock'
 
