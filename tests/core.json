@@ -1,6 +1,51 @@
 {
   "steps": [
     {
+      "call": "owner.access",
+      "args": {
+        "space": "demo"
+      },
+      "returns": {
+        "ok": []
+      }
+    },
+    {
+      "call": "owner.approve",
+      "args": {
+        "space": "demo",
+        "identity": "local/rating",
+        "reads": [],
+        "writes": []
+      },
+      "returns": {
+        "err": "declaration_missing"
+      }
+    },
+    {
+      "call": "owner.withdraw",
+      "args": {
+        "space": "demo",
+        "identity": "local/rating"
+      },
+      "returns": {
+        "err": "not_granted"
+      }
+    },
+    {
+      "call": "api.declare",
+      "args": {
+        "reads": [
+          "page#rating.score"
+        ],
+        "writes": [
+          "page#rating.score"
+        ]
+      },
+      "returns": {
+        "err": "caller_not_mod"
+      }
+    },
+    {
       "call": "api.subject",
       "args": {
         "space": "demo",
@@ -15,10 +60,7 @@
       "emits": [
         {
           "event": "changes.changed",
-          "args": {
-            "space": "demo",
-            "kinds": []
-          }
+          "args": {}
         }
       ]
     },
@@ -40,10 +82,7 @@
       "emits": [
         {
           "event": "changes.changed",
-          "args": {
-            "space": "demo",
-            "kinds": []
-          }
+          "args": {}
         }
       ]
     },
@@ -63,7 +102,10 @@
             "item:1",
             "item:1"
           ],
-          "origin": "page"
+          "origin": {
+            "capability": "page",
+            "space": "demo"
+          }
         }
       }
     },
@@ -77,7 +119,6 @@
           42
         ],
         "prov": {
-          "capability": "forged",
           "source": "page"
         },
         "voice": "self"
@@ -88,12 +129,7 @@
       "emits": [
         {
           "event": "changes.changed",
-          "args": {
-            "space": "demo",
-            "kinds": [
-              "rating.score"
-            ]
-          }
+          "args": {}
         }
       ]
     },
@@ -120,7 +156,8 @@
             ],
             "prov": {
               "capability": "page",
-              "source": "page"
+              "source": "page",
+              "space": "demo"
             },
             "seq": 3,
             "state": "stated"
@@ -142,12 +179,7 @@
       "emits": [
         {
           "event": "changes.changed",
-          "args": {
-            "space": "demo",
-            "kinds": [
-              "rating.score"
-            ]
-          }
+          "args": {}
         }
       ]
     },
@@ -178,10 +210,7 @@
       "emits": [
         {
           "event": "changes.changed",
-          "args": {
-            "space": "demo",
-            "kinds": []
-          }
+          "args": {}
         }
       ]
     },

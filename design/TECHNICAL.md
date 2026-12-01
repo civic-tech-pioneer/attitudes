@@ -38,11 +38,13 @@ A subject is immutable. A changed title is a new attitude of kind
 |---|---|
 | `author` | participant key, and a voice: `self`, or `agent:<role>/<profile>` |
 | `subject` | a subject id |
-| `kind` | `<capability>.<name>`, declared by the capability |
+| `kind` | canonical `<full caller identity>#<capability>.<name>`; the latter part is its presentation. The full identity owns a kind it declares for writing, so two publishers with the same slug keep distinct kinds |
 | `value` | CBOR, at most 4 KiB, validated by the kind's capability; numbers are integers (per-mille, milli-points) so every home computes the same |
-| `prov` | capability, page or role, and source refs (subject ids, transcript lines) |
+| `prov` | authenticated caller identity and actual space stamped by attitudes; caller-supplied source refs (subject ids, transcript lines) only explain the attitude and confer no authority |
 | `seq` | the position in the author's own log |
 | `state` | `stated`, or `draft` (an agent's proposal in its participant's name) |
+
+The subject origin is stamped with the authenticated caller identity and actual space. A caller-supplied origin or provenance identity never authorizes a call.
 
 Current attitude = the newest `stated` per (author, voice, subject, kind).
 Each author's log is totally ordered, so there is no merge rule and no
@@ -107,15 +109,33 @@ participant enables each per space. Roles claim worklist items
 
 ## 7. The interface
 
-`attitudes.wit` (proposal):
+`attitudes.wit` is the C1 interface. A capability calls `api`; the participant uses
+`owner` from the attitudes page.
 
-- `subject(space, type, title, body, refs) -> id`, `get(id)`.
-- `state(space, subject, kind, value, prov, voice)`, `draft(...)`,
-  `retract(space, subject, kind, voice)`.
-- `current(space, kinds, subjects?) -> list<attitude>`; `drafts(space)`.
-- `confirm(drafts)`: shown in the attitudes page, never by the caller.
-- `claim(space, worklist, item, ttl)`, `claims(space)`.
-- event `changed(space, kinds)`.
+- `declare(reads: list<kind>, writes: list<kind>)` stores proposed kinds under
+  `watane:host/caller.identity()`. No identity argument is accepted and a
+  declaration grants nothing. A write kind has that exact identity as its owner.
+- The attitudes page calls `owner.access(space)`, `owner.approve(space,
+  identity, reads, writes)` and `owner.withdraw(space, identity)`. Approval is
+  per exact identity and space, for a subset of the declaration. Effective
+  access is the intersection of the current declaration and approval for that
+  operation and space. Missing entries are refused. Widening a declaration
+  does not widen an approval; withdrawal applies to the next call.
+- `subject(space, type, title, body, refs) -> id`, `get(id)`; `state(space,
+  subject, kind, value, prov, voice)`, `draft(...)`, `retract(space, subject,
+  kind, voice)`; `current(space, kinds, subjects?) -> list<attitude>`;
+  `drafts(space)`; `claim(space, worklist, item, ttl)`, `claims(space)`.
+  Subject types and worklist names use canonical kind IDs too. `get(id)` resolves
+  its stored space and kind before checking access. Drafts and claims expose
+  only entries whose stored space and kind the caller may read. Every reference
+  and batch item is checked against its stored space and kind.
+- The participant calls `owner.confirm(space, decisions)` from the attitudes
+  page. Capability callers cannot confirm, approve, withdraw or list grants.
+- Event `changed()` carries no space or kind: watane sends the same event values
+  to every subscriber. Subscribers re-read through checked calls.
+
+An approval is authority for the immediate caller. In a chain such as triage
+calling rating, attitudes sees rating; rating polices its own callers.
 
 ## 8. Sharing (stage 5)
 

@@ -1,6 +1,10 @@
 package mods:attitudes@0.1.0;
 
 interface api {
+  record origin {
+    capability: string,
+    space: string,
+  }
   record subject-record {
     id: string,
     space: string,
@@ -8,10 +12,14 @@ interface api {
     title: string,
     body: string,
     refs: list<string>,
-    origin: string,
+    origin: origin,
+  }
+  record source-provenance {
+    source: string,
   }
   record provenance {
     capability: string,
+    space: string,
     source: string,
   }
   record attitude {
@@ -32,10 +40,11 @@ interface api {
     holder: string,
     expires: u64,
   }
+  declare: func(reads: list<string>, writes: list<string>) -> result<_, string>;
   subject: func(space: string, kind: string, title: string, body: string, refs: list<string>) -> result<string, string>;
   get: func(id: string) -> result<option<subject-record>, string>;
-  state: func(space: string, subject: string, kind: string, value: list<u8>, prov: provenance, voice: string) -> result<string, string>;
-  draft: func(space: string, subject: string, kind: string, value: list<u8>, prov: provenance, voice: string) -> result<string, string>;
+  state: func(space: string, subject: string, kind: string, value: list<u8>, prov: source-provenance, voice: string) -> result<string, string>;
+  draft: func(space: string, subject: string, kind: string, value: list<u8>, prov: source-provenance, voice: string) -> result<string, string>;
   retract: func(space: string, subject: string, kind: string, voice: string) -> result<_, string>;
   current: func(space: string, kinds: list<string>, subjects: option<list<string>>) -> result<list<attitude>, string>;
   drafts: func(space: string) -> result<list<attitude>, string>;
@@ -44,7 +53,16 @@ interface api {
 }
 
 interface owner {
-  use api.{attitude};
+  record access-record {
+    identity: string,
+    declared-reads: list<string>,
+    declared-writes: list<string>,
+    approved-reads: list<string>,
+    approved-writes: list<string>,
+  }
+  access: func(space: string) -> result<list<access-record>, string>;
+  approve: func(space: string, identity: string, reads: list<string>, writes: list<string>) -> result<_, string>;
+  withdraw: func(space: string, identity: string) -> result<_, string>;
   record draft-decision {
     id: string,
     action: string,
@@ -54,5 +72,5 @@ interface owner {
 }
 
 interface changes {
-  changed: func(space: string, kinds: list<string>);
+  changed: func();
 }

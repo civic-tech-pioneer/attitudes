@@ -2,6 +2,8 @@
 #![expect(unsafe_code, reason = "wit-bindgen generates component ABI exports")]
 wit_bindgen::generate!({ path: "../wit", world: "attitudes", generate_all });
 
+mod access;
+
 use exports::mods::attitudes::{api, owner};
 use mods::attitudes::changes;
 use serde_json::{Value, json};
@@ -13,7 +15,9 @@ type Data = Value;
 
 fn load() -> Result<Data, String> {
     match state::get("attitudes-v1") {
-        None => Ok(json!({"next": 1, "subjects": [], "logs": [], "claims": []})),
+        None => Ok(
+            json!({"next": 1, "subjects": [], "logs": [], "claims": [], "declarations": {}, "approvals": {}}),
+        ),
         Some(bytes) => serde_json::from_slice(&bytes).map_err(|_| "corrupt_store".into()),
     }
 }
@@ -72,6 +76,7 @@ fn api_attitude(entry: &Data) -> Result<api::Attitude, String> {
         value: bytes(entry, "value")?,
         prov: api::Provenance {
             capability: owned(&entry["prov"], "capability")?,
+            space: owned(&entry["prov"], "space")?,
             source: owned(&entry["prov"], "source")?,
         },
         seq: entry["seq"].as_u64().ok_or("corrupt_store")?,
@@ -79,9 +84,8 @@ fn api_attitude(entry: &Data) -> Result<api::Attitude, String> {
     })
 }
 
-fn authorize(_space: &str, _kinds: &[String], _write: bool) -> Result<(), String> {
-    // S236-7 supplies the provider-owned kind and space grant check here.
-    Ok(())
+fn authorize(space: &str, kinds: &[String], write: bool) -> Result<(), String> {
+    access::require(&load()?, &caller::identity(), space, kinds, write)
 }
 
 fn now_ms() -> Result<u64, String> {
@@ -89,15 +93,6 @@ fn now_ms() -> Result<u64, String> {
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|_| "clock_error")?;
     u64::try_from(elapsed.as_millis()).map_err(|_| "clock_error".into())
-}
-
-fn caller_name() -> Result<String, String> {
-    let who = caller::who();
-    if who.is_empty() {
-        Err("caller_unknown".into())
-    } else {
-        Ok(who)
-    }
 }
 
 fn validate_voice(caller: &str, voice: &str, draft: bool) -> Result<(), String> {
@@ -119,7 +114,7 @@ fn append(
     subject: String,
     kind: String,
     value: Vec<u8>,
-    prov: api::Provenance,
+    prov: api::SourceProvenance,
     voice: String,
     state_name: &str,
 ) -> Result<String, String> {
@@ -132,22 +127,24 @@ fn append(
         return Err("invalid_kind".into());
     }
     let mut data = load()?;
-    if !array(&data, "subjects")?
+    let subject_entry = array(&data, "subjects")?
         .iter()
-        .any(|s| s["id"] == subject && s["space"] == space)
-    {
+        .find(|s| s["id"] == subject)
+        .ok_or("subject_missing")?;
+    if subject_entry["space"] != space {
         return Err("subject_missing".into());
     }
+    authorize(&space, &[owned(subject_entry, "kind")?], false)?;
     let seq = next(&mut data)?;
     let id = format!("a:{seq}");
     let author = "self";
     let entry = json!({"id": id, "space": space, "author": author, "voice": voice,
         "subject": subject, "kind": kind, "value": value,
-        "prov": {"capability": caller_name()?, "source": prov.source},
+        "prov": {"capability": caller::identity(), "space": space, "source": prov.source},
         "seq": seq, "state": state_name});
     array_mut(&mut data, "logs")?.push(entry);
     save(&data)?;
-    changes::changed(&space, &[kind]);
+    changes::changed();
     Ok(id)
 }
 
@@ -158,6 +155,14 @@ fn claim_active(claim: &Data, now: u64) -> bool {
 }
 
 impl api::Guest for Mod {
+    fn declare(reads: Vec<String>, writes: Vec<String>) -> Result<(), String> {
+        let mut data = load()?;
+        access::declare(&mut data, &caller::identity(), reads, writes)?;
+        save(&data)?;
+        changes::changed();
+        Ok(())
+    }
+
     fn subject(
         space: String,
         kind: String,
@@ -165,7 +170,7 @@ impl api::Guest for Mod {
         body: String,
         refs: Vec<String>,
     ) -> Result<String, String> {
-        authorize(&space, &[], true)?;
+        authorize(&space, std::slice::from_ref(&kind), true)?;
         if title.len() > 1024 || body.len() > 8192 {
             return Err("text_too_large".into());
         }
@@ -174,18 +179,20 @@ impl api::Guest for Mod {
         }
         let mut data = load()?;
         for reference in &refs {
-            if !array(&data, "subjects")?
+            let item = array(&data, "subjects")?
                 .iter()
-                .any(|s| s["id"] == *reference && s["space"] == space)
-            {
+                .find(|s| s["id"] == *reference)
+                .ok_or("reference_missing")?;
+            if item["space"] != space {
                 return Err("reference_missing".into());
             }
+            authorize(&space, &[owned(item, "kind")?], false)?;
         }
         let id = format!("{kind}:{}", next(&mut data)?);
         array_mut(&mut data, "subjects")?.push(json!({"id": id, "space": space, "kind": kind,
-            "title": title, "body": body, "refs": refs, "origin": caller_name()?}));
+            "title": title, "body": body, "refs": refs, "origin": {"capability": caller::identity(), "space": space}}));
         save(&data)?;
-        changes::changed(&space, &[]);
+        changes::changed();
         Ok(id)
     }
 
@@ -195,7 +202,7 @@ impl api::Guest for Mod {
             return Ok(None);
         };
         let space = str_field(s, "space")?;
-        authorize(space, &[], false)?;
+        authorize(space, &[owned(s, "kind")?], false)?;
         Ok(Some(api::SubjectRecord {
             id: owned(s, "id")?,
             space: space.to_string(),
@@ -208,7 +215,10 @@ impl api::Guest for Mod {
                 .iter()
                 .map(|r| r.as_str().map(str::to_string).ok_or("corrupt_store".into()))
                 .collect::<Result<_, String>>()?,
-            origin: owned(s, "origin")?,
+            origin: api::Origin {
+                capability: owned(&s["origin"], "capability")?,
+                space: owned(&s["origin"], "space")?,
+            },
         }))
     }
 
@@ -217,7 +227,7 @@ impl api::Guest for Mod {
         subject: String,
         kind: String,
         value: Vec<u8>,
-        prov: api::Provenance,
+        prov: api::SourceProvenance,
         voice: String,
     ) -> Result<String, String> {
         append(space, subject, kind, value, prov, voice, "stated")
@@ -228,7 +238,7 @@ impl api::Guest for Mod {
         subject: String,
         kind: String,
         value: Vec<u8>,
-        prov: api::Provenance,
+        prov: api::SourceProvenance,
         voice: String,
     ) -> Result<String, String> {
         append(space, subject, kind, value, prov, voice, "draft")
@@ -238,13 +248,18 @@ impl api::Guest for Mod {
         validate_voice(&caller::who(), &voice, false)?;
         authorize(&space, std::slice::from_ref(&kind), true)?;
         let mut data = load()?;
+        let item = array(&data, "subjects")?
+            .iter()
+            .find(|s| s["id"] == subject && s["space"] == space)
+            .ok_or("subject_missing")?;
+        authorize(&space, &[owned(item, "kind")?], false)?;
         let seq = next(&mut data)?;
         array_mut(&mut data, "logs")?.push(json!({"id": format!("a:{seq}"), "space": space,
             "subject": subject, "kind": kind, "voice": voice, "author": "self",
             "seq": seq, "state": "retracted", "value": [],
-            "prov": {"capability": caller_name()?, "source": "retraction"}}));
+            "prov": {"capability": caller::identity(), "space": space, "source": "retraction"}}));
         save(&data)?;
-        changes::changed(&space, &[kind]);
+        changes::changed();
         Ok(())
     }
 
@@ -255,6 +270,18 @@ impl api::Guest for Mod {
     ) -> Result<Vec<api::Attitude>, String> {
         authorize(&space, &kinds, false)?;
         let data = load()?;
+        if let Some(selected) = &subjects {
+            for id in selected {
+                let subject = array(&data, "subjects")?
+                    .iter()
+                    .find(|entry| entry["id"] == *id)
+                    .ok_or("subject_missing")?;
+                if subject["space"] != space {
+                    return Err("subject_missing".into());
+                }
+                authorize(&space, &[owned(subject, "kind")?], false)?;
+            }
+        }
         let mut seen = std::collections::BTreeSet::new();
         let mut out = Vec::new();
         for entry in array(&data, "logs")?.iter().rev() {
@@ -293,17 +320,31 @@ impl api::Guest for Mod {
         let data = load()?;
         array(&data, "logs")?
             .iter()
-            .filter(|e| e["space"] == space && e["state"] == "draft")
+            .filter(|e| {
+                e["space"] == space
+                    && e["state"] == "draft"
+                    && e["kind"].as_str().is_some_and(|kind| {
+                        access::can_read(&data, &caller::identity(), &space, kind)
+                    })
+            })
             .map(api_attitude)
             .collect()
     }
 
     fn claim(space: String, worklist: String, item: String, ttl: u64) -> Result<(), String> {
-        authorize(&space, &[], true)?;
+        authorize(&space, std::slice::from_ref(&worklist), true)?;
         if ttl == 0 {
             return Err("invalid_ttl".into());
         }
         let mut data = load()?;
+        let subject = array(&data, "subjects")?
+            .iter()
+            .find(|entry| entry["id"] == item)
+            .ok_or("subject_missing")?;
+        if subject["space"] != space {
+            return Err("subject_missing".into());
+        }
+        authorize(&space, &[owned(subject, "kind")?], false)?;
         let now = now_ms()?;
         if array(&data, "claims")?.iter().any(|c| {
             c["space"] == space
@@ -314,9 +355,9 @@ impl api::Guest for Mod {
             return Err("already_claimed".into());
         }
         array_mut(&mut data, "claims")?.push(json!({"space": space, "worklist": worklist,
-            "item": item, "holder": caller_name()?, "expires": now.saturating_add(ttl)}));
+            "item": item, "holder": caller::identity(), "expires": now.saturating_add(ttl)}));
         save(&data)?;
-        changes::changed(&space, &[]);
+        changes::changed();
         Ok(())
     }
 
@@ -326,7 +367,20 @@ impl api::Guest for Mod {
         let now = now_ms()?;
         array(&data, "claims")?
             .iter()
-            .filter(|c| c["space"] == space && claim_active(c, now))
+            .filter(|c| {
+                c["space"] == space
+                    && claim_active(c, now)
+                    && c["worklist"].as_str().is_some_and(|kind| {
+                        access::can_read(&data, &caller::identity(), &space, kind)
+                    })
+                    && array(&data, "subjects")
+                        .ok()
+                        .and_then(|subjects| subjects.iter().find(|item| item["id"] == c["item"]))
+                        .and_then(|item| item["kind"].as_str())
+                        .is_some_and(|kind| {
+                            access::can_read(&data, &caller::identity(), &space, kind)
+                        })
+            })
             .map(|c| {
                 Ok(api::ClaimRecord {
                     worklist: owned(c, "worklist")?,
@@ -371,15 +425,86 @@ fn resolve_drafts(
     Ok(())
 }
 
+fn access_list(value: &Data) -> Result<Vec<String>, String> {
+    value
+        .as_array()
+        .ok_or("corrupt_store")?
+        .iter()
+        .map(|item| {
+            item.as_str()
+                .map(str::to_string)
+                .ok_or("corrupt_store".into())
+        })
+        .collect()
+}
+
+fn access_list_or_empty(value: &Data) -> Result<Vec<String>, String> {
+    if value.is_null() {
+        Ok(Vec::new())
+    } else {
+        access_list(value)
+    }
+}
+
 impl owner::Guest for Mod {
+    fn access(space: String) -> Result<Vec<owner::AccessRecord>, String> {
+        if caller::identity() != "page" {
+            return Err("owner_only".into());
+        }
+        let data = load()?;
+        let mut rows = Vec::new();
+        let declarations = data["declarations"].as_object().ok_or("corrupt_store")?;
+        for (identity, declaration) in declarations {
+            let approval = &data["approvals"][identity][&space];
+            rows.push(owner::AccessRecord {
+                identity: identity.clone(),
+                declared_reads: access_list(&declaration["reads"])?,
+                declared_writes: access_list(&declaration["writes"])?,
+                approved_reads: access_list_or_empty(&approval["reads"])?,
+                approved_writes: access_list_or_empty(&approval["writes"])?,
+            });
+        }
+        Ok(rows)
+    }
+
+    fn approve(
+        space: String,
+        identity: String,
+        reads: Vec<String>,
+        writes: Vec<String>,
+    ) -> Result<(), String> {
+        if caller::identity() != "page" {
+            return Err("owner_only".into());
+        }
+        let mut data = load()?;
+        access::approve(&mut data, &identity, &space, reads, writes)?;
+        save(&data)?;
+        changes::changed();
+        Ok(())
+    }
+
+    fn withdraw(space: String, identity: String) -> Result<(), String> {
+        if caller::identity() != "page" {
+            return Err("owner_only".into());
+        }
+        let mut data = load()?;
+        let grants = data["approvals"][&identity]
+            .as_object_mut()
+            .ok_or("not_granted")?;
+        grants.remove(&space);
+        save(&data)?;
+        changes::changed();
+        Ok(())
+    }
+
     fn confirm(space: String, decisions: Vec<owner::DraftDecision>) -> Result<(), String> {
-        if caller::who() != "page" {
+        if caller::identity() != "page" {
             return Err("owner_only".into());
         }
         let mut data = load()?;
         resolve_drafts(&mut data, &space, decisions)?;
         save(&data)?;
-        changes::changed(&space, &[]);
+        changes::changed();
         Ok(())
     }
 }

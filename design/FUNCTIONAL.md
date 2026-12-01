@@ -58,7 +58,7 @@ What the attitude layer does, without technology. `VISION.md` says why,
 
 ### 2.6 Safety
 
-- **F-SAF-1** A capability reads and writes only the kinds it declared, in spaces the participant granted it.
+- **F-SAF-1** A capability reads and writes only the kinds it declared, in spaces the participant granted it. A declaration gives no access; the participant sees the exact capability identity, space, and read and write kinds when approving access on the attitudes page, and can withdraw that approval. A grant applies to the immediate calling capability.
 - **F-SAF-2** Everything works offline in stages 2 to 4.
 
 ### 2.7 Showcase pages
