@@ -659,4 +659,41 @@ mod tests {
                 .any(|entry| matches!(entry, LogEntry::State(_)))
         );
     }
+    #[test]
+    fn regress_neutral_weight_and_empty_prefix() {
+        let row = attitude(
+            "a:1",
+            "alice",
+            "self",
+            "opinion",
+            "rating.score",
+            "rating.item",
+        );
+        assert_eq!(Lens::default().weight(&row), Some(1000));
+        struct WrongOnlyWhenEmpty;
+        impl Engine for WrongOnlyWhenEmpty {
+            fn evaluate(
+                &self,
+                definition: &Definition,
+                current: &[Attitude],
+                lens: &Lens,
+            ) -> BTreeMap<String, ResultValue> {
+                let mut values = Recompute.evaluate(definition, current, lens);
+                if current.is_empty() {
+                    values.get_mut("score").expect("score exists").version = 2;
+                }
+                values
+            }
+        }
+        let definition = Definition::new(vec![node("score", vec![], count)]).expect("valid DAG");
+        assert_eq!(
+            oracle(
+                &WrongOnlyWhenEmpty,
+                &definition,
+                &[LogEntry::State(row)],
+                &Lens::default()
+            ),
+            Err(0)
+        );
+    }
 }

@@ -670,6 +670,18 @@ mod tests {
     }
 
     #[test]
+    fn regress_s240_page_voice_needs_page_who_and_identity() {
+        assert_eq!(
+            validate_voice("page", "local/rating", "self", false),
+            Err("invalid_voice".into())
+        );
+        assert_eq!(
+            validate_voice("mod:rating", "page", "self", false),
+            Err("invalid_voice".into())
+        );
+    }
+
+    #[test]
     fn ac2_invalid_caller_identity_is_refused() {
         assert_eq!(
             validate_voice("agent:other", "agent:rater", "agent:rater", false),
@@ -707,6 +719,10 @@ mod tests {
         );
         assert_eq!(
             validate_voice("mod:x", "local/", "agent:local/", false),
+            Err("invalid_voice".into())
+        );
+        assert_eq!(
+            validate_voice("mod:", "local/rating", "agent:local/rating", false),
             Err("invalid_voice".into())
         );
         assert_eq!(

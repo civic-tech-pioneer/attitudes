@@ -16,23 +16,27 @@ def run(script, commit, consumer, root, *options):
 
 
 class CopyAggTest(unittest.TestCase):
-    def test_check_rejects_changed_copy(self):
+    def _assert_drift_check(self, root):
         with tempfile.TemporaryDirectory() as temp:
             consumer = pathlib.Path(temp)
             (consumer / 'logic').mkdir()
             (consumer / 'mod.toml').write_text('name = "probe"\n')
             (consumer / 'logic/Cargo.toml').write_text('[package]\nname = "probe"\n')
-            script = ROOT / 'scripts/copy-agg.py'
-            create = run(script, COMMIT, consumer, ROOT)
+            script = root / 'scripts/copy-agg.py'
+            create = run(script, COMMIT, consumer, root)
             self.assertEqual(create.returncode, 0, create.stderr)
-            self.assertEqual(run(script, COMMIT, consumer, ROOT, '--check').returncode, 0)
+            self.assertEqual(run(script, COMMIT, consumer, root, '--check').returncode, 0)
             target = consumer / 'logic/src/attitudes_agg/mod.rs'
             target.write_text(target.read_text() + '// drift\n')
-            self.assertEqual(run(script, COMMIT, consumer, ROOT, '--check').returncode, 1)
+            self.assertEqual(run(script, COMMIT, consumer, root, '--check').returncode, 1)
+
+    def test_check_rejects_changed_copy(self):
+        self._assert_drift_check(ROOT)
 
     def test_blob_survives_squash_without_origin_commit(self):
         with tempfile.TemporaryDirectory() as temp:
-            root = pathlib.Path(temp)
+            root = pathlib.Path(temp) / 'squashed'
+            root.mkdir()
             (root / 'scripts').mkdir()
             (root / 'attitudes-agg/src').mkdir(parents=True)
             (root / 'consumer/logic').mkdir(parents=True)
@@ -49,6 +53,9 @@ class CopyAggTest(unittest.TestCase):
                             'commit', '-qm', 'squashed'], cwd=root, check=True)
             result = run(root / 'scripts/copy-agg.py', COMMIT, root / 'consumer', root, '--check')
             self.assertEqual(result.returncode, 0, result.stderr)
+            clone = pathlib.Path(temp) / 'plain-clone'
+            subprocess.run(['git', 'clone', '-q', '--no-local', '--single-branch', str(root), str(clone)], check=True)
+            self._assert_drift_check(clone)
 
 
 if __name__ == '__main__':
