@@ -1,6 +1,7 @@
 /** Shared kit acceptance tests, owned by design/TECHNICAL.md section 6. */
 // @vitest-environment jsdom
 import { expect, test } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { render } from 'solid-js/web';
 import { AttitudeTable, AuthorVoice, InsideView, LensSwitch, Provenance, Subject, VoiceMark, Worklist } from './kit';
 
@@ -20,5 +21,20 @@ test('ac1 kit exposes subjects, voices, lenses, work, provenance, attitudes and 
   expect(host.querySelector('table')).not.toBeNull();
   expect(host.querySelector('.kit-voice-mark-agent')).not.toBeNull();
   expect(host.querySelector('.kit-voice-mark-person')).not.toBeNull();
+  dispose();
+});
+
+test('regress_S243_voice_column_keeps_words_in_attitude_table', () => {
+  const css = readFileSync('src/kit/tokens.css', 'utf8');
+  const voiceRule = /\.kit-voice\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+  const tableGuard = /\.kit-table-scroll[^{]*(td|\.kit-voice)[^{]*\{[^}]*min-width:\s*(?!0)/.test(css);
+  expect(voiceRule.includes('overflow-wrap: anywhere') && !tableGuard).toBe(false);
+});
+
+test('regress_S243_missing_provenance_voice_has_no_agent_mark', () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const dispose = render(() => <Provenance capability="rating" source="note 1" />, host);
+  expect(host.querySelector('.kit-voice-mark-agent')).toBeNull();
   dispose();
 });
