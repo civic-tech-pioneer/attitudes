@@ -52,9 +52,12 @@ def main():
     preview = None
     try:
         preview = start()
+        subject = page(preview, 'api.subject', {'space': SPACE, 'kind': ITEM, 'title': 'refusal target', 'body': '', 'refs': []})
+        assert mcp(preview, 'refusal-codes', {'space': SPACE, 'subject': subject}) == ['not_declared'] * 9
         assert mcp(preview, 'denied', {'space': SPACE}), 'undeclared calls must be refused'
         assert mcp(preview, 'denial-code', {'space': SPACE}) == 'not_declared'
         assert mcp(preview, 'declare'), 'consumer declaration failed'
+        assert mcp(preview, 'refusal-codes', {'space': SPACE, 'subject': subject}) == ['not_granted'] * 9
         assert mcp(preview, 'denied', {'space': SPACE}), 'declaration granted access'
         assert mcp(preview, 'denial-code', {'space': SPACE}) == 'not_granted'
         rows = page(preview, 'owner.access', {'space': SPACE})
@@ -64,13 +67,19 @@ def main():
         assert mcp(preview, 'undeclared-kind', {'space': SPACE})
         assert mcp(preview, 'run'), 'real provider round trip failed'
         assert mcp(preview, 'changed-count') > before, 'changed event did not reach subscriber'
-        assert mcp(preview, 'denied', {'space': 'another-space'}), 'cross-space calls were allowed'
+        other = 'another-space'
+        other_subject = page(preview, 'api.subject', {'space': other, 'kind': ITEM, 'title': 'cross space', 'body': '', 'refs': []})
+        assert mcp(preview, 'refusal-codes', {'space': other, 'subject': other_subject}) == ['not_granted'] * 9
+        assert mcp(preview, 'denied', {'space': other}), 'cross-space calls were allowed'
         approve(preview, LEAK, [ITEM, SCORE], [ITEM, SCORE])
         assert mcp(preview, 'subject-leak', {'space': LEAK}), 'subject leak setup failed'
         approve(preview, LEAK, [SCORE], [ITEM, SCORE])
         assert mcp(preview, 'leak-blocked', {'space': LEAK}), 'adv_S236_subject_ref_leak'
         page(preview, 'owner.withdraw', {'space': SPACE, 'identity': IDENTITY})
+        assert mcp(preview, 'refusal-codes', {'space': SPACE, 'subject': subject}) == ['not_granted'] * 9
         assert mcp(preview, 'denied', {'space': SPACE}), 'withdrawal did not apply to next call'
+        page(preview, 'owner.remove', {'identity': IDENTITY})
+        assert mcp(preview, 'refusal-codes', {'space': SPACE, 'subject': subject}) == ['not_declared'] * 9
         print('conformance: live attitudes provider, subject refs, access and leak checks passed')
     finally:
         if preview is not None:

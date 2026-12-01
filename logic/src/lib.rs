@@ -668,5 +668,19 @@ mod tests {
         .unwrap();
         assert!(visible(&data, identity, "s", &entry));
         assert!(!visible(&data, identity, "other", &entry));
+        assert!(!visible(
+            &data,
+            identity,
+            "s",
+            &json!({"space": "other", "subject": "item:1", "kind": score})
+        ));
+        assert!(!visible(
+            &data,
+            identity,
+            "s",
+            &json!({"space": "s", "subject": "item:1", "kind": "alice/rating#rating.hidden"})
+        ));
+        data["subjects"][0]["space"] = json!("other");
+        assert!(!visible(&data, identity, "s", &entry));
     }
 }

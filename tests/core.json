@@ -225,6 +225,15 @@
       "returns": {
         "err": "already_claimed"
       }
+    },
+    {
+      "call": "owner.remove",
+      "args": {
+        "identity": "missing/capability"
+      },
+      "returns": {
+        "err": "declaration_missing"
+      }
     }
   ]
 }

@@ -125,10 +125,16 @@ capability gives it: a judge role states assessments. Roles claim worklist items
 - `declare(reads: list<kind>, writes: list<kind>)` stores proposed kinds under
   `watane:host/caller.identity()`. No identity argument is accepted and a
   declaration grants nothing. A write kind has that exact identity as its owner.
-  A declaration has at most 128 total read and write entries, each at most 256 bytes; the page owner can remove a declaration and all its approvals.
-  R1.1 accepted risk under F-SAF-1: a later mod or update using the same `local/<slug>` or `<publisher>/<slug>` identity inherits its existing approvals.
+  A declaration has at most 128 total read and write entries, each at most
+  256 bytes; control and format characters are invalid in kinds. A read kind
+  belongs to that identity, except that another identity's `subject.*` kinds
+  may be declared for reading so subjects can travel (A2).
+  R1.1 accepted risk under F-SAF-1: a later mod or update using the same
+  `local/<slug>` or `<publisher>/<slug>` identity inherits its existing approvals.
 - The attitudes page calls `owner.access(space)`, `owner.approve(space,
-  identity, reads, writes)` and `owner.withdraw(space, identity)`. Approval is
+  identity, reads, writes)`, `owner.withdraw(space, identity)` and
+  `owner.remove(identity)`. Removal deletes the declaration and its approvals
+  in every space. Approval is
   per exact identity and space, for a subset of the declaration. Before
   approval, the page shows that exact identity, space, and each selected read
   and write kind. Effective
@@ -140,11 +146,14 @@ capability gives it: a judge role states assessments. Roles claim worklist items
   kind, voice)`; `current(space, kinds, subjects?) -> list<attitude>`;
   `drafts(space)`; `claim(space, worklist, item, ttl)`, `claims(space)`.
   Subject types and worklist names use canonical kind IDs too. `get(id)` resolves
-  its stored space and kind before checking access. Drafts and claims expose
-  only entries whose stored space and kind the caller may read. Every reference
-  and batch item is checked against its stored space and kind.
+  its stored space and kind before checking access. `current` and `drafts`
+  omit entries whose subject's stored space or kind the caller may not read.
+  Drafts and claims expose only entries whose stored space and kind the caller
+  may read. Every reference and batch item is checked against its stored
+  space and kind.
 - The participant calls `owner.confirm(space, decisions)` from the attitudes
-  page. Capability callers cannot confirm, approve, withdraw or list grants.
+  page. Capability callers cannot confirm, approve, withdraw, remove or list
+  grants.
 - Event `changed()` carries no space or kind: watane sends the same event values
   to every subscriber. Subscribers re-read through checked calls.
 
@@ -152,6 +161,12 @@ An approval is authority for the immediate caller. In a chain such as triage
 calling rating, attitudes sees rating; rating polices its own callers.
 
 Not protected: R1.3 accepted risk: the global sequence counter exposes activity across spaces through gaps in identifiers and sequence numbers.
+Not protected: R2.1 accepted risk: callers can distinguish an existing unreadable subject id from a missing id by access errors, and readable subjects can expose unreadable refs; no content is returned.
+
+Run `python3 tests/conformance.py` from this repository to check the real
+attitudes provider with its fixture consumer in a Watane preview. This suite
+checks the provider contract for that identity; other consumers declare and
+test their own kinds and grants.
 
 `state` and `draft` take a `basis`. Each capability's own interface is
 offered three ways: to its page, to other mods by watane's mod-to-mod

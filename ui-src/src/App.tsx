@@ -59,6 +59,7 @@ export default function App() {
   const changeAccess = async (identity: string, action: 'approve' | 'withdraw' | 'remove') => {
     const target = loadedSpace();
     if (!target || target !== space()) return;
+    if (action === 'remove' && !window.confirm(`Remove ${identity}'s declaration and approvals in every space?`)) return;
     setBusy(true);
     try {
       const choices = selected()[identity] ?? { reads: [], writes: [] };
@@ -79,7 +80,7 @@ export default function App() {
     <Show when={loadedSpace() !== space()}><p role="status">Show drafts to load this space before taking action.</p></Show>
     <Show when={error()}><p role="alert" class="error">{error()}</p></Show>
     <Show when={drafts().length === 0}><p class="empty">No pending drafts in this space.</p></Show>
-    <section aria-labelledby="access-title"><h2 id="access-title">Capability access</h2><p>Approval applies only to the space shown above. A declaration gives no access until you approve it.</p>
+    <section aria-labelledby="access-title"><h2 id="access-title">Capability access</h2><p>Approval and withdrawal apply only to the space shown above. Removing a declaration revokes its approvals in every space. A declaration gives no access until you approve it.</p>
       <For each={access()}>{row => <article><h3>{row.identity}</h3>
         <p class="eyebrow">Read kinds</p><For each={row['declared-reads']}>{kind => <label class="choice"><input type="checkbox" checked={(selected()[row.identity]?.reads ?? []).includes(kind)} onChange={() => toggle(row.identity, 'reads', kind)} />{kind}</label>}</For>
         <p class="eyebrow">Write kinds</p><For each={row['declared-writes']}>{kind => <label class="choice"><input type="checkbox" checked={(selected()[row.identity]?.writes ?? []).includes(kind)} onChange={() => toggle(row.identity, 'writes', kind)} />{kind}</label>}</For>

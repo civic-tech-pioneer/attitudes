@@ -1,4 +1,4 @@
-//! Live capability side of the C1 conformance contract.
+//! Live capability side of the C1 conformance contract, owned by design/TECHNICAL.md section 7.
 #![expect(unsafe_code, reason = "wit-bindgen generates component ABI exports")]
 wit_bindgen::generate!({ path: "../wit", world: "attitudes-consumer", generate_all });
 use exports::mods::attitudes_consumer::probe::Guest;
@@ -50,6 +50,34 @@ impl Guest for Consumer {
         )
         .is_err()
     }
+    fn refusal_codes(space: String, subject: String) -> Vec<String> {
+        let prov = api::SourceProvenance {
+            source: "refusal check".into(),
+        };
+        vec![
+            api::subject(&space, ITEM, "X", "", &[])
+                .err()
+                .unwrap_or_default(),
+            api::get(&subject).err().unwrap_or_default(),
+            api::state(&space, &subject, SCORE, &[1], &prov, "agent:rater/test")
+                .err()
+                .unwrap_or_default(),
+            api::draft(&space, &subject, SCORE, &[1], &prov, "agent:rater/test")
+                .err()
+                .unwrap_or_default(),
+            api::retract(&space, &subject, SCORE, "agent:rater/test")
+                .err()
+                .unwrap_or_default(),
+            api::current(&space, &[SCORE.into()], Some(&[subject.clone()]))
+                .err()
+                .unwrap_or_default(),
+            api::drafts(&space).err().unwrap_or_default(),
+            api::claim(&space, WORK, &subject, 1000)
+                .err()
+                .unwrap_or_default(),
+            api::claims(&space).err().unwrap_or_default(),
+        ]
+    }
     fn denied(space: String) -> bool {
         api::subject(&space, ITEM, "denied", "", &[]).is_err()
             && api::current(&space, &[SCORE.into()], None).is_err()
@@ -87,6 +115,8 @@ impl Guest for Consumer {
         let Ok(current) = api::current(SPACE, &[SCORE.into()], None) else {
             return false;
         };
+        let by_pair = matches!(api::current(SPACE, &[SCORE.into()], Some(&[pair.clone()])), Ok(rows) if rows.len() == 1);
+        let by_first = matches!(api::current(SPACE, &[SCORE.into()], Some(&[first.clone()])), Ok(rows) if rows.is_empty());
         let Ok(pending) = api::drafts(SPACE) else {
             return false;
         };
@@ -108,6 +138,8 @@ impl Guest for Consumer {
             && !draft.is_empty()
             && current.len() == 1
             && current[0].prov.capability == "local/attitudes-consumer"
+            && by_pair
+            && by_first
             && current[0].prov.space == SPACE
             && pending.len() == 1
             && claims.len() == 1

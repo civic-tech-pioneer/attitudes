@@ -11,8 +11,22 @@ fn list(value: &Value) -> Option<Vec<String>> {
 
 fn valid_kind(kind: &str) -> bool {
     kind.split_once('#').is_some_and(|(owner, display)| {
-        !owner.is_empty() && !display.is_empty() && display.contains('.') && !display.contains('#')
+        !owner.is_empty()
+            && !display.is_empty()
+            && display.contains('.')
+            && !display.contains('#')
+            && !kind
+                .chars()
+                .any(|ch| ch.is_control() || format_character(ch))
     })
+}
+
+fn format_character(ch: char) -> bool {
+    matches!(ch as u32,
+        0x00ad | 0x061c | 0x06dd | 0x070f | 0x08e2 | 0x180e | 0xfeff | 0x110bd | 0x110cd | 0xe0001
+        | 0x0600..=0x0605 | 0x0890..=0x0891 | 0x200b..=0x200f | 0x202a..=0x202e
+        | 0x2060..=0x2064 | 0x2066..=0x206f | 0xfff9..=0xfffb | 0x13430..=0x13440
+        | 0x1bca0..=0x1bca3 | 0x1d173..=0x1d17a | 0xe0020..=0xe007f)
 }
 
 pub fn declare(
@@ -33,6 +47,12 @@ pub fn declare(
     }
     if reads.iter().chain(&writes).any(|kind| !valid_kind(kind)) {
         return Err("invalid_kind".into());
+    }
+    if reads.iter().any(|kind| {
+        kind.split_once('#')
+            .is_some_and(|(owner, display)| owner != identity && !display.starts_with("subject."))
+    }) {
+        return Err("kind_not_readable".into());
     }
     if writes.iter().any(|kind| {
         kind.split_once('#')
@@ -304,14 +324,80 @@ mod tests {
                 format!("{b}{}", "\u{1}".repeat(256 - b.len()))
             })
             .collect();
-        assert_eq!(declare(&mut data, "local/atk", kinds, vec![]), Ok(()));
+        assert_eq!(
+            declare(&mut data, "local/atk", kinds, vec![]),
+            Err("invalid_kind".into())
+        );
         assert!(serde_json::to_vec(&data).map_or(0, |b| b.len()) <= 2 * 128 * 256);
     }
 
     #[test]
     fn q2_non_subject_cross_capability_read_is_refused() {
         let mut data = data();
-        assert_eq!(declare(&mut data, "alice/rating", vec!["bob/delib#delib.claim".into()], vec![]), Err("kind_not_readable".into()));
-        assert_eq!(declare(&mut data, "alice/rating", vec!["bob/delib#subject.item".into()], vec![]), Ok(()));
+        assert_eq!(
+            declare(
+                &mut data,
+                "alice/rating",
+                vec!["bob/delib#delib.claim".into()],
+                vec![]
+            ),
+            Err("kind_not_readable".into())
+        );
+        assert_eq!(
+            declare(
+                &mut data,
+                "alice/rating",
+                vec!["bob/delib#subject.item".into()],
+                vec![]
+            ),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn declaration_bounds_exact_edges() {
+        let mut data = data();
+        let kind = format!(
+            "alice/rating#rating.{}",
+            "x".repeat(256 - "alice/rating#rating.".len())
+        );
+        assert_eq!(kind.len(), 256);
+        assert_eq!(
+            declare(&mut data, "alice/rating", vec![kind.clone()], vec![]),
+            Ok(())
+        );
+        assert_eq!(
+            declare(&mut data, "alice/rating", vec![format!("{kind}x")], vec![]),
+            Err("declaration_too_large".into())
+        );
+        let kinds: Vec<String> = (0..128)
+            .map(|i| format!("alice/rating#rating.k{i}"))
+            .collect();
+        assert_eq!(
+            declare(&mut data, "alice/rating", kinds.clone(), vec![]),
+            Ok(())
+        );
+        let mut too_many = kinds;
+        too_many.push("alice/rating#rating.extra".into());
+        assert_eq!(
+            declare(&mut data, "alice/rating", too_many, vec![]),
+            Err("declaration_too_large".into())
+        );
+    }
+
+    #[test]
+    fn format_characters_are_invalid_kinds() {
+        for ch in ['\u{1}', '\u{200b}', '\u{2066}'] {
+            let mut data = data();
+            assert_eq!(
+                declare(
+                    &mut data,
+                    "alice/rating",
+                    vec![format!("alice/rating#rating.{ch}x")],
+                    vec![]
+                ),
+                Err("invalid_kind".into())
+            );
+        }
     }
 }

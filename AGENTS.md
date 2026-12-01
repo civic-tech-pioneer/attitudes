@@ -55,7 +55,7 @@ Start the logic, the WIT world and the page when the first story needs them, not
 
 - **The gate is `./check.sh`.** Run it before every push; it is what CI and the factory run. It checks
   what exists: links in the Markdown, nightly rustfmt, clippy with watane's lint set and
-  `-D warnings`, `cargo deny`, `watane-dev doctor` and `test`, and the page's typecheck, tests and a
+  `-D warnings`, `cargo deny` when installed (CI currently skips it), `watane-dev doctor` and `test`, and the page's typecheck, tests and a
   build that leaves `ui/` unchanged.
 - **Lints live in `.cargo/config.toml`**, because watane-dev refuses a `[lints]` table in
   `logic/Cargo.toml`. Never silence one with `#[allow]` without a reason (`#[expect(..., reason = "...")]`).

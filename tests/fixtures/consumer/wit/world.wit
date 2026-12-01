@@ -7,6 +7,7 @@ interface probe {
   denied: func(space: string) -> bool;
   denial-code: func(space: string) -> string;
   undeclared-kind: func(space: string) -> bool;
+  refusal-codes: func(space: string, subject: string) -> list<string>;
   subject-leak: func(space: string) -> bool;
   leak-blocked: func(space: string) -> bool;
 }
