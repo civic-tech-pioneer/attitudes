@@ -117,7 +117,9 @@ participant enables each per space. Roles claim worklist items
   declaration grants nothing. A write kind has that exact identity as its owner.
 - The attitudes page calls `owner.access(space)`, `owner.approve(space,
   identity, reads, writes)` and `owner.withdraw(space, identity)`. Approval is
-  per exact identity and space, for a subset of the declaration. Effective
+  per exact identity and space, for a subset of the declaration. Before
+  approval, the page shows that exact identity, space, and each selected read
+  and write kind. Effective
   access is the intersection of the current declaration and approval for that
   operation and space. Missing entries are refused. Widening a declaration
   does not widen an approval; withdrawal applies to the next call.
