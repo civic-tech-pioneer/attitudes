@@ -2,6 +2,10 @@
 #![expect(unsafe_code, reason = "wit-bindgen generates component ABI exports")]
 wit_bindgen::generate!({ path: "../wit", world: "aggregate-probe", generate_all });
 
+#[expect(
+    dead_code,
+    reason = "the verbatim source includes oracle APIs not used by this fixture"
+)]
 mod attitudes_agg;
 
 use std::collections::BTreeSet;
@@ -22,16 +26,18 @@ fn rating(input: Input<'_>) -> Output {
 }
 
 fn todo(input: Input<'_>) -> Output {
-    Output::Worklist(if input.attitudes.is_empty() {
-        vec![WorkItem {
-            subject: "unrated".into(),
-            need: "rating".into(),
-            reason: "no current rating".into(),
-            priority: 1.0,
-        }]
-    } else {
-        vec![]
-    })
+    Output::Worklist(
+        if input.inputs["rating"].output == Output::Value(json!(0)) {
+            vec![WorkItem {
+                subject: "unrated".into(),
+                need: "rating".into(),
+                reason: "no current rating".into(),
+                priority: 1000,
+            }]
+        } else {
+            vec![]
+        },
+    )
 }
 
 fn compute(subject: &str) -> Option<(Output, Output, usize)> {
@@ -112,16 +118,17 @@ impl Guest for Probe {
         let Some(after) = compute(&subject) else {
             return "after failed".into();
         };
-        let count = |output: Output| match output {
-            Output::Value(value) => value.as_u64().unwrap_or_default(),
-            _ => 0,
+        let (
+            Output::Value(before_score),
+            Output::Worklist(before_work),
+            Output::Value(after_score),
+            Output::Worklist(after_work),
+        ) = (before.0, before.1, after.0, after.1)
+        else {
+            return "unexpected aggregate output".into();
         };
-        let work = |output: Output| match output {
-            Output::Worklist(items) => items.len(),
-            _ => 0,
-        };
-        json!({"before-rating": count(before.0), "before-worklist": work(before.1),
-               "after-rating": count(after.0), "after-worklist": work(after.1),
+        json!({"before-rating": before_score, "before-worklist": before_work.len(),
+               "after-rating": after_score, "after-worklist": after_work.len(),
                "sources": after.2})
         .to_string()
     }

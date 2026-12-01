@@ -1,5 +1,5 @@
 //! Versioned batch aggregates and their oracle, owned by design/TECHNICAL.md section 4.
-// Copied verbatim from attitudes 79b666c6719750ef2429d4e6c048b513e8c9d88d:attitudes-agg/src/lib.rs
+// Copied verbatim from attitudes de89386e0f7b55fc5abf7553dd6634a95cafc6c6:attitudes-agg/src/lib.rs (blob a2c682d44f7b8e6b9f89fefbd800078d4fad6bc9)
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
@@ -36,12 +36,12 @@ pub enum Basis {
 pub struct Lens {
     pub voices: Selection,
     pub basis: Basis,
-    pub weights: BTreeMap<String, f64>,
+    pub weights: BTreeMap<String, u32>,
     pub dropped_authors: BTreeSet<String>,
 }
 
 impl Lens {
-    pub fn weight(&self, attitude: &Attitude) -> Option<f64> {
+    pub fn weight(&self, attitude: &Attitude) -> Option<u32> {
         if self.dropped_authors.contains(&attitude.author) {
             return None;
         }
@@ -63,8 +63,8 @@ impl Lens {
             .get(&attitude.voice)
             .or_else(|| self.weights.get(&attitude.author))
             .copied()
-            .unwrap_or(1.0);
-        (weight.is_finite() && weight > 0.0).then_some(weight)
+            .unwrap_or(1000);
+        (weight > 0).then_some(weight)
     }
 }
 
@@ -73,7 +73,7 @@ pub struct WorkItem {
     pub subject: String,
     pub need: String,
     pub reason: String,
-    pub priority: f64,
+    pub priority: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -111,7 +111,7 @@ pub struct Aggregate {
 pub enum Error {
     Duplicate(String),
     Missing(String),
-    Cycle,
+    Cycle(String),
 }
 
 impl std::fmt::Display for Error {
@@ -129,6 +129,14 @@ pub struct Definition {
 }
 
 impl Definition {
+    pub fn order(&self) -> &[String] {
+        &self.order
+    }
+
+    pub fn aggregate(&self, name: &str) -> Option<&Aggregate> {
+        self.nodes.get(name)
+    }
+
     pub fn new(aggregates: Vec<Aggregate>) -> Result<Self, Error> {
         let mut nodes = BTreeMap::new();
         for aggregate in aggregates {
@@ -151,7 +159,7 @@ impl Definition {
                 return Ok(());
             }
             if !visiting.insert(name.to_owned()) {
-                return Err(Error::Cycle);
+                return Err(Error::Cycle(name.to_owned()));
             }
             let node = nodes
                 .get(name)
@@ -286,8 +294,8 @@ pub fn oracle<E: Engine>(
     Ok(())
 }
 
-pub fn seeded_log(seed: u64, length: usize, kind: &str) -> Vec<LogEntry> {
-    let mut state = seed;
+pub fn seeded_log(seed: u64, length: usize, kind: &str, subject_type: &str) -> Vec<LogEntry> {
+    let mut state = if seed == 0 { 0x9e3779b97f4a7c15 } else { seed };
     let mut log = Vec::with_capacity(length);
     for index in 0..length {
         state ^= state << 13;
@@ -320,7 +328,7 @@ pub fn seeded_log(seed: u64, length: usize, kind: &str) -> Vec<LogEntry> {
                 }
                 .to_owned(),
                 subject,
-                subject_type: "rating.item".into(),
+                subject_type: subject_type.into(),
                 kind: kind.to_owned(),
                 value: vec![state as u8],
             }));
@@ -341,7 +349,7 @@ mod tests {
                 subject: "item:1".into(),
                 need: "rating".into(),
                 reason: "unrated".into(),
-                priority: 1.0,
+                priority: 1000,
             }]
         } else {
             vec![]
@@ -365,7 +373,7 @@ mod tests {
                 node("b", vec!["a".into()], count)
             ])
             .err(),
-            Some(Error::Cycle)
+            Some(Error::Cycle("a".into()))
         );
         assert_eq!(
             Definition::new(vec![node("a", vec![], count), node("a", vec![], count)]).err(),
@@ -379,7 +387,7 @@ mod tests {
             node("todo", vec!["score".into()], todo),
         ])
         .expect("valid DAG");
-        let log = seeded_log(42, 1, "rating.score");
+        let log = seeded_log(42, 1, "rating.score", "rating.item");
         let all = Recompute.evaluate(&definition, &current(&log), &Lens::default());
         assert_eq!(all["score"].version, 1);
         assert_eq!(all["score"].attitude_ids.len(), 1);
@@ -414,7 +422,7 @@ mod tests {
     #[test]
     fn ac4_oracle_rejects_divergence() {
         let definition = Definition::new(vec![node("score", vec![], count)]).expect("valid DAG");
-        let log = seeded_log(240, 200, "rating.score");
+        let log = seeded_log(240, 200, "rating.score", "rating.item");
         let first = (1..=log.len())
             .find(|step| !current(&log[..*step]).is_empty())
             .expect("seed includes a state");
@@ -431,10 +439,225 @@ mod tests {
             oracle(
                 &Recompute,
                 &definition,
-                &seeded_log(240, 200, "rating.score"),
+                &seeded_log(240, 200, "rating.score", "rating.item"),
                 &Lens::default()
             ),
             Ok(())
+        );
+    }
+    fn attitude(
+        id: &str,
+        author: &str,
+        voice: &str,
+        basis: &str,
+        kind: &str,
+        subject_type: &str,
+    ) -> Attitude {
+        Attitude {
+            id: id.into(),
+            author: author.into(),
+            voice: voice.into(),
+            basis: basis.into(),
+            subject: "item:1".into(),
+            subject_type: subject_type.into(),
+            kind: kind.into(),
+            value: vec![1],
+        }
+    }
+
+    #[test]
+    fn ac1_order_version_and_missing_dependency() {
+        fn from_dependency(input: Input<'_>) -> Output {
+            input.inputs["z_score"].output.clone()
+        }
+        let mut dependent = node("a_copy", vec!["z_score".into()], from_dependency);
+        dependent.version = 9;
+        dependent.reads.clear();
+        let definition =
+            Definition::new(vec![dependent, node("z_score", vec![], count)]).expect("valid DAG");
+        assert_eq!(definition.order(), &["z_score", "a_copy"]);
+        let row = attitude(
+            "a:1",
+            "alice",
+            "self",
+            "opinion",
+            "rating.score",
+            "rating.item",
+        );
+        let result = Recompute.evaluate(&definition, &[row], &Lens::default());
+        assert_eq!(result["a_copy"].output, Output::Value(Value::from(1)));
+        assert_eq!(result["a_copy"].version, 9);
+        assert_eq!(
+            Definition::new(vec![node("a", vec!["missing".into()], count)]).err(),
+            Some(Error::Missing("missing".into()))
+        );
+    }
+
+    #[test]
+    fn ac2_lens_filters_and_integer_weights() {
+        let alice = attitude(
+            "a:1",
+            "alice",
+            "self",
+            "opinion",
+            "rating.score",
+            "rating.item",
+        );
+        let agent = attitude(
+            "a:2",
+            "alice",
+            "agent:rater",
+            "assessment",
+            "rating.score",
+            "rating.item",
+        );
+        let wrong_kind = attitude(
+            "a:3",
+            "bob",
+            "self",
+            "opinion",
+            "other.score",
+            "rating.item",
+        );
+        let wrong_type = attitude(
+            "a:4",
+            "bob",
+            "self",
+            "opinion",
+            "rating.score",
+            "other.item",
+        );
+        let rows = [alice.clone(), agent.clone(), wrong_kind, wrong_type];
+        let definition = Definition::new(vec![node("score", vec![], count)]).expect("valid DAG");
+        let score = |lens: Lens| {
+            Recompute.evaluate(&definition, &rows, &lens)["score"]
+                .output
+                .clone()
+        };
+        assert_eq!(score(Lens::default()), Output::Value(Value::from(2)));
+        assert_eq!(
+            score(Lens {
+                voices: Selection::People,
+                ..Lens::default()
+            }),
+            Output::Value(Value::from(1))
+        );
+        assert_eq!(
+            score(Lens {
+                voices: Selection::Agents,
+                ..Lens::default()
+            }),
+            Output::Value(Value::from(1))
+        );
+        assert_eq!(
+            score(Lens {
+                basis: Basis::Opinion,
+                ..Lens::default()
+            }),
+            Output::Value(Value::from(1))
+        );
+        assert_eq!(
+            score(Lens {
+                basis: Basis::Assessment,
+                ..Lens::default()
+            }),
+            Output::Value(Value::from(1))
+        );
+        assert_eq!(
+            score(Lens {
+                dropped_authors: ["alice".into()].into(),
+                ..Lens::default()
+            }),
+            Output::Value(Value::from(0))
+        );
+        let weighted = Lens {
+            weights: BTreeMap::from([("alice".into(), 500), ("agent:rater".into(), 1500)]),
+            ..Lens::default()
+        };
+        assert_eq!(weighted.weight(&alice), Some(500));
+        assert_eq!(weighted.weight(&agent), Some(1500));
+        let zero = Lens {
+            weights: BTreeMap::from([("alice".into(), 0)]),
+            ..Lens::default()
+        };
+        assert_eq!(score(zero), Output::Value(Value::from(0)));
+    }
+
+    #[test]
+    fn ac3_ids_flow_through_dependencies() {
+        let mut child = node("child", vec!["parent".into()], count);
+        child.reads.clear();
+        let definition =
+            Definition::new(vec![child, node("parent", vec![], count)]).expect("valid DAG");
+        let row = attitude(
+            "a:1",
+            "alice",
+            "self",
+            "opinion",
+            "rating.score",
+            "rating.item",
+        );
+        let results = Recompute.evaluate(&definition, &[row], &Lens::default());
+        assert_eq!(
+            results["child"].attitude_ids,
+            BTreeSet::from(["a:1".into()])
+        );
+    }
+
+    #[test]
+    fn ac4_current_retraction_and_last_step() {
+        let row = attitude(
+            "a:1",
+            "alice",
+            "self",
+            "opinion",
+            "rating.score",
+            "rating.item",
+        );
+        let log = vec![
+            LogEntry::State(row.clone()),
+            LogEntry::Retract {
+                author: row.author.clone(),
+                voice: row.voice.clone(),
+                subject: row.subject.clone(),
+                kind: row.kind.clone(),
+            },
+        ];
+        assert!(current(&log).is_empty());
+        assert_eq!(current(&log[..1]), vec![row.clone()]);
+        struct LastStep;
+        impl Engine for LastStep {
+            fn evaluate(
+                &self,
+                definition: &Definition,
+                current: &[Attitude],
+                lens: &Lens,
+            ) -> BTreeMap<String, ResultValue> {
+                let mut values = Recompute.evaluate(definition, current, lens);
+                if current.len() == 2 {
+                    values.get_mut("score").expect("score exists").version = 2;
+                }
+                values
+            }
+        }
+        let definition = Definition::new(vec![node("score", vec![], count)]).expect("valid DAG");
+        let second = attitude(
+            "a:2",
+            "bob",
+            "self",
+            "opinion",
+            "rating.score",
+            "rating.item",
+        );
+        let last = vec![LogEntry::State(row), LogEntry::State(second)];
+        assert_eq!(
+            oracle(&LastStep, &definition, &last, &Lens::default()),
+            Err(last.len())
+        );
+        assert!(
+            seeded_log(0, 10, "rating.score", "rating.item")
+                .iter()
+                .any(|entry| matches!(entry, LogEntry::State(_)))
         );
     }
 }
