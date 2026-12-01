@@ -16,7 +16,9 @@ What the attitude layer does, without technology. `VISION.md` says why,
 | draft | An attitude an agent proposed in its participant's name, not yet confirmed. |
 | space | A set of subjects and the authors whose attitudes on them count: one participant and their agents (stage 2), or a group (stage 5). |
 | aggregate | A value computed from the current attitudes of a space, such as a mean rating or a claim's credence. |
-| lens | A reader's choice of whose attitudes an aggregate counts and how much: people only, agents only, both, minus authors the reader dropped. |
+| basis | Whether an attitude is an opinion (what its author thinks or prefers) or an assessment (a judgement made as a judge, of a fact or a quality). |
+| judge | An agent voice whose attitudes are assessments. |
+| lens | A reader's choice of whose attitudes an aggregate counts and how much: people only, agents only, both; opinions, assessments, both; minus authors the reader dropped. |
 | worklist | An aggregate that lists what is still needed: a subject unrated, a split rating, a crux. |
 | role | An agent profile that takes items from a worklist and states or drafts attitudes for them. |
 
@@ -34,6 +36,7 @@ What the attitude layer does, without technology. `VISION.md` says why,
 - **F-ATT-2** An author can retract an attitude.
 - **F-ATT-3** Each attitude records its provenance: which capability, which role or page, and what it was based on (a transcript line, a comparison, another subject).
 - **F-ATT-4** The participant sees every attitude in the space with its author, and can sort it by author.
+- **F-ATT-5** Each attitude has a basis: opinion or assessment. A person's attitudes are opinions unless they say otherwise; an agent role states the basis its capability gives it.
 
 ### 2.3 People and agents
 
@@ -41,13 +44,14 @@ What the attitude layer does, without technology. `VISION.md` says why,
 - **F-AGT-2** An agent can instead draft an attitude in its participant's name. It counts as the participant's only after the participant confirms it, and stays marked "agent-assisted".
 - **F-AGT-3** The participant can confirm, change or drop drafts one by one or as a list.
 - **F-AGT-4** The participant can mute an agent voice in a space; its attitudes then count nowhere.
+- **F-AGT-5** An agent outside the space's roles (the person's coding agent, a judge service) uses a capability through its interface, as tools, in its own voice or as drafts, with the participant's consent.
 
 ### 2.4 Aggregates and lenses
 
 - **F-AGG-1** An aggregate gives the same value on every home that holds the same attitudes.
 - **F-AGG-2** Every aggregate can be read through a lens, and shows which lens it used.
 - **F-AGG-3** Every aggregate can show the attitudes it came from.
-- **F-AGG-4** An aggregate of one capability can be the input of another (a credence feeding a rating).
+- **F-AGG-4** An aggregate reads only its own capability's kinds and aggregates. A value from another capability enters only as an attitude that an app states, with the source named in its provenance.
 
 ### 2.5 Worklists
 
@@ -61,15 +65,20 @@ What the attitude layer does, without technology. `VISION.md` says why,
 - **F-SAF-1** A capability reads and writes only the kinds it declared, in spaces the participant granted it. A declaration gives no access; the participant sees the exact capability identity, space, and read and write kinds when approving access on the attitudes page, and can withdraw that approval. A grant applies to the immediate calling capability.
 - **F-SAF-2** Everything works offline in stages 2 to 4.
 
-### 2.7 Showcase pages
+### 2.7 Pages
 
 Every capability's page meets these; each capability adds its own in its
 `FUNCTIONAL.md`.
 
+- **F-APP-1** The page lists the participant's objects of the capability (scales, rankings, deliberations) per space, and creates, opens, renames and archives them.
+- **F-APP-2** Every object opens to what is stored behind it: its subjects and every attitude, with author, voice, basis, state (stated or draft), provenance and history.
+- **F-APP-3** The object's creator governs it from the page: its frame, who may add, which roles and judges run, which voices are muted.
+- **F-APP-4** A person states every kind the capability defines from the page, and retracts their own.
+- **F-APP-5** The page does nothing the interface cannot: whatever a person does there, another mod or an agent can do through the interface, except confirming drafts, which only the participant does.
 - **F-SHW-1** The page starts a demo in one click: seeded subjects and the capability's agent roles, in a space of its own that the participant can delete.
 - **F-SHW-2** The page updates live as attitudes arrive, and animates each change of an aggregate, so a viewer sees what moved it.
-- **F-SHW-3** Every number opens to the attitudes behind it, with author, voice and provenance (F-AGG-3).
-- **F-SHW-4** The lens switch (people, agents, both) sits on every view, and switching animates the change.
+- **F-SHW-3** Every number opens to the attitudes behind it, with author, voice, basis and provenance (F-AGG-3).
+- **F-SHW-4** The lens switch (people, agents, both; opinions, assessments, both) sits on every view, and switching animates the change.
 - **F-SHW-5** The worklist is always visible, and a person can take an item from it in place.
 - **F-SHW-6** An inside view shows the aggregates as a graph: which aggregate reads which, and the attitudes flowing in, as ComputeNet's inspector did.
 - **F-SHW-7** People and agent voices look different everywhere, and the difference does not rely on color alone.
