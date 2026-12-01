@@ -49,7 +49,10 @@ both.
 - **A3 People and agents, side by side.** An agent states in its own
   labelled voice, or drafts for its person, who confirms. It states an
   opinion, as a participant would, or an assessment, as a judge. Every view
-  can weigh or hide agent voices, and opinions or assessments.
+  can weigh or hide agent voices, and opinions or assessments. Attitudes is a
+  capability layer: other mods state attitudes as a person or as an agent,
+  and the source a statement names is guaranteed to be its real source, by
+  a mechanism the technical design names.
 - **A4 Aggregates anyone can check.** Every aggregate is a deterministic
   function of the attitudes it reads. Two homes with the same attitudes
   show the same numbers.
