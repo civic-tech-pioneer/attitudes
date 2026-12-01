@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import urllib.request
+from urllib.parse import urlparse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURE = os.path.join(ROOT, 'tests', 'fixtures', 'consumer')
@@ -36,7 +37,8 @@ def mcp(preview, name, args=None):
 
 def page(preview, name, args):
     port = preview['mcp']['url'].split(':')[2].split('/')[0]
-    origin = preview['pages'][0]['url'].rstrip('/')
+    origin = next(p['url'].rstrip('/') for p in preview['pages']
+                  if urlparse(p['url']).hostname.split('.')[0] == 'attitudes')
     request = urllib.request.Request('http://localhost:' + port + '/call', json.dumps({'fn': name, 'args': args}).encode(), headers={
         'Host': 'attitudes.localhost:' + port, 'Origin': origin, 'Content-Type': 'application/json'})
     result = json.load(urllib.request.urlopen(request))
