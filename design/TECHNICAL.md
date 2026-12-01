@@ -102,6 +102,21 @@ participant enables each per space. A role states with the basis its
 capability gives it: a judge role states assessments. Roles claim worklist items
 (`F-WRK-3`), so two roles and a person do not do the same work.
 
+A capability declares a role with a stable name, the participant-approved
+harness profile name, its worklist and item kinds, its output kind, basis, and
+`stated` or `draft` mode. The declaration is limited to kinds already declared
+by that capability. The attitudes page enables the role for one space; the
+ordinary C1 read and write grants still apply. The capability asks attitudes
+to run one enabled role on an item. Attitudes checks the item's stored space
+and kind and existing live claims, starts a tool-less
+`mods:agent@0.1.0/sessions` session with a text block naming the item, and
+records the returned session with the claim. Completion reads that session's
+finished agent message through C5 and writes the answer in a labelled
+`agent:<role>/<profile>` voice, with the role's basis and mode. A failed or
+unfinished session writes no attitude. The harness profile remains under the
+participant's separate harness approval; enabling a role in attitudes does
+not create that approval.
+
 ## 6. Pages
 
 - **One kit.** A shared UI kit (tokens, components for subjects, authors
@@ -127,6 +142,10 @@ capability gives it: a judge role states assessments. Roles claim worklist items
 - **Demo seed.** Each capability ships a seed: subjects, a short script of
   role runs, and a recorded cassette of agent answers, so the demo also
   runs in a preview with no agent plan (`spec/FUNCTIONAL.md` F-MAKE-4).
+  The owner marks a space as a demo space before replay. The owner page then
+  replays the capability's cassette through C1, which accepts it only in that
+  space, checks the role and item, and stamps `recorded` provenance. Replay
+  never opens a harness session.
 - **Live.** Pages listen to `changed` and recompute; aggregates carry their
   previous value so the page can animate the difference.
 
