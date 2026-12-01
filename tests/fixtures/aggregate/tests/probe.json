@@ -1,1 +1,1 @@
-{"steps": [{"call": "probe.declare", "returns": true}]}
+{"steps": [{"call": "probe.ping", "returns": true}]}

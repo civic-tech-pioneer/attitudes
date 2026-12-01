@@ -79,6 +79,9 @@ fn compute(subject: &str) -> Option<(Output, Output, usize)> {
 
 struct Probe;
 impl Guest for Probe {
+    fn ping() -> bool {
+        true
+    }
     fn declare() -> bool {
         api::declare(&[ITEM.into(), SCORE.into()], &[ITEM.into(), SCORE.into()]).is_ok()
     }

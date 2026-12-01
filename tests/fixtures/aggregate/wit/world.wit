@@ -1,5 +1,6 @@
 package mods:aggregate-probe@0.1.0;
 interface probe {
+  ping: func() -> bool;
   declare: func() -> bool;
   run: func() -> string;
 }
