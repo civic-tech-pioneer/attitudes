@@ -104,9 +104,11 @@ fn validate_voice(who: &str, identity: &str, voice: &str, draft: bool) -> Result
             Err("invalid_voice".into())
         };
     }
-    let derived = if who.starts_with("mod:") && identity.contains('/') {
+    let derived = if identity.rsplit_once('/').is_some_and(|(owner, slug)| {
+        !owner.is_empty() && !slug.is_empty() && who == format!("mod:{slug}")
+    }) {
         format!("agent:{identity}")
-    } else if who.starts_with("agent:") && identity.starts_with("agent:") {
+    } else if who == identity && identity.starts_with("agent:") && identity.len() > "agent:".len() {
         identity.to_string()
     } else {
         return Err("invalid_voice".into());
@@ -659,6 +661,22 @@ mod tests {
         );
         assert_eq!(
             validate_voice("page", "page", "agent:rater", false),
+            Err("invalid_voice".into())
+        );
+    }
+
+    #[test]
+    fn ac2_forged_caller_identity_is_refused() {
+        assert_eq!(
+            validate_voice("mod:other", "local/rating", "agent:local/rating", false),
+            Err("invalid_voice".into())
+        );
+        assert_eq!(
+            validate_voice("agent:other", "agent:rater", "agent:rater", false),
+            Err("invalid_voice".into())
+        );
+        assert_eq!(
+            validate_voice("mod:/", "/", "agent:/", false),
             Err("invalid_voice".into())
         );
     }

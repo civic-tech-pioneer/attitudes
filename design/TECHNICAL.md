@@ -76,6 +76,8 @@ Aggregate<In, Out>:
 - **Worklists are aggregates** with output `[(subject, need, reason,
   priority)]`, so they obey the same contract and tests.
 
+The crate API and seeded oracle are documented in `attitudes-agg/README.md`. A capability resolves subject types through C1 `get` when converting `current` records to aggregate inputs. The result carries its contributing attitude IDs and lens. A candidate engine implements `Engine` and must match `Recompute` at every prefix of a seeded state/retract log.
+
 The incremental engine is ComputeNet's (`../computenet-next`: signed deltas
 with time and frontiers, cells, regions). These aggregates become its
 stacked application: its acceptance scenarios are this contract's.
@@ -166,6 +168,8 @@ capability gives it: a judge role states assessments. Roles claim worklist items
 - Event `changed()` carries no space or kind: watane sends the same event values
   to every subscriber. Subscribers re-read through checked calls.
 
+An MCP agent reaches a capability through its own MCP toolset. The capability calls C1 with the authenticated host caller identity available to that call; it cannot substitute the MCP caller for the host caller or state as the participant. It may instead submit a draft for participant confirmation.
+
 An approval is authority for the immediate caller. In a chain such as triage
 calling rating, attitudes sees rating; rating polices its own callers.
 
@@ -216,3 +220,9 @@ What sharing needs from watane, each a V7 ask:
 - **Q5 One store or per capability.** Default one `attitudes` mod, so
   subjects travel (A2). Per-capability stores would need a cross-mod
   subject scheme instead.
+
+## 10. Security boundaries
+
+- **Caller grants (F-SAF-1).** `logic/src/access.rs`, `logic/src/lib.rs`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, and `ui-src/src/App.tsx` hold the declaration, approval, read and write restrictions. A change to these files must retain per identity and per space enforcement.
+- **Voice and confirmation (F-AGT-1, F-ATT-4).** `logic/src/lib.rs`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, and `ui-src/src/App.tsx` hold authenticated voice attribution and owner only confirmation.
+- **Aggregate ownership (F-AGG-4).** `attitudes-agg/` and `logic/src/access.rs` hold owned kind filtering and same capability aggregate dependencies. A capability may use only its approved C1 reads.
