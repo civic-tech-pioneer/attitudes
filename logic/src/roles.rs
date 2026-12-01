@@ -58,6 +58,21 @@ pub fn enabled<'a>(
     Ok(role)
 }
 
+pub fn remove(data: &mut Value, identity: &str) {
+    if let Some(roles) = data["roles"].as_object_mut() {
+        roles.remove(identity);
+    }
+    if let Some(enabled) = data["role_enabled"].as_object_mut() {
+        enabled.remove(identity);
+    }
+}
+
+pub fn withdraw(data: &mut Value, identity: &str, space: &str) {
+    if let Some(spaces) = data["role_enabled"][identity].as_object_mut() {
+        spaces.remove(space);
+    }
+}
+
 pub fn parse_answer(entries: &[String]) -> Result<Vec<u8>, String> {
     let mut answer = None;
     let mut complete = false;
@@ -147,5 +162,34 @@ mod tests {
             json!({"kind":"turn","body":{"state":"idle","stop":{"kind":"completed"}}}).to_string(),
         ];
         assert_eq!(parse_answer(&entries), Ok(vec![42]));
+    }
+
+    #[test]
+    fn ac4_removed_capability_cannot_resurrect_role_enablement() {
+        let mut data = json!({"roles":{"local/rating":{"rater":{}}},"role_enabled":{"local/rating":{"demo":{"rater":true}}}});
+        remove(&mut data, "local/rating");
+        assert_eq!(
+            enabled(&data, "local/rating", "demo", "rater"),
+            Err("role_missing".into())
+        );
+        data["roles"]["local/rating"]["rater"] = json!({});
+        assert_eq!(
+            enabled(&data, "local/rating", "demo", "rater"),
+            Err("role_disabled".into())
+        );
+    }
+
+    #[test]
+    fn ac4_withdrawn_space_cannot_resurrect_role_enablement() {
+        let mut data = json!({"roles":{"local/rating":{"rater":{}}},"role_enabled":{"local/rating":{"demo":{"rater":true},"other":{"rater":true}}}});
+        withdraw(&mut data, "local/rating", "demo");
+        assert_eq!(
+            enabled(&data, "local/rating", "demo", "rater"),
+            Err("role_disabled".into())
+        );
+        assert_eq!(
+            enabled(&data, "local/rating", "other", "rater"),
+            Ok(&json!({}))
+        );
     }
 }
