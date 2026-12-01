@@ -45,7 +45,7 @@ What the attitude layer does, without technology. `VISION.md` says why,
 - **F-AGT-3** The participant can confirm, change or drop drafts one by one or as a list.
 - **F-AGT-4** The participant can mute an agent voice in a space; its attitudes then count nowhere.
 - **F-AGT-5** An agent outside the space's roles (the person's coding agent, a judge service) uses a capability through its interface, as tools, in its own voice or as drafts, with the participant's consent.
-- **F-AGT-6** A mod states an attitude in the participant's own voice only when the source it names is guaranteed to be the participant (open: TECHNICAL Q6). Until then, other mods state in their own agent voice or draft for the participant.
+- **F-AGT-6** A mod states an attitude in the participant's own voice only when the source it names is guaranteed to be the participant (TECHNICAL Q6: the interaction signature from where the participant acts). Until then, other mods state in their own agent voice or draft for the participant.
 
 ### 2.4 Aggregates and lenses
 
