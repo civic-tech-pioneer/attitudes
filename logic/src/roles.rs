@@ -249,6 +249,22 @@ mod tests {
         );
     }
     #[test]
+    fn adv_s243_complete_after_owner_disable() {
+        let mut data = json!({"roles":{"local/rating":{"rater":{},"other":{}}},
+            "role_enabled":{"local/rating":{"demo":{"rater":true,"other":true},"elsewhere":{"rater":true}}},
+            "claims":[{"space":"demo","holder":"local/rating","role":"rater"},
+                      {"space":"demo","holder":"local/rating","role":"other"},
+                      {"space":"elsewhere","holder":"local/rating","role":"rater"}]});
+        disable(&mut data, "local/rating", "demo", "rater");
+        assert_eq!(enabled(&data, "local/rating", "demo", "rater"), Err("role_disabled".into()));
+        assert_eq!(data["claims"].as_array().unwrap().len(), 2);
+        assert!(data["claims"].as_array().unwrap().iter().all(|c|
+            c["space"] != "demo" || c["role"] != "rater"));
+        assert_eq!(enabled(&data, "local/rating", "demo", "other"), Ok(&json!({})));
+        assert_eq!(enabled(&data, "local/rating", "elsewhere", "rater"), Ok(&json!({})));
+    }
+
+    #[test]
     fn ac4_disabled_role_is_refused() {
         let mut data = json!({"roles":{"local/rating":{"rater":{}}},"role_enabled":{}});
         assert_eq!(
