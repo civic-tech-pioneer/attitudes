@@ -48,12 +48,6 @@ pub fn declare(
     if reads.iter().chain(&writes).any(|kind| !valid_kind(kind)) {
         return Err("invalid_kind".into());
     }
-    if reads.iter().any(|kind| {
-        kind.split_once('#')
-            .is_some_and(|(owner, display)| owner != identity && !display.starts_with("subject."))
-    }) {
-        return Err("kind_not_readable".into());
-    }
     if writes.iter().any(|kind| {
         kind.split_once('#')
             .is_none_or(|(owner, _)| owner != identity)
@@ -332,26 +326,28 @@ mod tests {
     }
 
     #[test]
-    fn q2_non_subject_cross_capability_read_is_refused() {
+    fn d001_cross_capability_read_needs_approval() {
         let mut data = data();
+        let kind = "bob/delib#delib.claim".to_string();
         assert_eq!(
-            declare(
-                &mut data,
-                "alice/rating",
-                vec!["bob/delib#delib.claim".into()],
-                vec![]
-            ),
-            Err("kind_not_readable".into())
-        );
-        assert_eq!(
-            declare(
-                &mut data,
-                "alice/rating",
-                vec!["bob/delib#subject.item".into()],
-                vec![]
-            ),
+            declare(&mut data, "alice/rating", vec![kind.clone()], vec![]),
             Ok(())
         );
+        assert_eq!(
+            require(
+                &data,
+                "alice/rating",
+                "s",
+                std::slice::from_ref(&kind),
+                false
+            ),
+            Err("not_granted".into())
+        );
+        assert_eq!(
+            approve(&mut data, "alice/rating", "s", vec![kind.clone()], vec![]),
+            Ok(())
+        );
+        assert_eq!(require(&data, "alice/rating", "s", &[kind], false), Ok(()));
     }
 
     #[test]

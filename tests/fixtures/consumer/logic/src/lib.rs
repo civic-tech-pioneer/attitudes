@@ -50,6 +50,44 @@ impl Guest for Consumer {
         )
         .is_err()
     }
+    fn voice_refusals(space: String, subject: String) -> Vec<String> {
+        let prov = api::SourceProvenance {
+            source: "voice refusal".into(),
+        };
+        vec![
+            api::state(&space, &subject, SCORE, &[1], "opinion", &prov, "self")
+                .err()
+                .unwrap_or_default(),
+            api::state(
+                &space,
+                &subject,
+                SCORE,
+                &[1],
+                "opinion",
+                &prov,
+                "agent:local/other",
+            )
+            .err()
+            .unwrap_or_default(),
+            api::draft(&space, &subject, SCORE, &[1], "opinion", &prov, "self")
+                .err()
+                .unwrap_or_default(),
+            api::retract(&space, &subject, SCORE, "self")
+                .err()
+                .unwrap_or_default(),
+            api::state(
+                &space,
+                &subject,
+                SCORE,
+                &[1],
+                "invalid",
+                &prov,
+                "agent:local/attitudes-consumer",
+            )
+            .err()
+            .unwrap_or_default(),
+        ]
+    }
     fn refusal_codes(space: String, subject: String) -> Vec<String> {
         let prov = api::SourceProvenance {
             source: "refusal check".into(),
@@ -59,13 +97,29 @@ impl Guest for Consumer {
                 .err()
                 .unwrap_or_default(),
             api::get(&subject).err().unwrap_or_default(),
-            api::state(&space, &subject, SCORE, &[1], &prov, "agent:rater/test")
-                .err()
-                .unwrap_or_default(),
-            api::draft(&space, &subject, SCORE, &[1], &prov, "agent:rater/test")
-                .err()
-                .unwrap_or_default(),
-            api::retract(&space, &subject, SCORE, "agent:rater/test")
+            api::state(
+                &space,
+                &subject,
+                SCORE,
+                &[1],
+                "opinion",
+                &prov,
+                "agent:local/attitudes-consumer",
+            )
+            .err()
+            .unwrap_or_default(),
+            api::draft(
+                &space,
+                &subject,
+                SCORE,
+                &[1],
+                "opinion",
+                &prov,
+                "agent:local/attitudes-consumer",
+            )
+            .err()
+            .unwrap_or_default(),
+            api::retract(&space, &subject, SCORE, "agent:local/attitudes-consumer")
                 .err()
                 .unwrap_or_default(),
             api::current(&space, &[SCORE.into()], Some(&[subject.clone()]))
@@ -106,10 +160,26 @@ impl Guest for Consumer {
         let prov = api::SourceProvenance {
             source: "probe".into(),
         };
-        let Ok(attitude) = api::state(SPACE, &pair, SCORE, &[42], &prov, "agent:rater/test") else {
+        let Ok(attitude) = api::state(
+            SPACE,
+            &pair,
+            SCORE,
+            &[42],
+            "assessment",
+            &prov,
+            "agent:local/attitudes-consumer",
+        ) else {
             return false;
         };
-        let Ok(draft) = api::draft(SPACE, &pair, SCORE, &[43], &prov, "agent:rater/test") else {
+        let Ok(draft) = api::draft(
+            SPACE,
+            &pair,
+            SCORE,
+            &[43],
+            "opinion",
+            &prov,
+            "agent:local/attitudes-consumer",
+        ) else {
             return false;
         };
         let Ok(current) = api::current(SPACE, &[SCORE.into()], None) else {
@@ -126,7 +196,7 @@ impl Guest for Consumer {
         let Ok(claims) = api::claims(SPACE) else {
             return false;
         };
-        let Ok(()) = api::retract(SPACE, &pair, SCORE, "agent:rater/test") else {
+        let Ok(()) = api::retract(SPACE, &pair, SCORE, "agent:local/attitudes-consumer") else {
             return false;
         };
         let Ok(after) = api::current(SPACE, &[SCORE.into()], None) else {
@@ -141,6 +211,8 @@ impl Guest for Consumer {
             && by_pair
             && by_first
             && current[0].prov.space == SPACE
+            && current[0].basis == "assessment"
+            && pending[0].basis == "opinion"
             && pending.len() == 1
             && claims.len() == 1
             && after.is_empty()
@@ -157,10 +229,26 @@ impl Guest for Consumer {
             source: "leak check".into(),
         };
         // This fixture is approved for both kinds, so inspect after the runner narrows subject read approval.
-        let Ok(_) = api::state(&space, &item, SCORE, &[9], &prov, "agent:rater/test") else {
+        let Ok(_) = api::state(
+            &space,
+            &item,
+            SCORE,
+            &[9],
+            "opinion",
+            &prov,
+            "agent:local/attitudes-consumer",
+        ) else {
             return false;
         };
-        let Ok(_) = api::draft(&space, &item, SCORE, &[8], &prov, "agent:rater/test") else {
+        let Ok(_) = api::draft(
+            &space,
+            &item,
+            SCORE,
+            &[8],
+            "opinion",
+            &prov,
+            "agent:local/attitudes-consumer",
+        ) else {
             return false;
         };
         true

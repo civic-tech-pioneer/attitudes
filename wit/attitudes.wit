@@ -30,6 +30,7 @@ interface api {
     subject: string,
     kind: string,
     value: list<u8>,
+    basis: string,
     prov: provenance,
     seq: u64,
     state: string,
@@ -43,8 +44,8 @@ interface api {
   declare: func(reads: list<string>, writes: list<string>) -> result<_, string>;
   subject: func(space: string, kind: string, title: string, body: string, refs: list<string>) -> result<string, string>;
   get: func(id: string) -> result<option<subject-record>, string>;
-  state: func(space: string, subject: string, kind: string, value: list<u8>, prov: source-provenance, voice: string) -> result<string, string>;
-  draft: func(space: string, subject: string, kind: string, value: list<u8>, prov: source-provenance, voice: string) -> result<string, string>;
+  state: func(space: string, subject: string, kind: string, value: list<u8>, basis: string, prov: source-provenance, voice: string) -> result<string, string>;
+  draft: func(space: string, subject: string, kind: string, value: list<u8>, basis: string, prov: source-provenance, voice: string) -> result<string, string>;
   retract: func(space: string, subject: string, kind: string, voice: string) -> result<_, string>;
   current: func(space: string, kinds: list<string>, subjects: option<list<string>>) -> result<list<attitude>, string>;
   drafts: func(space: string) -> result<list<attitude>, string>;

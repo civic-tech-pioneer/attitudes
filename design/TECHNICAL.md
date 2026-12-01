@@ -126,9 +126,9 @@ capability gives it: a judge role states assessments. Roles claim worklist items
   `watane:host/caller.identity()`. No identity argument is accepted and a
   declaration grants nothing. A write kind has that exact identity as its owner.
   A declaration has at most 128 total read and write entries, each at most
-  256 bytes; control and format characters are invalid in kinds. A read kind
-  belongs to that identity, except that another identity's `subject.*` kinds
-  may be declared for reading so subjects can travel (A2).
+  256 bytes; control and format characters are invalid in kinds. A capability
+  may declare reads of any kind; approval still applies per identity and space
+  (D001).
   R1.1 accepted risk under F-SAF-1: a later mod or update using the same
   `local/<slug>` or `<publisher>/<slug>` identity inherits its existing approvals.
 - The attitudes page calls `owner.access(space)`, `owner.approve(space,
@@ -142,7 +142,8 @@ capability gives it: a judge role states assessments. Roles claim worklist items
   operation and space. Missing entries are refused. Widening a declaration
   does not widen an approval; withdrawal applies to the next call.
 - `subject(space, type, title, body, refs) -> id`, `get(id)`; `state(space,
-  subject, kind, value, prov, voice)`, `draft(...)`, `retract(space, subject,
+  subject, kind, value, basis, prov, voice)`, `draft(space, subject, kind,
+  value, basis, prov, voice)`, `retract(space, subject,
   kind, voice)`; `current(space, kinds, subjects?) -> list<attitude>`;
   `drafts(space)`; `claim(space, worklist, item, ttl)`, `claims(space)`.
   Subject types and worklist names use canonical kind IDs too. `get(id)` resolves
@@ -151,6 +152,14 @@ capability gives it: a judge role states assessments. Roles claim worklist items
   Drafts and claims expose only entries whose stored space and kind the caller
   may read. Every reference and batch item is checked against its stored
   space and kind.
+- `basis` is stored as `opinion` or `assessment` and returned by `current`
+  and `drafts`. A person's attitude defaults to `opinion` only when the page
+  states it; capability and agent calls specify a basis explicitly.
+- Attitudes derives voice from the authenticated host caller identity and
+  rejects a mismatched voice argument. Only the attitudes page may state or
+  retract as `self`. A mod uses `agent:<full mod identity>`; an MCP agent uses
+  its authenticated `agent:<handle>` voice. Mods and agents may state in that
+  voice or draft for the participant, whose confirmation happens on the page.
 - The participant calls `owner.confirm(space, decisions)` from the attitudes
   page. Capability callers cannot confirm, approve, withdraw, remove or list
   grants.

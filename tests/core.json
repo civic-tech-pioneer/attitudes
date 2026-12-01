@@ -118,6 +118,7 @@
         "value": [
           42
         ],
+        "basis": "opinion",
         "prov": {
           "source": "page"
         },
@@ -132,6 +133,32 @@
           "args": {}
         }
       ]
+    },
+    {
+      "call": "api.state",
+      "args": {
+        "space": "demo",
+        "subject": "item:1",
+        "kind": "rating.score",
+        "value": [1],
+        "basis": "unknown",
+        "prov": {"source": "page"},
+        "voice": "self"
+      },
+      "returns": {"err": "invalid_basis"}
+    },
+    {
+      "call": "api.draft",
+      "args": {
+        "space": "demo",
+        "subject": "item:1",
+        "kind": "rating.score",
+        "value": [1],
+        "basis": "opinion",
+        "prov": {"source": "page"},
+        "voice": "self"
+      },
+      "returns": {"err": "invalid_voice"}
     },
     {
       "call": "api.current",
@@ -154,6 +181,7 @@
             "value": [
               42
             ],
+            "basis": "opinion",
             "prov": {
               "capability": "page",
               "source": "page",

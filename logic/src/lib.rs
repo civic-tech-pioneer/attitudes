@@ -71,6 +71,7 @@ fn api_attitude(entry: &Data) -> Result<api::Attitude, String> {
         space: owned(entry, "space")?,
         author: owned(entry, "author")?,
         voice: owned(entry, "voice")?,
+        basis: owned(entry, "basis")?,
         subject: owned(entry, "subject")?,
         kind: owned(entry, "kind")?,
         value: bytes(entry, "value")?,
@@ -95,31 +96,52 @@ fn now_ms() -> Result<u64, String> {
     u64::try_from(elapsed.as_millis()).map_err(|_| "clock_error".into())
 }
 
-fn validate_voice(caller: &str, voice: &str, draft: bool) -> Result<(), String> {
-    if caller == "page" {
+fn validate_voice(who: &str, identity: &str, voice: &str, draft: bool) -> Result<String, String> {
+    if who == "page" && identity == "page" {
         return if !draft && voice == "self" {
-            Ok(())
+            Ok("self".into())
         } else {
             Err("invalid_voice".into())
         };
     }
-    if (caller.starts_with("mod:") || caller.starts_with("agent:")) && voice.starts_with("agent:") {
-        return Ok(());
+    let derived = if who.starts_with("mod:") && identity.contains('/') {
+        format!("agent:{identity}")
+    } else if who.starts_with("agent:") && identity.starts_with("agent:") {
+        identity.to_string()
+    } else {
+        return Err("invalid_voice".into());
+    };
+    if voice == derived {
+        Ok(derived)
+    } else {
+        Err("invalid_voice".into())
     }
-    Err("invalid_voice".into())
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "C1 state fields plus internal log state"
+)]
 fn append(
     space: String,
     subject: String,
     kind: String,
     value: Vec<u8>,
+    basis: String,
     prov: api::SourceProvenance,
     voice: String,
     state_name: &str,
 ) -> Result<String, String> {
     authorize(&space, std::slice::from_ref(&kind), true)?;
-    validate_voice(&caller::who(), &voice, state_name == "draft")?;
+    let voice = validate_voice(
+        &caller::who(),
+        &caller::identity(),
+        &voice,
+        state_name == "draft",
+    )?;
+    if basis != "opinion" && basis != "assessment" {
+        return Err("invalid_basis".into());
+    }
     if value.len() > 4096 {
         return Err("value_too_large".into());
     }
@@ -139,7 +161,7 @@ fn append(
     let id = format!("a:{seq}");
     let author = "self";
     let entry = json!({"id": id, "space": space, "author": author, "voice": voice,
-        "subject": subject, "kind": kind, "value": value,
+        "subject": subject, "kind": kind, "value": value, "basis": basis,
         "prov": {"capability": caller::identity(), "space": space, "source": prov.source},
         "seq": seq, "state": state_name});
     array_mut(&mut data, "logs")?.push(entry);
@@ -255,10 +277,11 @@ impl api::Guest for Mod {
         subject: String,
         kind: String,
         value: Vec<u8>,
+        basis: String,
         prov: api::SourceProvenance,
         voice: String,
     ) -> Result<String, String> {
-        append(space, subject, kind, value, prov, voice, "stated")
+        append(space, subject, kind, value, basis, prov, voice, "stated")
     }
 
     fn draft(
@@ -266,14 +289,15 @@ impl api::Guest for Mod {
         subject: String,
         kind: String,
         value: Vec<u8>,
+        basis: String,
         prov: api::SourceProvenance,
         voice: String,
     ) -> Result<String, String> {
-        append(space, subject, kind, value, prov, voice, "draft")
+        append(space, subject, kind, value, basis, prov, voice, "draft")
     }
 
     fn retract(space: String, subject: String, kind: String, voice: String) -> Result<(), String> {
-        validate_voice(&caller::who(), &voice, false)?;
+        let voice = validate_voice(&caller::who(), &caller::identity(), &voice, false)?;
         authorize(&space, std::slice::from_ref(&kind), true)?;
         let mut data = load()?;
         let item = array(&data, "subjects")?
@@ -547,7 +571,7 @@ mod tests {
     fn draft_data() -> Data {
         json!({"next": 2, "subjects": [], "claims": [], "logs": [{
             "id": "a:1", "space": "demo", "subject": "item:1", "kind": "rating.score",
-            "author": "self", "voice": "agent:rater/test", "value": [2],
+            "author": "self", "voice": "agent:rater/test", "value": [2], "basis": "assessment",
             "prov": {"capability": "mod:rating", "source": "note:4"},
             "seq": 1, "state": "draft"
         }]})
@@ -565,6 +589,7 @@ mod tests {
         assert_eq!(data["logs"][0]["state"], "resolved");
         assert_eq!(data["logs"][1]["author"], "self");
         assert_eq!(data["logs"][1]["voice"], "self");
+        assert_eq!(data["logs"][1]["basis"], "assessment");
         assert_eq!(data["logs"][1]["prov"]["source"], "agent-assisted:a:1");
     }
 
@@ -605,25 +630,48 @@ mod tests {
     #[test]
     fn ac1_agents_cannot_state_in_participant_voice() {
         assert_eq!(
-            validate_voice("mod:rating", "self", false),
+            validate_voice("mod:rating", "local/rating", "self", false),
             Err("invalid_voice".into())
         );
         assert_eq!(
-            validate_voice("mod:rating", "agent:rater/test", false),
-            Ok(())
+            validate_voice("mod:rating", "local/rating", "agent:local/rating", false),
+            Ok("agent:local/rating".into())
         );
-        assert_eq!(validate_voice("page", "self", false), Ok(()));
+        assert_eq!(
+            validate_voice("page", "page", "self", false),
+            Ok("self".into())
+        );
+        assert_eq!(
+            validate_voice("mod:rating", "local/rating", "agent:local/other", false),
+            Err("invalid_voice".into())
+        );
+        assert_eq!(
+            validate_voice("agent:rater", "agent:rater", "self", false),
+            Err("invalid_voice".into())
+        );
+        assert_eq!(
+            validate_voice("agent:rater", "agent:rater", "agent:other", false),
+            Err("invalid_voice".into())
+        );
+        assert_eq!(
+            validate_voice("agent:rater", "agent:rater", "agent:rater", false),
+            Ok("agent:rater".into())
+        );
+        assert_eq!(
+            validate_voice("page", "page", "agent:rater", false),
+            Err("invalid_voice".into())
+        );
     }
 
     #[test]
     fn ac2_only_agents_draft_for_participant() {
         assert_eq!(
-            validate_voice("page", "self", true),
+            validate_voice("page", "page", "self", true),
             Err("invalid_voice".into())
         );
         assert_eq!(
-            validate_voice("agent:rater", "agent:rater/test", true),
-            Ok(())
+            validate_voice("agent:rater", "agent:rater", "agent:rater", true),
+            Ok("agent:rater".into())
         );
     }
 

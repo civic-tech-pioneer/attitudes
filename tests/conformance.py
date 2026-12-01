@@ -63,6 +63,7 @@ def main():
         rows = page(preview, 'owner.access', {'space': SPACE})
         assert len(rows) == 1 and rows[0]['identity'] == IDENTITY and not rows[0]['approved-reads']
         approve(preview, SPACE, [ITEM, COMPARE, SCORE, WORK], [ITEM, COMPARE, SCORE, WORK])
+        assert mcp(preview, 'voice-refusals', {'space': SPACE, 'subject': subject}) == ['invalid_voice'] * 4 + ['invalid_basis']
         before = mcp(preview, 'changed-count')
         assert mcp(preview, 'undeclared-kind', {'space': SPACE})
         assert mcp(preview, 'run'), 'real provider round trip failed'
