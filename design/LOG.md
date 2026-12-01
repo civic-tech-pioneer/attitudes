@@ -6,7 +6,8 @@ The human, 2026-12-01: "So, this is where we have to emphasize the previous rule
 
 - TECHNICAL 9 Q6 added (open; the human decides, a security check): where the source guarantee lives; options A, B, C from the collective-stack ledger (D-AUTH, consults of watane and attitudes).
 - TECHNICAL 7: "only the attitudes page may state or retract as `self`" marked interim until Q6; level unchanged (must), no check weakened.
-- Proposed to the human, not written: a VISION sentence (capability layer; other mods write as the person or an agent; the source is guaranteed) and FUNCTIONAL F-AGT-6 under it. Waiting on the human.
+- VISION A3 extended (approved by the human, 2026-12-01: "Approve"): "Attitudes is a capability layer: other mods state attitudes as a person or as an agent, and the source a statement names is guaranteed to be its real source, by a mechanism the technical design names."
+- FUNCTIONAL F-AGT-6 added (inferred from A3, shown with it): a mod states in the participant's own voice only when the source is guaranteed (open: Q6); until then other mods use their agent voice or drafts.
 - spec-adopt has not run; spec-lint findings remain warnings.
 
 ## 2026-12-01: Drift, the house style
