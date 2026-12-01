@@ -1,5 +1,5 @@
 //! Versioned batch aggregates and their oracle, owned by design/TECHNICAL.md section 4.
-// Copied verbatim from attitudes de89386e0f7b55fc5abf7553dd6634a95cafc6c6:attitudes-agg/src/lib.rs (blob a2c682d44f7b8e6b9f89fefbd800078d4fad6bc9)
+// Copied verbatim from attitudes b82fbd1186da48c6932af72533a5b259b89b1874:attitudes-agg/src/lib.rs (blob b6bdcd408ea7d53b6387d45fe404c495a5396bbe)
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
@@ -658,6 +658,43 @@ mod tests {
             seeded_log(0, 10, "rating.score", "rating.item")
                 .iter()
                 .any(|entry| matches!(entry, LogEntry::State(_)))
+        );
+    }
+    #[test]
+    fn regress_neutral_weight_and_empty_prefix() {
+        let row = attitude(
+            "a:1",
+            "alice",
+            "self",
+            "opinion",
+            "rating.score",
+            "rating.item",
+        );
+        assert_eq!(Lens::default().weight(&row), Some(1000));
+        struct WrongOnlyWhenEmpty;
+        impl Engine for WrongOnlyWhenEmpty {
+            fn evaluate(
+                &self,
+                definition: &Definition,
+                current: &[Attitude],
+                lens: &Lens,
+            ) -> BTreeMap<String, ResultValue> {
+                let mut values = Recompute.evaluate(definition, current, lens);
+                if current.is_empty() {
+                    values.get_mut("score").expect("score exists").version = 2;
+                }
+                values
+            }
+        }
+        let definition = Definition::new(vec![node("score", vec![], count)]).expect("valid DAG");
+        assert_eq!(
+            oracle(
+                &WrongOnlyWhenEmpty,
+                &definition,
+                &[LogEntry::State(row)],
+                &Lens::default()
+            ),
+            Err(0)
         );
     }
 }

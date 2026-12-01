@@ -12,7 +12,12 @@ proposals until the mod is adopted; section 9 holds the open questions.
   engine and the test oracle. Each capability mod copies its source into `logic/src/attitudes_agg/`
   from a named attitudes commit and computes its own aggregates from what it
   reads. `scripts/copy-agg.py <commit> <consumer>` writes the copy;
-  `--check` verifies it against that commit in CI, using the pinned Git blob when a squash merge has removed the source commit. The blob remains reachable because the crate source is in the merged tree. Watane mods cannot link
+  `--check` verifies it against that commit in CI, using the pinned Git blob
+  when a squash merge has removed the pre-merge source commit. On that fallback,
+  content integrity holds but the header's commit is provenance text only.
+  Consumers pin a commit reachable from `main`; the blob fallback serves this
+  repository's own pre-merge pin while its source blob remains in the tree.
+  Watane mods cannot link
   local crates outside watane-dev's allowlist, so the source is copied
   verbatim with a checked origin commit.
 
@@ -41,7 +46,8 @@ R1.2 accepted risk: the single 4 MiB JSON state value limits growth and JSON num
 
 | Field | Meaning |
 |---|---|
-| `author` | participant key, and a voice: `self`, or `agent:<role>/<profile>` |
+| `author` | participant key behind the attitude |
+| `voice` | `self` for the attitudes page, or `agent:<full capability mod identity>` for a capability; external agents call the capability's interface |
 | `subject` | a subject id |
 | `kind` | canonical `<full caller identity>#<capability>.<name>`; the latter part is its presentation. The full identity owns a kind it declares for writing, so two publishers with the same slug keep distinct kinds |
 | `value` | CBOR, at most 4 KiB, validated by the kind's capability; numbers are integers (per-mille, milli-points) so every home computes the same |
