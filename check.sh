@@ -26,7 +26,10 @@ if [ -f wit/world.wit ]; then
   [ ! -f tests/fixtures/consumer/mod.toml ] || step watane-dev test --json --dir tests/fixtures/consumer
   step python3 tests/conformance.py
   step python3 tests/aggregate.py
-  step python3 scripts/copy-agg.py 79b666c tests/fixtures/aggregate --check
+  step python3 tests/copy_agg.py
+  step python3 scripts/copy-agg.py de89386e0f7b55fc5abf7553dd6634a95cafc6c6 tests/fixtures/aggregate --blob a2c682d44f7b8e6b9f89fefbd800078d4fad6bc9 --check
+  step cargo +nightly fmt --manifest-path tests/fixtures/aggregate/logic/Cargo.toml --check
+  step cargo clippy --manifest-path tests/fixtures/aggregate/logic/Cargo.toml --all-targets -- -D warnings
   step watane-dev test --json --dir tests/fixtures/aggregate
   step python3 tests/fixture_aggregate.py
 fi

@@ -12,7 +12,7 @@ proposals until the mod is adopted; section 9 holds the open questions.
   engine and the test oracle. Each capability mod copies its source into `logic/src/attitudes_agg/`
   from a named attitudes commit and computes its own aggregates from what it
   reads. `scripts/copy-agg.py <commit> <consumer>` writes the copy;
-  `--check` verifies it against that commit in CI. Watane mods cannot link
+  `--check` verifies it against that commit in CI, using the pinned Git blob when a squash merge has removed the source commit. The blob remains reachable because the crate source is in the merged tree. Watane mods cannot link
   local crates outside watane-dev's allowlist, so the source is copied
   verbatim with a checked origin commit.
 
@@ -74,12 +74,14 @@ Aggregate<In, Out>:
   quiesce there. No capability links another capability's crate.
 - **Lenses are parameters,** never stored state: `{voices: people | agents
   | both, basis: opinion | assessment | both, weights per author or voice,
-  dropped authors}`. The reader's
+  dropped authors}`. Weights are integer per mille: 1000 is neutral, zero
+  excludes, a voice weight takes precedence over an author weight. The reader's
   lens is private storage.
 - **Worklists are aggregates** with output `[(subject, need, reason,
-  priority)]`, so they obey the same contract and tests.
+  priority)]`, with priority as integer per mille, so they obey the same
+  contract and tests.
 
-The crate API and seeded oracle are documented in `attitudes-agg/README.md`. A capability resolves subject types through C1 `get` when converting `current` records to aggregate inputs. The result carries its contributing attitude IDs and lens. A candidate engine implements `Engine` and must match `Recompute` at every prefix of a seeded state/retract log.
+The crate API and seeded oracle are documented in `attitudes-agg/README.md`. A capability resolves subject types through C1 `get` when converting `current` records to aggregate inputs. The result carries its contributing attitude IDs and lens. A candidate engine implements `Engine` and must match `Recompute` at every prefix of a seeded state/retract log. `seeded_log` takes the consumer's own kind and subject type; consumers run `oracle` over that log and their own definitions and lenses.
 
 The incremental engine is ComputeNet's (`../computenet-next`: signed deltas
 with time and frontiers, cells, regions). These aggregates become its
@@ -96,7 +98,6 @@ capability gives it: a judge role states assessments. Roles claim worklist items
 
 ## 6. Pages
 
-- **Checked source copies.** The aggregate crate travels as verbatim Rust source into each capability's `logic/src/attitudes_agg/`, with the attitudes origin commit in its header and a CI `--check` against that commit. The UI kit uses the same checked-copy pattern for page source. Consumers run the aggregate oracle against their own engine on seeded logs, comparing every prefix with `Recompute` (section 4).
 - **One kit.** A shared UI kit (tokens, components for subjects, authors
   and voices, lens switch, worklist, provenance popover, the inside view)
   lives in this repository and is copied into each capability's `ui/` at
@@ -163,9 +164,10 @@ capability gives it: a judge role states assessments. Roles claim worklist items
   states it; capability and agent calls specify a basis explicitly.
 - Attitudes derives voice from the authenticated host caller identity and
   rejects a mismatched voice argument. Only the attitudes page may state or
-  retract as `self`. A mod uses `agent:<full mod identity>`; an MCP agent uses
-  its authenticated `agent:<handle>` voice. Mods and agents may state in that
-  voice or draft for the participant, whose confirmation happens on the page.
+  retract as `self`. A mod uses `agent:<full mod identity>`, regardless of its
+  local name. MCP agents reach a capability through its tools; C1 sees the
+  capability's authenticated mod identity. The capability may state in its
+  mod voice or draft for the participant, whose confirmation happens on the page.
 - The participant calls `owner.confirm(space, decisions)` from the attitudes
   page. Capability callers cannot confirm, approve, withdraw, remove or list
   grants.
@@ -177,6 +179,8 @@ An MCP agent reaches a capability through its own MCP toolset. The capability ca
 An approval is authority for the immediate caller. In a chain such as triage
 calling rating, attitudes sees rating; rating polices its own callers.
 
+Not protected: F-AGG-4 is not enforced by the aggregate crate. A basic capability defines its aggregates over its own kinds; a higher-level capability may compose others under C1 declaration and per-space approval.
+Not protected: C1 provenance cannot distinguish two MCP agents acting through the same capability; that capability polices and may record its own callers in source provenance.
 Not protected: R1.3 accepted risk: the global sequence counter exposes activity across spaces through gaps in identifiers and sequence numbers.
 Not protected: R2.1 accepted risk: callers can distinguish an existing unreadable subject id from a missing id by access errors, and readable subjects can expose unreadable refs; no content is returned.
 
@@ -227,6 +231,6 @@ What sharing needs from watane, each a V7 ask:
 
 ## 10. Security boundaries
 
-- **Caller grants (F-SAF-1).** `logic/src/access.rs`, `logic/src/lib.rs`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, and `ui-src/src/App.tsx` hold the declaration, approval, read and write restrictions. A change to these files must retain per identity and per space enforcement.
-- **Voice and confirmation (F-AGT-1, F-ATT-4).** `logic/src/lib.rs`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, and `ui-src/src/App.tsx` hold authenticated voice attribution and owner only confirmation.
-- **Aggregate ownership (F-AGG-4).** `attitudes-agg/` and `logic/src/access.rs` hold owned kind filtering and same capability aggregate dependencies. A capability may use only its approved C1 reads.
+- **Caller grants (F-SAF-1).** `logic/src/access.rs`, `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/App.tsx`, and `ui/` hold the declaration, approval, read and write restrictions. A change to these files must retain per identity and per space enforcement.
+- **Voice and confirmation (F-AGT-1, F-AGT-2, F-AGT-3).** `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/value.ts`, `ui-src/src/App.tsx`, and `ui/` hold authenticated voice attribution and owner only confirmation.
+- **Aggregate ownership (F-AGG-4).** `logic/src/access.rs` and `wit/attitudes.wit` hold C1 declaration and per-space approval; `attitudes-agg/`, `scripts/copy-agg.py`, and `tests/fixtures/aggregate/logic/src/attitudes_agg/` hold deterministic evaluation and copy integrity. A capability may use only its approved C1 reads.

@@ -1,0 +1,55 @@
+"""Verify checked aggregate copies reject drift and survive squash (TECHNICAL 1)."""
+import pathlib
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+COMMIT = 'de89386e0f7b55fc5abf7553dd6634a95cafc6c6'
+BLOB = 'a2c682d44f7b8e6b9f89fefbd800078d4fad6bc9'
+
+
+def run(script, commit, consumer, root, *options):
+    return subprocess.run(['python3', str(script), commit, str(consumer),
+                           '--blob', BLOB, *options], cwd=root, capture_output=True, text=True)
+
+
+class CopyAggTest(unittest.TestCase):
+    def test_check_rejects_changed_copy(self):
+        with tempfile.TemporaryDirectory() as temp:
+            consumer = pathlib.Path(temp)
+            (consumer / 'logic').mkdir()
+            (consumer / 'mod.toml').write_text('name = "probe"\n')
+            (consumer / 'logic/Cargo.toml').write_text('[package]\nname = "probe"\n')
+            script = ROOT / 'scripts/copy-agg.py'
+            create = run(script, COMMIT, consumer, ROOT)
+            self.assertEqual(create.returncode, 0, create.stderr)
+            self.assertEqual(run(script, COMMIT, consumer, ROOT, '--check').returncode, 0)
+            target = consumer / 'logic/src/attitudes_agg/mod.rs'
+            target.write_text(target.read_text() + '// drift\n')
+            self.assertEqual(run(script, COMMIT, consumer, ROOT, '--check').returncode, 1)
+
+    def test_blob_survives_squash_without_origin_commit(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            (root / 'scripts').mkdir()
+            (root / 'attitudes-agg/src').mkdir(parents=True)
+            (root / 'consumer/logic').mkdir(parents=True)
+            shutil.copyfile(ROOT / 'scripts/copy-agg.py', root / 'scripts/copy-agg.py')
+            shutil.copyfile(ROOT / 'attitudes-agg/src/lib.rs', root / 'attitudes-agg/src/lib.rs')
+            (root / 'consumer/mod.toml').write_text('name = "probe"\n')
+            (root / 'consumer/logic/Cargo.toml').write_text('[package]\nname = "probe"\n')
+            destination = root / 'consumer/logic/src/attitudes_agg/mod.rs'
+            destination.parent.mkdir(parents=True)
+            shutil.copyfile(ROOT / 'tests/fixtures/aggregate/logic/src/attitudes_agg/mod.rs', destination)
+            subprocess.run(['git', 'init', '-q'], cwd=root, check=True)
+            subprocess.run(['git', 'add', '.'], cwd=root, check=True)
+            subprocess.run(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com',
+                            'commit', '-qm', 'squashed'], cwd=root, check=True)
+            result = run(root / 'scripts/copy-agg.py', COMMIT, root / 'consumer', root, '--check')
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+
+if __name__ == '__main__':
+    unittest.main()

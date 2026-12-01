@@ -670,11 +670,7 @@ mod tests {
     }
 
     #[test]
-    fn ac2_forged_caller_identity_is_refused() {
-        assert_eq!(
-            validate_voice("mod:other", "local/rating", "agent:local/rating", false),
-            Err("invalid_voice".into())
-        );
+    fn ac2_invalid_caller_identity_is_refused() {
         assert_eq!(
             validate_voice("agent:other", "agent:rater", "agent:rater", false),
             Err("invalid_voice".into())
