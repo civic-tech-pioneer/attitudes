@@ -4,6 +4,17 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## In flight
 
+### S250: a role's agent sees what it is asked about (fix to P1's role pattern; unblocks rating S248 and ranking S249)
+
+Sketched 2026-12-01 ~17:15 UTC by Deputy Paper. Builder claude (rule 4: Codex runs rating S248 and ranking S249, both large; this small fix guards a slice in flight and goes faster beside them), reviewer codex. Smaller than the size rule: it unblocks a slice in flight. Protects *core*.
+Finding (rating S248, BLOCKED 5fb2c3b0): `run-role` starts the role's session with only the item id as its text (`logic/src/lib.rs:358`, `[{"type":"text","text":item}]`), so a rater cannot see the scale, the entry or the dimension it must rate (rating F-AGT-1, ranking F-AGT-1: the blind ask shows the criterion and the entry or pair, nothing else).
+Outcomes:
+1. `run-role` sends the role's session the item subject's stored type, title and body (and its refs' titles where the item's refs name other subjects, so a ranking pair item shows both entries), and nothing else from the store: never another attitude, score or author. The capability writes the blind ask into the item subject it made.
+2. Access stays as it is: the item must be in a space and kind the calling capability may read (C1, F-SAF-1); a refused item starts no session. A test shows a role on an item of another identity's kind is refused as before.
+3. design/TECHNICAL.md's role section says what the session receives; C1's text in the ledger needs no change ("starts a tool-less session with a text block naming the item" becomes "... with the item's stored title and body"): the deputy asks decompose to record it.
+Touches: `logic/src/lib.rs` (run-role), `logic/src/roles.rs`, its tests, design/TECHNICAL.md (role section). Interfaces: none changed in signature; what a role session receives (C1 role pattern) widens to the item's own text.
+Constraints: no new call; no attitude values in the ask; the oracle and conformance suites keep passing.
+
 ## Sketched
 
 ### Routed from decompose (ledger watane-mods 9cbb21d, the human: "Yes, fix and route"), 2026-12-01
