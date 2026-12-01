@@ -154,6 +154,14 @@ fn claim_active(claim: &Data, now: u64) -> bool {
         .is_some_and(|expires| expires > now)
 }
 
+fn claim_item_kind<'a>(data: &'a Data, claim: &Data, space: &str) -> Option<&'a str> {
+    array(data, "subjects")
+        .ok()?
+        .iter()
+        .find(|item| item["id"] == claim["item"] && item["space"] == space)?["kind"]
+        .as_str()
+}
+
 impl api::Guest for Mod {
     fn declare(reads: Vec<String>, writes: Vec<String>) -> Result<(), String> {
         let mut data = load()?;
@@ -373,13 +381,9 @@ impl api::Guest for Mod {
                     && c["worklist"].as_str().is_some_and(|kind| {
                         access::can_read(&data, &caller::identity(), &space, kind)
                     })
-                    && array(&data, "subjects")
-                        .ok()
-                        .and_then(|subjects| subjects.iter().find(|item| item["id"] == c["item"]))
-                        .and_then(|item| item["kind"].as_str())
-                        .is_some_and(|kind| {
-                            access::can_read(&data, &caller::identity(), &space, kind)
-                        })
+                    && claim_item_kind(&data, c, &space).is_some_and(|kind| {
+                        access::can_read(&data, &caller::identity(), &space, kind)
+                    })
             })
             .map(|c| {
                 Ok(api::ClaimRecord {
@@ -603,5 +607,17 @@ mod tests {
         let claim = json!({"expires": 100});
         assert!(claim_active(&claim, 99));
         assert!(!claim_active(&claim, 100));
+    }
+
+    #[test]
+    fn ac2_claims_do_not_expose_items_from_another_space() {
+        let data =
+            json!({"subjects": [{"id": "item:1", "space": "private", "kind": "rating.item"}]});
+        let claim = json!({"item": "item:1", "space": "public"});
+        assert_eq!(claim_item_kind(&data, &claim, "public"), None);
+        assert_eq!(
+            claim_item_kind(&data, &claim, "private"),
+            Some("rating.item")
+        );
     }
 }
