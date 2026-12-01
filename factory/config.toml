@@ -27,7 +27,7 @@ spec = ["design/VISION.md", "design/FUNCTIONAL.md", "design/TECHNICAL.md"]
 # The section that lists the project's security boundaries, each with the FILES that hold it (paths
 # or path prefixes, present or planned): the foreman matches a slice's diff against them.
 # A slice whose diff touches one of those files gets the adversary. Empty: no boundaries yet.
-boundaries = ""
+boundaries = "design/TECHNICAL.md#10"
 
 # The team. Leave it out for the default (deputy skill, "Who builds, who reviews"): Codex builds
 # two slices in three, the other vendor reviews. Set only what this repository needs otherwise.

@@ -3,7 +3,7 @@ import { createSignal, For, onMount, Show } from 'solid-js';
 import { parseValue } from './value';
 
 type Access = { identity: string; "declared-reads": string[]; "declared-writes": string[]; "approved-reads": string[]; "approved-writes": string[] };
-type Draft = { id: string; space: string; subject: string; kind: string; value: number[]; author: string; voice: string; prov: { capability: string; source: string } };
+type Draft = { id: string; space: string; subject: string; kind: string; value: number[]; basis: string; author: string; voice: string; prov: { capability: string; source: string } };
 type Result<T> = { ok: T } | { err: string };
 type Watane = { call: (name: string, args: unknown) => Promise<Result<unknown>>; on: (handler: (event: { type: string }) => void) => void };
 declare global { interface Window { watane: Watane } }
@@ -89,7 +89,7 @@ export default function App() {
     </section>
     <h2>Pending drafts</h2><ul><For each={drafts()}>{draft => <li><article>
       <p class="eyebrow">Agent-assisted proposal · {draft.voice}</p><h2>{draft.kind}</h2>
-      <dl><dt>Subject</dt><dd>{draft.subject}</dd><dt>Proposed for</dt><dd>{draft.author}</dd><dt>Source</dt><dd>{draft.prov.capability}: {draft.prov.source}</dd></dl>
+      <dl><dt>Subject</dt><dd>{draft.subject}</dd><dt>Basis</dt><dd>{draft.basis}</dd><dt>Proposed for</dt><dd>{draft.author}</dd><dt>Source</dt><dd>{draft.prov.capability}: {draft.prov.source}</dd></dl>
       <label for={`value-${draft.id}`}>Value (hex bytes)</label><textarea id={`value-${draft.id}`} rows={2} value={displayValue(draft.value)} onInput={event => setEdits({ ...edits(), [draft.id]: event.currentTarget.value })} />
       <div class="actions"><button disabled={busy() || loadedSpace() !== space()} onClick={() => void decide(draft.id, 'confirm')}>Confirm</button><button disabled={busy() || loadedSpace() !== space()} class="secondary" onClick={() => void decide(draft.id, 'drop')}>Drop</button></div>
     </article></li>}</For></ul>

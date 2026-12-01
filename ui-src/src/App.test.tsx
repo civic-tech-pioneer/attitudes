@@ -22,7 +22,7 @@ test('actions stay bound to the loaded space', async () => {
     call: async (name, args) => {
       calls.push({ name, args });
       const space = (args as { space?: string }).space;
-      if (name === 'api.drafts') return { ok: [{ id: `${space}-draft`, space, subject: 's:1', kind: 'rating.score', value: [1], author: 'self', voice: 'agent:rater/test', prov: { capability: 'local/rater', source: 'test' } }] };
+      if (name === 'api.drafts') return { ok: [{ id: `${space}-draft`, space, subject: 's:1', kind: 'rating.score', value: [1], basis: 'assessment', author: 'self', voice: 'agent:rater/test', prov: { capability: 'local/rater', source: 'test' } }] };
       if (name === 'owner.access') return { ok: [{ identity: 'local/rater', 'declared-reads': [], 'declared-writes': [], 'approved-reads': [], 'approved-writes': [] }] };
       return { ok: null };
     },
@@ -32,6 +32,8 @@ test('actions stay bound to the loaded space', async () => {
   document.body.append(host);
   const dispose = render(() => <App />, host);
   await vi.waitFor(() => expect(button('Approve selected').disabled).toBe(false));
+  expect(host.textContent).toContain('Basis');
+  expect(host.textContent).toContain('assessment');
   const input = document.querySelector('#space') as HTMLInputElement;
   input.value = 'b';
   input.dispatchEvent(new Event('input', { bubbles: true }));
