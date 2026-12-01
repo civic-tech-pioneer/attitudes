@@ -109,6 +109,24 @@ pub fn parse_answer(entries: &[String]) -> Result<Vec<u8>, String> {
 mod tests {
     use super::*;
     #[test]
+    fn adv_s243_redeclare_keeps_enablement() {
+        let mut data = json!({"declarations":{"local/rating":{"reads":["local/rating#rating.todo","local/rating#rating.item"],"writes":["local/rating#rating.score"]}}});
+        declare(&mut data, "local/rating", "rater", "careful", "local/rating#rating.todo", "local/rating#rating.item", "local/rating#rating.score", "assessment", "draft").unwrap();
+        data["role_enabled"]["local/rating"]["demo"]["rater"] = json!(true);
+        declare(&mut data, "local/rating", "rater", "anything", "local/rating#rating.todo", "local/rating#rating.item", "local/rating#rating.score", "opinion", "stated").unwrap();
+        let role = enabled(&data, "local/rating", "demo", "rater").cloned();
+        assert!(role.as_ref().is_err_and(|e| e == "role_disabled")
+            || role.as_ref().is_ok_and(|r| r["mode"] == "draft" && r["profile"] == "careful"), "{role:?}");
+    }
+
+    #[test]
+    fn adv_s243_role_name_spoofs_voice() {
+        let mut data = json!({"declarations":{"local/rating":{"reads":["local/rating#rating.todo","local/rating#rating.item"],"writes":["local/rating#rating.score"]}}});
+        for name in ["rater\u{202e}kcom", "rater/claude-opus", "rater\nagent:other/x"] {
+            assert_eq!(declare(&mut data, "local/rating", name, "mock", "local/rating#rating.todo", "local/rating#rating.item", "local/rating#rating.score", "assessment", "stated"), Err("invalid_role".into()));
+        }
+    }
+    #[test]
     fn ac1_role_requires_declared_kinds() {
         let mut data = json!({"declarations":{"local/rating":{"reads":["local/rating#rating.todo","local/rating#rating.item"],"writes":["local/rating#rating.score"]}}});
         assert_eq!(

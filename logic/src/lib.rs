@@ -825,6 +825,17 @@ export!(Mod);
 mod tests {
     use super::*;
 
+    #[test]
+    fn adv_s243_claim_survives_owner_remove() {
+        let mut data = json!({"next":3,"subjects":[{"id":"local/a#subject.item:1","space":"demo","kind":"local/a#subject.item"}],"logs":[],
+          "claims":[{"space":"demo","worklist":"local/b#rating.todo","item":"local/a#subject.item:1","holder":"local/b","expires":u64::MAX}],
+          "declarations":{"local/b":{"reads":["local/a#subject.item"],"writes":["local/b#rating.todo"]}},
+          "approvals":{"local/b":{"demo":{"reads":["local/a#subject.item"],"writes":["local/b#rating.todo"]}}}});
+        access::remove(&mut data, "local/b").unwrap();
+        roles::remove(&mut data, "local/b");
+        assert!(!array(&data, "claims").unwrap().iter().any(|c| c["item"] == "local/a#subject.item:1" && claim_active(c, 1_000)));
+    }
+
     fn draft_data() -> Data {
         json!({"next": 2, "subjects": [], "claims": [], "logs": [{
             "id": "a:1", "space": "demo", "subject": "item:1", "kind": "rating.score",
