@@ -112,8 +112,6 @@ fn validate_voice(who: &str, identity: &str, voice: &str, draft: bool) -> Result
             .is_some_and(|(owner, slug)| !owner.is_empty() && !slug.is_empty())
     {
         format!("agent:{identity}")
-    } else if who == identity && identity.starts_with("agent:") && identity.len() > "agent:".len() {
-        identity.to_string()
     } else {
         return Err("invalid_voice".into());
     };
@@ -660,10 +658,6 @@ mod tests {
             Err("invalid_voice".into())
         );
         assert_eq!(
-            validate_voice("agent:rater", "agent:rater", "agent:rater", false),
-            Ok("agent:rater".into())
-        );
-        assert_eq!(
             validate_voice("page", "page", "agent:rater", false),
             Err("invalid_voice".into())
         );
@@ -732,14 +726,18 @@ mod tests {
     }
 
     #[test]
-    fn ac2_only_agents_draft_for_participant() {
+    fn ac2_only_mods_draft_for_participant() {
         assert_eq!(
             validate_voice("page", "page", "self", true),
             Err("invalid_voice".into())
         );
         assert_eq!(
             validate_voice("agent:rater", "agent:rater", "agent:rater", true),
-            Ok("agent:rater".into())
+            Err("invalid_voice".into())
+        );
+        assert_eq!(
+            validate_voice("mod:rating", "local/rating", "agent:local/rating", true),
+            Ok("agent:local/rating".into())
         );
     }
 

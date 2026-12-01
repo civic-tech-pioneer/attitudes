@@ -6,8 +6,8 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-COMMIT = 'de89386e0f7b55fc5abf7553dd6634a95cafc6c6'
-BLOB = 'a2c682d44f7b8e6b9f89fefbd800078d4fad6bc9'
+COMMIT = 'b82fbd1186da48c6932af72533a5b259b89b1874'
+BLOB = 'b6bdcd408ea7d53b6387d45fe404c495a5396bbe'
 
 
 def run(script, commit, consumer, root, *options):
@@ -23,12 +23,12 @@ class CopyAggTest(unittest.TestCase):
             (consumer / 'mod.toml').write_text('name = "probe"\n')
             (consumer / 'logic/Cargo.toml').write_text('[package]\nname = "probe"\n')
             script = root / 'scripts/copy-agg.py'
-            create = run(script, COMMIT, consumer, root)
+            create = run(script, 'HEAD', consumer, root)
             self.assertEqual(create.returncode, 0, create.stderr)
-            self.assertEqual(run(script, COMMIT, consumer, root, '--check').returncode, 0)
+            self.assertEqual(run(script, 'HEAD', consumer, root, '--check').returncode, 0)
             target = consumer / 'logic/src/attitudes_agg/mod.rs'
             target.write_text(target.read_text() + '// drift\n')
-            self.assertEqual(run(script, COMMIT, consumer, root, '--check').returncode, 1)
+            self.assertEqual(run(script, 'HEAD', consumer, root, '--check').returncode, 1)
 
     def test_check_rejects_changed_copy(self):
         self._assert_drift_check(ROOT)
