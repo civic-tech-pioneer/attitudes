@@ -20,6 +20,8 @@ Part:
 Contract it provides:
 | C1 | attitudes | rating, ranking, deliberation, triage | `attitudes.wit` (attitudes TECHNICAL 7): `subject(space, type, title, body, refs) -> id`, `get(id)`; `state(space, subject, kind, value, prov, voice)`, `draft(...)`, `retract(space, subject, kind, voice)`; `current(space, kinds, subjects?) -> list<attitude>`; `drafts(space)`; `confirm(drafts)` shown in the attitudes page, never by the caller; `claim(space, worklist, item, ttl)`, `claims(space)`; event `changed(space, kinds)`. A capability reads and writes only the kinds it declared (F-SAF-1); the provider learns the calling mod. Plus the attitudes-agg Aggregate contract (TECHNICAL 4: pure, deterministic, versioned, lenses as parameters, worklists as aggregates) and the UI kit (TECHNICAL 6). Recorded cassettes replay only into demo spaces, provenance "recorded". | owned by attitudes: a conformance suite for attitudes.wit and an oracle test of any engine against the recompute engine on seeded random logs; consumers run it | agreed |
 
+Split 2026-12-01 by Deputy Rock (the build team's BLOCKED d51bebe6: 26 tasks). S236 is tasks S236-1 to S236-10 (WIT, local store, subjects, attitude log, queries, confirmation, access control, claims and events, C1 conformance suite, confirm page) and keeps outcomes 1, 2, 6 and the conformance-suite half of 4. Outcome 3, the oracle half of 4 and outcome 5 move to later P1 slices (aggregates: the build team's tasks 15 to 22; demo, roles and UI kit: 11 to 14 and 23 to 26), sketched after S236. The F-SAF-1 declaration and grant encoding is under deliberation (Door C); S236-7 waits on it.
+
 Outcomes (user-sim on the real host with dev's tools; no real provider in the cloud):
 1. A mod that imports `attitudes.wit` creates subjects (with ordered refs, including refs naming two other subjects), states, drafts and retracts attitudes, and reads `current` by kind and subject; a kind it did not declare is refused (F-SAF-1), and the provider names the calling mod in provenance.
 2. A draft written by a caller is shown on the attitudes confirm page and becomes an attitude only when the person confirms it there; the caller cannot confirm.
@@ -36,6 +38,8 @@ Touches: the whole repository (first build: the mod, `wit/attitudes.wit`, the at
 ## Done
 
 ## Deputy decisions
+
+- 2026-12-01 (Deputy Rock, rung 2, Door C, [D001](decisions/D001-fsaf1-declare-and-grant.md)): F-SAF-1 is enforced by a `declare` call in C1 bound to the host caller identity, approved per space by the participant on the attitudes page; kinds owned by full identity; `changed` carries no space or kind. Codex and Claude agreed blind. Undo: cheap until S236 merges, costly once consumers call `declare`.
 
 ## Human answers
 
