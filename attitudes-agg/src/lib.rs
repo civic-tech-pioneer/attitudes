@@ -628,12 +628,12 @@ mod tests {
         impl Engine for LastStep {
             fn evaluate(
                 &self,
-                d: &Definition,
-                rows: &[Attitude],
-                l: &Lens,
+                definition: &Definition,
+                current: &[Attitude],
+                lens: &Lens,
             ) -> BTreeMap<String, ResultValue> {
-                let mut values = Recompute.evaluate(d, rows, l);
-                if rows.len() == 2 {
+                let mut values = Recompute.evaluate(definition, current, lens);
+                if current.len() == 2 {
                     values.get_mut("score").expect("score exists").version = 2;
                 }
                 values

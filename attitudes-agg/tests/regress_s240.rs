@@ -13,8 +13,13 @@ fn count(input: Input<'_>) -> Output {
 
 struct Blind;
 impl Engine for Blind {
-    fn evaluate(&self, d: &Definition, _: &[Attitude], l: &Lens) -> BTreeMap<String, ResultValue> {
-        Recompute.evaluate(d, &[], l)
+    fn evaluate(
+        &self,
+        definition: &Definition,
+        _: &[Attitude],
+        lens: &Lens,
+    ) -> BTreeMap<String, ResultValue> {
+        Recompute.evaluate(definition, &[], lens)
     }
 }
 
