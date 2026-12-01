@@ -33,7 +33,7 @@ def main():
         assert mcp(preview, 'declare')
         page(preview, 'owner.approve', {'space': SPACE, 'identity': IDENTITY,
                                       'reads': [ITEM, SCORE], 'writes': [ITEM, SCORE]})
-        assert json.loads(mcp(preview, 'run')) == {
+        assert mcp(preview, 'run') == {
             'before-rating': 0, 'before-worklist': 1,
             'after-rating': 1, 'after-worklist': 0, 'sources': 1
         }, 'copied crate did not change rating and worklist on real host'
