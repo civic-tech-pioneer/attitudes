@@ -28,3 +28,15 @@ interface sessions {
   take-back: func(session: string, allow: string) -> result<_, error>;
 }
 
+interface script {
+  install: func(profile: string, subject: string, answer: string, failed: bool) -> result<_, string>;
+  clear: func() -> result<_, string>;
+}
+world mock {
+  import watane:host/state@0.1.0;
+  import watane:host/caller@0.1.0;
+  import watane:host/streams@0.1.0;
+  export sessions;
+  export script;
+  export watane:host/stream-producer@0.1.0;
+}

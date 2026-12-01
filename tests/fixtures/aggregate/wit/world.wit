@@ -3,6 +3,11 @@ interface probe {
   ping: func() -> bool;
   declare: func() -> bool;
   run: func() -> string;
+  role-declare: func() -> bool;
+  role-item: func(space: string) -> string;
+  role-run: func(space: string, item: string) -> string;
+  role-complete: func(space: string, item: string) -> string;
+  role-current: func(space: string, item: string) -> string;
 }
 world aggregate-probe {
   import mods:attitudes/api@0.1.0;
