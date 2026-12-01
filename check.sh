@@ -19,6 +19,7 @@ if [ -f wit/world.wit ]; then
   step watane-dev doctor --json
   step watane-dev test --json
   [ ! -f tests/fixtures/consumer/mod.toml ] || step watane-dev test --json --dir tests/fixtures/consumer
+  step python3 tests/conformance.py
 fi
 if [ -f ui-src/package.json ]; then
   ( cd ui-src && step npm ci && step npm run typecheck && step npm test && step npm run build )

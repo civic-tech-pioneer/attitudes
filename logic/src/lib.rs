@@ -162,6 +162,26 @@ fn claim_item_kind<'a>(data: &'a Data, claim: &Data, space: &str) -> Option<&'a 
         .as_str()
 }
 
+fn visible(data: &Data, identity: &str, space: &str, entry: &Data) -> bool {
+    let Some(kind) = entry["kind"].as_str() else {
+        return false;
+    };
+    let Some(subject) = entry["subject"].as_str() else {
+        return false;
+    };
+    entry["space"] == space
+        && access::can_read(data, identity, space, kind)
+        && array(data, "subjects").is_ok_and(|subjects| {
+            subjects.iter().any(|item| {
+                item["id"] == subject
+                    && item["space"] == space
+                    && item["kind"].as_str().is_some_and(|subject_kind| {
+                        access::can_read(data, identity, space, subject_kind)
+                    })
+            })
+        })
+}
+
 impl api::Guest for Mod {
     fn declare(reads: Vec<String>, writes: Vec<String>) -> Result<(), String> {
         let mut data = load()?;
@@ -293,7 +313,7 @@ impl api::Guest for Mod {
         let mut seen = std::collections::BTreeSet::new();
         let mut out = Vec::new();
         for entry in array(&data, "logs")?.iter().rev() {
-            if entry["space"] != space {
+            if !visible(&data, &caller::identity(), &space, entry) {
                 continue;
             }
             let kind = str_field(entry, "kind")?;
@@ -328,13 +348,7 @@ impl api::Guest for Mod {
         let data = load()?;
         array(&data, "logs")?
             .iter()
-            .filter(|e| {
-                e["space"] == space
-                    && e["state"] == "draft"
-                    && e["kind"].as_str().is_some_and(|kind| {
-                        access::can_read(&data, &caller::identity(), &space, kind)
-                    })
-            })
+            .filter(|e| e["state"] == "draft" && visible(&data, &caller::identity(), &space, e))
             .map(api_attitude)
             .collect()
     }
@@ -501,6 +515,17 @@ impl owner::Guest for Mod {
         Ok(())
     }
 
+    fn remove(identity: String) -> Result<(), String> {
+        if caller::identity() != "page" {
+            return Err("owner_only".into());
+        }
+        let mut data = load()?;
+        access::remove(&mut data, &identity)?;
+        save(&data)?;
+        changes::changed();
+        Ok(())
+    }
+
     fn confirm(space: String, decisions: Vec<owner::DraftDecision>) -> Result<(), String> {
         if caller::identity() != "page" {
             return Err("owner_only".into());
@@ -619,5 +644,29 @@ mod tests {
             claim_item_kind(&data, &claim, "private"),
             Some("rating.item")
         );
+    }
+
+    #[test]
+    fn adv_s236_subject_ref_leak() {
+        let identity = "alice/rating";
+        let score = "alice/rating#rating.score";
+        let item = "alice/rating#subject.item";
+        let mut data = json!({"subjects": [{"id": "item:1", "space": "s", "kind": item}],
+            "declarations": {}, "approvals": {}});
+        access::declare(&mut data, identity, vec![score.into()], vec![]).unwrap();
+        access::approve(&mut data, identity, "s", vec![score.into()], vec![]).unwrap();
+        let entry = json!({"space": "s", "subject": "item:1", "kind": score});
+        assert!(!visible(&data, identity, "s", &entry));
+        access::declare(&mut data, identity, vec![score.into(), item.into()], vec![]).unwrap();
+        access::approve(
+            &mut data,
+            identity,
+            "s",
+            vec![score.into(), item.into()],
+            vec![],
+        )
+        .unwrap();
+        assert!(visible(&data, identity, "s", &entry));
+        assert!(!visible(&data, identity, "other", &entry));
     }
 }

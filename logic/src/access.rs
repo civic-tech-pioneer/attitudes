@@ -21,6 +21,10 @@ pub fn declare(
     reads: Vec<String>,
     writes: Vec<String>,
 ) -> Result<(), String> {
+    if reads.len() + writes.len() > 128 || reads.iter().chain(&writes).any(|kind| kind.len() > 256)
+    {
+        return Err("declaration_too_large".into());
+    }
     if identity
         .split_once('/')
         .is_none_or(|(publisher, slug)| publisher.is_empty() || slug.is_empty())
@@ -111,6 +115,22 @@ pub fn require(
 
 pub fn can_read(data: &Value, identity: &str, space: &str, kind: &str) -> bool {
     require(data, identity, space, &[kind.to_string()], false).is_ok()
+}
+
+pub fn remove(data: &mut Value, identity: &str) -> Result<(), String> {
+    if data["declarations"]
+        .as_object_mut()
+        .ok_or("corrupt_store")?
+        .remove(identity)
+        .is_none()
+    {
+        return Err("declaration_missing".into());
+    }
+    data["approvals"]
+        .as_object_mut()
+        .ok_or("corrupt_store")?
+        .remove(identity);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -243,5 +263,35 @@ mod tests {
         );
         data["approvals"]["alice/rating"] = json!({});
         assert!(require(&data, "alice/rating", "s", &[RATING.into()], true).is_err());
+    }
+
+    #[test]
+    fn f1_4_declaration_cannot_fill_the_store() {
+        let mut data = data();
+        let kinds = (0..4_150)
+            .map(|index| format!("alice/rating#rating.k{index}.{}", "x".repeat(1_000)))
+            .collect();
+        assert_eq!(
+            declare(&mut data, "alice/rating", kinds, vec![]),
+            Err("declaration_too_large".into())
+        );
+        assert!(
+            data["declarations"]
+                .as_object()
+                .is_some_and(serde_json::Map::is_empty)
+        );
+    }
+
+    #[test]
+    fn f1_4_owner_removal_revokes_all_spaces() {
+        let mut data = data();
+        declare(&mut data, "alice/rating", vec![RATING.into()], vec![]).unwrap();
+        approve(&mut data, "alice/rating", "s", vec![RATING.into()], vec![]).unwrap();
+        remove(&mut data, "alice/rating").unwrap();
+        assert_eq!(
+            require(&data, "alice/rating", "s", &[RATING.into()], false),
+            Err("not_declared".into())
+        );
+        assert!(data["approvals"]["alice/rating"].is_null());
     }
 }

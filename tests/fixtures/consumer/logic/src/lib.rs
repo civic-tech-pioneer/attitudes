@@ -1,28 +1,137 @@
-//! Capability side of the C1 contract, owned by design/TECHNICAL.md section 7.
+//! Live capability side of the C1 conformance contract.
 #![expect(unsafe_code, reason = "wit-bindgen generates component ABI exports")]
 wit_bindgen::generate!({ path: "../wit", world: "attitudes-consumer", generate_all });
 use exports::mods::attitudes_consumer::probe::Guest;
 use mods::attitudes::api;
+use watane::host::state;
+impl exports::mods::attitudes::changes::Guest for Consumer {
+    fn changed() {
+        state::put("changed-count", (read_count() + 1).to_string().as_bytes());
+    }
+}
+fn read_count() -> u64 {
+    state::get("changed-count")
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0)
+}
 struct Consumer;
+const ITEM: &str = "local/attitudes-consumer#subject.item";
+const COMPARE: &str = "local/attitudes-consumer#subject.comparison";
+const SCORE: &str = "local/attitudes-consumer#rating.score";
+const WORK: &str = "local/attitudes-consumer#rating.todo";
+const SPACE: &str = "s236-conformance";
 impl Guest for Consumer {
+    fn ping() -> bool {
+        true
+    }
+    fn changed_count() -> u64 {
+        read_count()
+    }
+    fn declare() -> bool {
+        api::declare(
+            &[ITEM.into(), COMPARE.into(), SCORE.into(), WORK.into()],
+            &[ITEM.into(), COMPARE.into(), SCORE.into(), WORK.into()],
+        )
+        .is_ok()
+    }
+    fn denial_code(space: String) -> String {
+        api::subject(&space, ITEM, "denied", "", &[])
+            .err()
+            .unwrap_or_default()
+    }
+    fn undeclared_kind(space: String) -> bool {
+        api::subject(
+            &space,
+            "local/attitudes-consumer#subject.secret",
+            "secret",
+            "",
+            &[],
+        )
+        .is_err()
+    }
+    fn denied(space: String) -> bool {
+        api::subject(&space, ITEM, "denied", "", &[]).is_err()
+            && api::current(&space, &[SCORE.into()], None).is_err()
+            && api::drafts(&space).is_err()
+            && api::claims(&space).is_err()
+    }
     fn run() -> bool {
-        let item_kind = "local/attitudes-consumer#subject.item";
-        let score_kind = "local/attitudes-consumer#rating.score";
-        let work_kind = "local/attitudes-consumer#rating.todo";
-        let Ok(()) = api::declare(&[item_kind.into(), score_kind.into(), work_kind.into()], &[item_kind.into(), score_kind.into(), work_kind.into()]) else { return false; };
-        let Ok(subject) = api::subject("demo", item_kind, "A", "", &[]) else { return false; };
-        let Ok(Some(found)) = api::get(&subject) else { return false; };
-        let prov = api::SourceProvenance { source: "probe".into() };
-        let Ok(attitude) = api::state("demo", &subject, score_kind, &[42], &prov, "agent:rater/test") else { return false; };
-        let Ok(draft) = api::draft("demo", &subject, score_kind, &[43], &prov, "agent:rater/test") else { return false; };
-        let Ok(current) = api::current("demo", &[score_kind.into()], None) else { return false; };
-        let Ok(pending) = api::drafts("demo") else { return false; };
-        let Ok(()) = api::claim("demo", work_kind, &subject, 1000) else { return false; };
-        let Ok(claims) = api::claims("demo") else { return false; };
-        let Ok(()) = api::retract("demo", &subject, score_kind, "agent:rater/test") else { return false; };
-        subject == "local/attitudes-consumer#subject.item:1" && found.refs.is_empty() && attitude == "a:2" && draft == "a:3"
-            && current.len() == 1 && current[0].prov.capability == "local/attitudes-consumer"
-            && pending.len() == 1 && claims.len() == 1
+        let Ok(first) = api::subject(SPACE, ITEM, "A", "", &[]) else {
+            return false;
+        };
+        let Ok(second) = api::subject(SPACE, ITEM, "B", "", &[]) else {
+            return false;
+        };
+        let Ok(pair) = api::subject(
+            SPACE,
+            COMPARE,
+            "A then B",
+            "",
+            &[first.clone(), second.clone()],
+        ) else {
+            return false;
+        };
+        let Ok(Some(found)) = api::get(&pair) else {
+            return false;
+        };
+        let prov = api::SourceProvenance {
+            source: "probe".into(),
+        };
+        let Ok(attitude) = api::state(SPACE, &pair, SCORE, &[42], &prov, "agent:rater/test") else {
+            return false;
+        };
+        let Ok(draft) = api::draft(SPACE, &pair, SCORE, &[43], &prov, "agent:rater/test") else {
+            return false;
+        };
+        let Ok(current) = api::current(SPACE, &[SCORE.into()], None) else {
+            return false;
+        };
+        let Ok(pending) = api::drafts(SPACE) else {
+            return false;
+        };
+        let Ok(()) = api::claim(SPACE, WORK, &pair, 60_000) else {
+            return false;
+        };
+        let Ok(claims) = api::claims(SPACE) else {
+            return false;
+        };
+        let Ok(()) = api::retract(SPACE, &pair, SCORE, "agent:rater/test") else {
+            return false;
+        };
+        let Ok(after) = api::current(SPACE, &[SCORE.into()], None) else {
+            return false;
+        };
+        found.refs == [first, second]
+            && found.origin.capability == "local/attitudes-consumer"
+            && !attitude.is_empty()
+            && !draft.is_empty()
+            && current.len() == 1
+            && current[0].prov.capability == "local/attitudes-consumer"
+            && current[0].prov.space == SPACE
+            && pending.len() == 1
+            && claims.len() == 1
+            && after.is_empty()
+    }
+    fn leak_blocked(space: String) -> bool {
+        matches!(api::current(&space, &[SCORE.into()], None), Ok(rows) if rows.is_empty())
+            && matches!(api::drafts(&space), Ok(rows) if rows.is_empty())
+    }
+    fn subject_leak(space: String) -> bool {
+        let Ok(item) = api::subject(&space, ITEM, "hidden subject", "", &[]) else {
+            return false;
+        };
+        let prov = api::SourceProvenance {
+            source: "leak check".into(),
+        };
+        // This fixture is approved for both kinds, so inspect after the runner narrows subject read approval.
+        let Ok(_) = api::state(&space, &item, SCORE, &[9], &prov, "agent:rater/test") else {
+            return false;
+        };
+        let Ok(_) = api::draft(&space, &item, SCORE, &[8], &prov, "agent:rater/test") else {
+            return false;
+        };
+        true
     }
 }
 export!(Consumer);

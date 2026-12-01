@@ -32,6 +32,8 @@ capability mods ── draft/state/read ──► attitudes (store, lenses, even
 A subject is immutable. A changed title is a new attitude of kind
 `subject.title` by its author, so wording disagreements stay visible.
 
+R1.2 accepted risk: the single 4 MiB JSON state value limits growth and JSON number arrays expand byte values about 3–4 times; this is sufficient for ST1/ST2.
+
 ## 3. Attitudes
 
 | Field | Meaning |
@@ -115,6 +117,8 @@ participant enables each per space. Roles claim worklist items
 - `declare(reads: list<kind>, writes: list<kind>)` stores proposed kinds under
   `watane:host/caller.identity()`. No identity argument is accepted and a
   declaration grants nothing. A write kind has that exact identity as its owner.
+  A declaration has at most 128 total read and write entries, each at most 256 bytes; the page owner can remove a declaration and all its approvals.
+  R1.1 accepted risk under F-SAF-1: a later mod or update using the same `local/<slug>` or `<publisher>/<slug>` identity inherits its existing approvals.
 - The attitudes page calls `owner.access(space)`, `owner.approve(space,
   identity, reads, writes)` and `owner.withdraw(space, identity)`. Approval is
   per exact identity and space, for a subset of the declaration. Before
@@ -138,6 +142,8 @@ participant enables each per space. Roles claim worklist items
 
 An approval is authority for the immediate caller. In a chain such as triage
 calling rating, attitudes sees rating; rating polices its own callers.
+
+Not protected: R1.3 accepted risk: the global sequence counter exposes activity across spaces through gaps in identifiers and sequence numbers.
 
 ## 8. Sharing (stage 5)
 

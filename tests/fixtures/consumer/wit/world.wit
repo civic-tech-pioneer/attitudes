@@ -1,6 +1,18 @@
 package mods:attitudes-consumer@0.1.0;
-interface probe { run: func() -> bool; }
+interface probe {
+  ping: func() -> bool;
+  changed-count: func() -> u64;
+  declare: func() -> bool;
+  run: func() -> bool;
+  denied: func(space: string) -> bool;
+  denial-code: func(space: string) -> string;
+  undeclared-kind: func(space: string) -> bool;
+  subject-leak: func(space: string) -> bool;
+  leak-blocked: func(space: string) -> bool;
+}
 world attitudes-consumer {
   import mods:attitudes/api@0.1.0;
+  import watane:host/state@0.1.0;
   export probe;
+  export mods:attitudes/changes@0.1.0;
 }

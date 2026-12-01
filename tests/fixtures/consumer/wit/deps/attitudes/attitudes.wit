@@ -63,6 +63,7 @@ interface owner {
   access: func(space: string) -> result<list<access-record>, string>;
   approve: func(space: string, identity: string, reads: list<string>, writes: list<string>) -> result<_, string>;
   withdraw: func(space: string, identity: string) -> result<_, string>;
+  remove: func(identity: string) -> result<_, string>;
   record draft-decision {
     id: string,
     action: string,
