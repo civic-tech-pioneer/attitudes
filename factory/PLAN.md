@@ -39,6 +39,8 @@ Touches: the whole repository (first build: the mod, `wit/attitudes.wit`, the at
 
 ## Deputy decisions
 
+- 2026-12-01 (Deputy Rock, rung 2, Door C, [D001](decisions/D001-fsaf1-declare-and-grant.md)): F-SAF-1 is enforced by a `declare` call in C1 bound to the host caller identity, approved per space by the participant on the attitudes page; kinds owned by full identity; `changed` carries no space or kind. Codex and Claude agreed blind. Undo: cheap until S236 merges, costly once consumers call `declare`.
+
 ## Human answers
 
 ## Waiting on the human
