@@ -128,6 +128,10 @@ def main():
                 assert visual['pageWidth'] <= visual['viewportWidth'], visual
                 browser_page.locator('#space').fill(SPACE)
                 browser_page.get_by_role('button', name='Show drafts').click()
+                browser_page.get_by_text('Show drafts to load this space before taking action.').wait_for(state='hidden')
+                assert browser_page.locator('.kit-table-scroll table').count() == 1
+                loaded_width = browser_page.evaluate('''() => ({ page: document.documentElement.scrollWidth, viewport: innerWidth })''')
+                assert loaded_width['page'] <= loaded_width['viewport'], loaded_width
                 browser_page.get_by_role('button', name='Mark as demo').click()
                 browser_page.get_by_role('button', name='Demo marked').wait_for()
                 browser_page.locator('#cassette').set_input_files(str(ROLE / 'cassette.json'))

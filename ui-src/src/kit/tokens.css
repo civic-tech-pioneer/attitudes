@@ -10,7 +10,7 @@
   --kit-split-ink: #4C1D95; --kit-font-text: Inter, system-ui, sans-serif;
   --kit-font-heading: 'Space Grotesk', Inter, system-ui, sans-serif;
 }
-.kit-voice { display: inline-flex; align-items: flex-start; gap: .55rem; min-width: 0; overflow-wrap: anywhere; }
+.kit-voice { display: inline-flex; align-items: flex-start; gap: .55rem; min-width: 0; }
 .kit-voice > span:last-child { display: flex; flex-direction: column; min-width: 0; }
 .kit-voice small { color: var(--kit-muted); font-size: .8em; }
 .kit-voice-mark { display: inline-block; flex: none; width: 14px; height: 14px; margin-top: .2em; }
@@ -34,3 +34,7 @@
 .kit-lens select { min-height: 44px; font: 400 14px var(--kit-font-text); border: 1px solid var(--kit-control-border); border-radius: 10px; background: var(--kit-surface); color: var(--kit-ink); padding: .5rem; }
 .kit-lens, .kit-worklist, .kit-table-scroll, .kit-inside { color: var(--kit-ink); font-family: var(--kit-font-text); }
 .kit-lens h2, .kit-worklist h2, .kit-inside h2 { font-family: var(--kit-font-heading); font-weight: 600; }
+
+.kit-table-scroll td:nth-child(2) { min-width: 11rem; overflow-wrap: normal; }
+.kit-table-scroll td:nth-child(2) .kit-voice { overflow-wrap: normal; }
+.kit-table-scroll td:nth-child(2) .kit-voice strong, .kit-table-scroll td:nth-child(2) .kit-voice small { white-space: nowrap; }
