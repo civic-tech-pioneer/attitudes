@@ -4,19 +4,20 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## In flight
 
-### S240: aggregates on the attitudes store: the attitudes-agg crate, its recompute engine and oracle (Initiative part: collective-stack / P1, second part)
+### S243: agents take work: roles over a harness profile, the shared UI kit, and recorded demo replay (Initiative part: collective-stack / P1, third part)
 
-Sketched 2026-12-01 10:25 UTC by Deputy Paper. Builder codex by rule 3 (last two: S238 claude, S239 codex), reviewer claude. Main line: P1's second part after S236 (merged #2); rating P2 needs the Aggregate contract (D1). spec-check not run: attitudes TECHNICAL 4 was traced by the decomposer and reviewed in S236's three rounds. The ledger rows are the ones copied into S236 (DONE.md), at 9cbb21d: P1, D1, C1.
+Sketched 2026-12-01 12:30 UTC by Deputy Scissors. Builder codex by rule 3 (last two: S242 codex, S241 claude), reviewer claude. Main line: P1's last part (S236's split, outcome 5), so rating P2 (D1: "lenses, claims; the Aggregate contract and recompute engine; the UI kit") and ranking P3 can start on the real P1. spec-check not run: attitudes TECHNICAL 5 and 6 were traced by the decomposer (ledger 9cbb21d) and the rest reviewed in S236 and S240.
+Ledger P1 (verbatim): "the role pattern (worklist + writable kinds + voice or draft over a harness profile), replay of a capability's recorded cassette into demo spaces only (provenance \"recorded\", no agent session), attitudes.wit (C1), the shared SolidJS UI kit, the drafts/confirm page. One home only. Only as far as ST1 and ST2 need." Contract C5 (agentic-harness, verbatim from the ledger): "A client imports `mods:agent@0.1.0` `sessions` (harness TECHNICAL 2.3)". D9: "a tool-less session a mod starts for a role under a profile the participant enabled; a stable role and profile name for the voice label".
 
-Outcomes (from S236's split: outcome 3 and the oracle half of 4):
-1. The `attitudes-agg` crate computes an aggregate as a pure, versioned function of the attitudes it reads (`current`), with lenses as parameters (voices people/agents/both, basis opinion/assessment/both, weights) and worklists as aggregates (TECHNICAL 4).
-2. A DAG between aggregates of one capability; a cycle among aggregates is refused.
-3. The recompute engine is the oracle: a test runs any engine against it on seeded random logs, and CI runs it; a consumer can run it on its own engine (C1's oracle test), and design/ says how.
-4. A fixture capability mod carries a checked copy of the crate (ledger C1, copied source), reads `current` through C1 on the real host and shows one aggregate and one worklist that change when an attitude is stated.
-5. First, the S236 review's guards that the lens and roles slices rely on: Fixes #6 (basis on the confirm card), #7 (TECHNICAL 7 on MCP agents), #9 (validate_voice pins), #14 (boundaries in config.toml).
+Outcomes:
+1. A capability ships a role (a harness profile plus the worklist it takes from, the kinds it may write, and voice or draft); the participant enables it per space on the attitudes page; an enabled role claims a worklist item (F-WRK-3), starts a tool-less session through C5, and states in its own labelled agent voice, or drafts for the participant, with the basis its capability gives it (TECHNICAL 5). A role never takes an item another role or a person claimed.
+2. A capability's recorded cassette replays into a demo space only, with provenance "recorded" and no agent session; a non-demo space refuses it (TECHNICAL 6, Demo seed; ledger 2026-12-01).
+3. The shared SolidJS UI kit (tokens, subject, author and voice, lens switch, worklist, provenance popover, attitude table, the inside view) lives in this repository and is copied into a capability's `ui/` at build, checked like the attitudes-agg copy; the attitudes drafts/confirm page uses it. `deputy compares` against the canvas "Collective capabilities" (TECHNICAL 6).
+4. The fixture capability mod (S240) gets one role and a cassette: on the real host, its demo space fills from the cassette, and with the role enabled one worklist item is claimed and answered through C5.
 
-Touches: a new crate `attitudes-agg/`, a fixture mod under tests, `design/TECHNICAL.md` 4 and 7, `ui-src/` (the draft card only), `logic/src/lib.rs` (voice tests only), `factory/config.toml`. Interfaces: the Aggregate contract (C1's part, TECHNICAL 4): public, build it as written; a change to C1 goes back to the deputy.
-Constraints: no fakes; recorded cassettes, roles and the UI kit stay for the next P1 part (outcome 5).
+Touches: `logic/` (roles, claims, replay), `wit/attitudes.wit` (C1: only what roles and replay need; a change to C1 goes back to the deputy), `ui-src/` (the kit and the drafts/confirm page), `scripts/` (kit copy), the fixture mod under `tests/`, `design/TECHNICAL.md` 5 and 6.
+Constraints: no fakes beyond the human's D12: end-to-end role tests run against agentic-harness's mock harness mod (P12, S239, PR civic-tech-pioneer/agentic-harness#223, in review), which passes C5 conformance beside the kernel; build against it as it is on `slice/S239` until it merges. No real provider in any test (Human answers, watane, 2026-11-25). Polish #18-#22 may ride along where cheap.
+
 
 ## Sketched
 
