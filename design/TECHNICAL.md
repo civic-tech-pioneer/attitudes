@@ -113,8 +113,15 @@ declaration it started with. The attitudes page enables the role for one space; 
 ordinary C1 read and write grants still apply. The capability asks attitudes
 to run one enabled role on an item. Attitudes checks the item's stored space
 and kind and existing live claims, starts a tool-less
-`mods:agent@0.1.0/sessions` session with a text block naming the item, and
-records the returned session with the claim. Completion reads that session's
+`mods:agent@0.1.0/sessions` session with one text block, the item's ask, and
+records the returned session with the claim. The ask is the compact JSON
+object `{"body","refs","title","type"}` (keys sorted): the item subject's stored
+body, title and kind, and for each subject its refs name, in order, that
+subject's `{"title","type"}`, so a pair item shows both entries. It carries
+nothing else from the store: no id, attitude, score, voice, author or claim.
+The capability writes the blind ask into the item subject it makes. A ref of a
+kind the capability may not read in that space refuses the run (`not_granted`)
+and starts no session. Completion reads that session's
 finished agent message through C5 and writes the answer in a labelled
 `agent:<identity>/<role>/<profile>` voice, with the role's basis and mode. A failed or
 unfinished session writes no attitude. The harness profile remains under the

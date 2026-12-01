@@ -102,7 +102,11 @@ def main():
             created = page(preview, 'attitudes', 'api.get', {'id': item})
             assert created['kind'] == CASSETTE['subject']['kind']
             assert created['title'] == CASSETTE['subject']['title']
-            subject = json.dumps([{'type': 'text', 'text': item}], sort_keys=True, separators=(',', ':'))
+            assert created['body'] == 'Rate this fixture.', created
+            # S250: the session sees the item's stored type, title and body, never its id or attitudes.
+            ask = json.dumps({'type': created['kind'], 'title': created['title'],
+                              'body': created['body'], 'refs': []}, sort_keys=True, separators=(',', ':'))
+            subject = json.dumps([{'type': 'text', 'text': ask}], sort_keys=True, separators=(',', ':'))
             answer = json.dumps(CASSETTE['mock_answer'], separators=(',', ':'))
             page(preview, 'agent', 'script.install', {'profile': CASSETTE['profile'],
                  'subject': subject, 'answer': answer, 'failed': False})

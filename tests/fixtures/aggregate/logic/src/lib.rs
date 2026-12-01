@@ -112,7 +112,7 @@ impl Guest for Probe {
     }
 
     fn role_item(space: String) -> String {
-        api::subject(&space, ITEM, "Fixture role item", "", &[])
+        api::subject(&space, ITEM, "Fixture role item", "Rate this fixture.", &[])
             .unwrap_or_else(|e| format!("error:{e}"))
     }
 

@@ -113,6 +113,42 @@ fn release_claims(data: &mut Value, identity: &str, space: Option<&str>) {
     }
 }
 
+/// The text a role's session receives (TECHNICAL 5): the item subject's
+/// stored type, title and body, and the type and title of each subject its
+/// refs name. Nothing else from the store goes in.
+pub fn ask(
+    data: &Value,
+    identity: &str,
+    space: &str,
+    item_kind: &str,
+    item: &str,
+) -> Result<String, String> {
+    let subjects = data["subjects"].as_array().ok_or("corrupt_store")?;
+    let find = |id: &Value| {
+        subjects
+            .iter()
+            .find(|s| s["id"] == *id && s["space"] == space)
+    };
+    let subject = find(&json!(item))
+        .filter(|s| s["kind"] == item_kind)
+        .ok_or("subject_missing")?;
+    let text = |s: &Value, key: &str| -> Result<String, String> {
+        Ok(s[key].as_str().ok_or("corrupt_store")?.to_string())
+    };
+    let mut refs = Vec::new();
+    for reference in subject["refs"].as_array().ok_or("corrupt_store")? {
+        let named = find(reference).ok_or("reference_missing")?;
+        let kind = text(named, "kind")?;
+        crate::access::require(data, identity, space, std::slice::from_ref(&kind), false)?;
+        refs.push(json!({"type": kind, "title": text(named, "title")?}));
+    }
+    Ok(
+        json!({"type": text(subject, "kind")?, "title": text(subject, "title")?,
+        "body": text(subject, "body")?, "refs": refs})
+        .to_string(),
+    )
+}
+
 pub fn parse_answer(entries: &[String]) -> Result<Vec<u8>, String> {
     let mut answer = None;
     let mut complete = false;
@@ -148,6 +184,83 @@ pub fn parse_answer(entries: &[String]) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn store() -> Value {
+        json!({
+            "declarations":{"local/ranking":{"reads":["local/ranking#pair","local/ranking#entry"],"writes":[]}},
+            "approvals":{"local/ranking":{"demo":{"reads":["local/ranking#pair","local/ranking#entry"],"writes":[]}}},
+            "subjects":[
+                {"id":"local/ranking#entry:1","space":"demo","kind":"local/ranking#entry","title":"Bike lanes","body":"secret entry body","refs":[]},
+                {"id":"local/ranking#entry:2","space":"demo","kind":"local/ranking#entry","title":"More trees","body":"","refs":[]},
+                {"id":"local/ranking#pair:3","space":"demo","kind":"local/ranking#pair","title":"Which helps more?","body":"Criterion: safety","refs":["local/ranking#entry:1","local/ranking#entry:2"]},
+                {"id":"local/other#thing:4","space":"demo","kind":"local/other#thing","title":"Foreign","body":"","refs":[]},
+                {"id":"local/ranking#pair:5","space":"elsewhere","kind":"local/ranking#pair","title":"Away","body":"","refs":[]},
+                {"id":"local/ranking#pair:6","space":"demo","kind":"local/ranking#pair","title":"Reaches out","body":"","refs":["local/other#thing:4"]}
+            ],
+            "logs":[{"id":"a:7","space":"demo","subject":"local/ranking#entry:1","kind":"local/ranking#score","voice":"alice","author":"self","value":[99],"prov":{"source":"secret-source"}}],
+            "claims":[{"space":"demo","item":"local/ranking#pair:3","holder":"bob","session":"secret-session"}]
+        })
+    }
+
+    #[test]
+    fn s250_ac1_ask_is_the_item_text() {
+        let data = json!({"subjects":[{"id":"k:1","space":"demo","kind":"k","title":"T","body":"B","refs":[]}]});
+        assert_eq!(
+            ask(&data, "page", "demo", "k", "k:1"),
+            Ok(r#"{"body":"B","refs":[],"title":"T","type":"k"}"#.into())
+        );
+    }
+
+    #[test]
+    fn s250_ac2_ac3_pair_shows_both_titles_and_nothing_else() {
+        let text = ask(
+            &store(),
+            "local/ranking",
+            "demo",
+            "local/ranking#pair",
+            "local/ranking#pair:3",
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&text).unwrap(),
+            json!({"type":"local/ranking#pair","title":"Which helps more?","body":"Criterion: safety",
+                "refs":[{"type":"local/ranking#entry","title":"Bike lanes"},
+                        {"type":"local/ranking#entry","title":"More trees"}]})
+        );
+        for leak in ["99", "alice", "bob", "secret", "self", "entry:1", "pair:3"] {
+            assert!(!text.contains(leak), "{leak} leaked into {text}");
+        }
+    }
+
+    #[test]
+    fn s250_ac4_item_of_another_kind_or_space_is_refused() {
+        let data = store();
+        for (kind, item) in [
+            ("local/ranking#pair", "local/other#thing:4"),
+            ("local/ranking#pair", "local/ranking#pair:5"),
+            ("local/ranking#pair", "local/ranking#pair:404"),
+            ("local/ranking#entry", "local/ranking#pair:3"),
+        ] {
+            assert_eq!(
+                ask(&data, "local/ranking", "demo", kind, item),
+                Err("subject_missing".into())
+            );
+        }
+    }
+
+    #[test]
+    fn s250_ac5_unreadable_ref_is_refused() {
+        assert_eq!(
+            ask(
+                &store(),
+                "local/ranking",
+                "demo",
+                "local/ranking#pair",
+                "local/ranking#pair:6"
+            ),
+            Err("not_granted".into())
+        );
+    }
     #[test]
     fn adv_s243_redeclare_keeps_enablement() {
         let mut data = json!({"declarations":{"local/rating":{"reads":["local/rating#rating.todo","local/rating#rating.item"],"writes":["local/rating#rating.todo","local/rating#rating.score"]}}});

@@ -342,12 +342,7 @@ impl api::Guest for Mod {
             &[worklist.clone(), owned(&role, "output_kind")?],
             true,
         )?;
-        if !array(&data, "subjects")?
-            .iter()
-            .any(|s| s["id"] == item && s["space"] == space && s["kind"] == role["item_kind"])
-        {
-            return Err("subject_missing".into());
-        }
+        let ask = roles::ask(&data, &identity, &space, &owned(&role, "item_kind")?, &item)?;
         let now = now_ms()?;
         if array(&data, "claims")?
             .iter()
@@ -355,7 +350,7 @@ impl api::Guest for Mod {
         {
             return Err("already_claimed".into());
         }
-        let input = json!([{"type":"text","text":item}]).to_string();
+        let input = json!([{"type":"text","text":ask}]).to_string();
         let key = format!("role:{identity}:{space}:{name}:{item}:{now}");
         let session = sessions::start(&key, &owned(&role, "profile")?, "{}", &input)
             .map_err(|_| "session_refused".to_string())?;
