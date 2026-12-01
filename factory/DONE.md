@@ -29,3 +29,19 @@ Outcomes (user-sim on the real host with dev's tools; no real provider in the cl
 Touches: the whole repository (first build: the mod, `wit/attitudes.wit`, the attitudes-agg crate, the UI kit, `design/` where the build settles a point). Interfaces created: `attitudes.wit` (C1) and the attitudes-agg Aggregate contract: public, costly to undo; build them as C1 says, and a change to C1 goes back to the deputy (decompose), never into the slice. Constraints: only as far as ST1 and ST2 need; no fakes; no stage 5 sharing; attitudes TECHNICAL 9 Q1 stays open (build the Rust crate; computenet-next's Python model is the reference it is checked against).
 
 Digest: a mod can keep attitudes for a person in one store: subjects with ordered refs, state, draft and retract with basis, current by kind and subject, drafts confirmed only on the attitudes page, F-SAF-1 by declare and per-space approval (D001), voices derived from the caller; C1 conformance suite in CI. Builder codex, reviewer claude; 3 rounds (r1 4/9, r2 1/7, r3 0/7); split at r0. Merged #2 2026-12-01 ~10:20 UTC; in flight ~07:20-10:20 (3 h). Polish and risks: #6-#15.
+
+### S240: aggregates on the attitudes store: the attitudes-agg crate, its recompute engine and oracle (Initiative part: collective-stack / P1, second part)
+
+Sketched 2026-12-01 10:25 UTC by Deputy Paper. Builder codex by rule 3 (last two: S238 claude, S239 codex), reviewer claude. Main line: P1's second part after S236 (merged #2); rating P2 needs the Aggregate contract (D1). spec-check not run: attitudes TECHNICAL 4 was traced by the decomposer and reviewed in S236's three rounds. The ledger rows are the ones copied into S236 (DONE.md), at 9cbb21d: P1, D1, C1.
+
+Outcomes (from S236's split: outcome 3 and the oracle half of 4):
+1. The `attitudes-agg` crate computes an aggregate as a pure, versioned function of the attitudes it reads (`current`), with lenses as parameters (voices people/agents/both, basis opinion/assessment/both, weights) and worklists as aggregates (TECHNICAL 4).
+2. A DAG between aggregates of one capability; a cycle among aggregates is refused.
+3. The recompute engine is the oracle: a test runs any engine against it on seeded random logs, and CI runs it; a consumer can run it on its own engine (C1's oracle test), and design/ says how.
+4. A fixture capability mod carries a checked copy of the crate (ledger C1, copied source), reads `current` through C1 on the real host and shows one aggregate and one worklist that change when an attitude is stated.
+5. First, the S236 review's guards that the lens and roles slices rely on: Fixes #6 (basis on the confirm card), #7 (TECHNICAL 7 on MCP agents), #9 (validate_voice pins), #14 (boundaries in config.toml).
+
+Touches: a new crate `attitudes-agg/`, a fixture mod under tests, `design/TECHNICAL.md` 4 and 7, `ui-src/` (the draft card only), `logic/src/lib.rs` (voice tests only), `factory/config.toml`. Interfaces: the Aggregate contract (C1's part, TECHNICAL 4): public, build it as written; a change to C1 goes back to the deputy.
+Constraints: no fakes; recorded cassettes, roles and the UI kit stay for the next P1 part (outcome 5).
+
+Digest: a capability can compute aggregates and worklists over the attitudes it reads with the attitudes-agg crate (lenses as parameters, a DAG with cycle refusal), check its own engine against the recompute oracle on seeded logs, and carry the crate as a checked copy that survives a squash merge; mod voices follow the authenticated identity, the direct-agent route is gone (F-AGT-5). Builder codex, reviewer claude; 3 rounds (r1 7/8, r2 2/5 stalled on the copy pin, r3 0/5 approve, user-sim ACCEPTED 1-5, adversary R3.1 accepted). Merged #17 2026-12-01 ~12:25 UTC (rebase b70703b); in flight 10:25-12:25 (2 h). Accepted: R1.1, R1.2 (TECHNICAL 7), R2.2 and R3.1 (TECHNICAL 1: blob-fallback header commit is provenance only; consumer CI trusted). Polish #18-#22.
