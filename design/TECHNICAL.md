@@ -40,7 +40,8 @@ A subject is immutable. A changed title is a new attitude of kind
 | `subject` | a subject id |
 | `kind` | `<capability>.<name>`, declared by the capability |
 | `value` | CBOR, at most 4 KiB, validated by the kind's capability; numbers are integers (per-mille, milli-points) so every home computes the same |
-| `prov` | capability, page or role, and source refs (subject ids, transcript lines) |
+| `basis` | `opinion` or `assessment` (F-ATT-5) |
+| `prov` | capability, page or role, and source refs (subject ids, transcript lines, another capability's aggregate an app read) |
 | `seq` | the position in the author's own log |
 | `state` | `stated`, or `draft` (an agent's proposal in its participant's name) |
 
@@ -54,18 +55,19 @@ conflict: disagreement between authors is the data.
 Aggregate<In, Out>:
   name, version              // a change of arithmetic is a new version, as ComputeNet's ai:…-1 raters
   reads: kinds and subject types
-  fn(attitudes: current, lens, inputs: other aggregates) -> Out   // pure, deterministic
+  fn(attitudes: current, lens, inputs: other aggregates of the same capability) -> Out   // pure, deterministic
 ```
 
 - **Batch equals incremental.** For every time t, an engine's output equals
   `fn` over the current attitudes at t. The recompute engine is `fn` itself
   and is the oracle; any other engine is tested against it on seeded
   random logs, as ComputeNet tested incremental against batch.
-- **A DAG between aggregates.** One aggregate may read others (F-AGG-4).
-  Cycles exist only inside one aggregate (deliberation's argument cycles)
-  and must quiesce there.
+- **A DAG between aggregates,** inside one capability (F-AGG-4). Cycles
+  exist only inside one aggregate (deliberation's argument cycles) and must
+  quiesce there. No capability links another capability's crate.
 - **Lenses are parameters,** never stored state: `{voices: people | agents
-  | both, weights per author or voice, dropped authors}`. The reader's
+  | both, basis: opinion | assessment | both, weights per author or voice,
+  dropped authors}`. The reader's
   lens is private storage.
 - **Worklists are aggregates** with output `[(subject, need, reason,
   priority)]`, so they obey the same contract and tests.
@@ -79,7 +81,8 @@ stacked application: its acceptance scenarios are this contract's.
 A role is a profile on the agent layer (`../agentic-harness`) plus:
 which worklist it takes from, which kinds it may write, and whether it
 states in its own voice or drafts. A capability ships its roles; the
-participant enables each per space. Roles claim worklist items
+participant enables each per space. A role states with the basis its
+capability gives it: a judge role states assessments. Roles claim worklist items
 (`F-WRK-3`), so two roles and a person do not do the same work.
 
 ## 6. Pages
@@ -89,12 +92,17 @@ participant enables each per space. Roles claim worklist items
   lives in this repository and is copied into each capability's `ui/` at
   build, the way `wit/deps` is. A watane page calls only its own mod's
   logic and cannot embed another mod's page (`spec/FUNCTIONAL.md` F-RUN-4),
-  so an app such as triage composes capabilities by rendering the kit's
+  so an app such as triage combines capabilities by rendering the kit's
   components over data it reads through their interfaces.
+- **Management and use.** Each capability's page lists its objects, opens
+  each to its subjects and stored attitudes (the kit's attitude table, with
+  author, voice, basis, state, provenance, history), governs it and states
+  every kind (F-APP-1 to F-APP-5). It calls only the capability's own
+  interface, so it proves the interface does all it claims.
 - **Design first.** Each page gets a design brief and canvas before its
   build slice, as watane's own UIs do (`spec/design/`), and is checked
   against it.
-  The canvas: ["Collective capabilities: showcase pages"](https://claude.ai/artifact/C4BjPjTToba2GCiY6XLvBm),
+  The canvas: ["Collective capabilities"](https://claude.ai/artifact/C4BjPjTToba2GCiY6XLvBm),
   with the kit and the rating, ranking and deliberation pages (2026-11-30).
 - **Stack.** The kit and the pages are SolidJS built with Vite, as
   ComputeNet's agora UI; each page's `ui/` holds the built bundle. Decided
@@ -117,10 +125,15 @@ participant enables each per space. Roles claim worklist items
 - `claim(space, worklist, item, ttl)`, `claims(space)`.
 - event `changed(space, kinds)`.
 
+`state` and `draft` take a `basis`. Each capability's own interface is
+offered three ways: to its page, to other mods by watane's mod-to-mod
+calls, and to agents as a toolset over MCP (`spec/TECHNICAL.md`, agent to
+host, `/mcp/<toolset>`), within the consent the participant gave
+(F-AGT-5).
+
 ## 8. Sharing (stage 5)
 
-The earlier `circle` design, unchanged in substance: a shared space is a
-circle of members, each with a per-member log; current = newest per
+A shared space is a circle of members, each with a per-member log; current = newest per
 author; membership = convener's invites ∩ joins − leaves − removals. A
 share is one signed batch the participant confirms. Agent voices travel
 inside the participant's batch.
