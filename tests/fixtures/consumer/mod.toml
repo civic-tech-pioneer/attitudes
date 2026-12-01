@@ -1,0 +1,2 @@
+name = "Attitudes consumer probe"
+summary = "Checks the attitudes API from a capability."

@@ -1,0 +1,6 @@
+package mods:attitudes-consumer@0.1.0;
+interface probe { run: func() -> bool; }
+world attitudes-consumer {
+  import mods:attitudes/api@0.1.0;
+  export probe;
+}

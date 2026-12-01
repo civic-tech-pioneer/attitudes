@@ -2,7 +2,7 @@
 
 Why this mod exists, the layers it starts, and the order of work for all of
 them. With `FUNCTIONAL.md` (what) and `TECHNICAL.md` (how) it is this mod's
-spec chain, in that order of truth. Status: incubating (`../projects.toml`).
+spec chain, in that order of truth. Status: active (`../projects.toml`).
 Paths such as `spec/…` are watane's. It replaces the earlier `circle` draft,
 whose sharing design is now stage 5 here.
 

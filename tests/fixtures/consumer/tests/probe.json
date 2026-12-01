@@ -1,0 +1,90 @@
+{
+  "fakes": {
+    "mods:attitudes/api": {
+      "subject": {
+        "ok": "item:1"
+      },
+      "state": {
+        "ok": "a:2"
+      },
+      "current": {
+        "ok": [
+          {
+            "id": "a:2",
+            "space": "demo",
+            "author": "self",
+            "voice": "agent:rater/test",
+            "subject": "item:1",
+            "kind": "rating.score",
+            "value": [
+              42
+            ],
+            "prov": {
+              "capability": "mod:attitudes-consumer",
+              "source": "probe"
+            },
+            "seq": 2,
+            "state": "stated"
+          }
+        ]
+      },
+      "get": {
+        "ok": {
+          "id": "item:1",
+          "space": "demo",
+          "kind": "item",
+          "title": "A",
+          "body": "",
+          "refs": [],
+          "origin": "mod:attitudes-consumer"
+        }
+      },
+      "draft": {
+        "ok": "a:3"
+      },
+      "drafts": {
+        "ok": [
+          {
+            "id": "a:3",
+            "space": "demo",
+            "author": "self",
+            "voice": "agent:rater/test",
+            "subject": "item:1",
+            "kind": "rating.score",
+            "value": [
+              43
+            ],
+            "prov": {
+              "capability": "mod:attitudes-consumer",
+              "source": "probe"
+            },
+            "seq": 3,
+            "state": "draft"
+          }
+        ]
+      },
+      "claim": {
+        "ok": null
+      },
+      "claims": {
+        "ok": [
+          {
+            "worklist": "rating.todo",
+            "item": "item:1",
+            "holder": "mod:attitudes-consumer",
+            "expires": 1000
+          }
+        ]
+      },
+      "retract": {
+        "ok": null
+      }
+    }
+  },
+  "steps": [
+    {
+      "call": "probe.run",
+      "returns": true
+    }
+  ]
+}
