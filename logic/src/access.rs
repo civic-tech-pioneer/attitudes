@@ -294,4 +294,24 @@ mod tests {
         );
         assert!(data["approvals"]["alice/rating"].is_null());
     }
+
+    #[test]
+    fn adv_s236_declaration_json_escapes_bounded() {
+        let mut data = data();
+        let kinds: Vec<String> = (0..128)
+            .map(|i| {
+                let b = format!("a/b{i:03}#x.");
+                format!("{b}{}", "\u{1}".repeat(256 - b.len()))
+            })
+            .collect();
+        assert_eq!(declare(&mut data, "local/atk", kinds, vec![]), Ok(()));
+        assert!(serde_json::to_vec(&data).map_or(0, |b| b.len()) <= 2 * 128 * 256);
+    }
+
+    #[test]
+    fn q2_non_subject_cross_capability_read_is_refused() {
+        let mut data = data();
+        assert_eq!(declare(&mut data, "alice/rating", vec!["bob/delib#delib.claim".into()], vec![]), Err("kind_not_readable".into()));
+        assert_eq!(declare(&mut data, "alice/rating", vec!["bob/delib#subject.item".into()], vec![]), Ok(()));
+    }
 }
