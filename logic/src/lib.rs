@@ -14,6 +14,7 @@ use watane::host::{caller, state};
 struct Mod;
 
 type Data = Value;
+const MAX_CLAIM_TTL_MS: u64 = 3_600_000;
 
 fn load() -> Result<Data, String> {
     match state::get("attitudes-v1") {
@@ -24,29 +25,37 @@ fn load() -> Result<Data, String> {
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "C1 role attribution and log fields"
+)]
 fn role_attitude(
     data: &mut Data,
     space: &str,
     identity: &str,
     name: &str,
     item: &str,
+    role: &Data,
     value: Vec<u8>,
     source: &str,
 ) -> Result<String, String> {
-    let role = if source == "recorded" {
-        let role = &data["roles"][identity][name];
-        if !role.is_object() {
-            return Err("role_missing".into());
-        }
-        role.clone()
-    } else {
-        roles::enabled(data, identity, space, name)?.clone()
-    };
-    let kind = str_field(&role, "output_kind")?.to_string();
-    let basis = str_field(&role, "basis")?.to_string();
-    let mode = str_field(&role, "mode")?;
-    access::require(data, identity, space, &[owned(&role, "item_kind")?], false)?;
-    access::require(data, identity, space, std::slice::from_ref(&kind), true)?;
+    let kind = str_field(role, "output_kind")?.to_string();
+    let basis = str_field(role, "basis")?.to_string();
+    let mode = str_field(role, "mode")?;
+    access::require(
+        data,
+        identity,
+        space,
+        &[owned(role, "worklist")?, owned(role, "item_kind")?],
+        false,
+    )?;
+    access::require(
+        data,
+        identity,
+        space,
+        &[owned(role, "worklist")?, kind.clone()],
+        true,
+    )?;
     if !array(data, "subjects")?
         .iter()
         .any(|s| s["id"] == item && s["space"] == space && s["kind"] == role["item_kind"])
@@ -58,7 +67,7 @@ fn role_attitude(
     }
     let seq = next(data)?;
     let id = format!("a:{seq}");
-    let voice = format!("agent:{identity}/{name}/{}", str_field(&role, "profile")?);
+    let voice = format!("agent:{identity}/{name}/{}", str_field(role, "profile")?);
     array_mut(data, "logs")?.push(json!({"id":id,"space":space,"author":"self","voice":voice,
         "subject":item,"kind":kind,"value":value,"basis":basis,
         "prov":{"capability":identity,"space":space,"source":source},"seq":seq,"state":mode}));
@@ -220,7 +229,11 @@ fn append(
 fn claim_active(claim: &Data, now: u64) -> bool {
     claim["expires"]
         .as_u64()
-        .is_some_and(|expires| expires > now)
+        .is_some_and(|expires| expires > now && expires - now <= MAX_CLAIM_TTL_MS)
+}
+
+fn valid_claim_ttl(ttl: u64) -> bool {
+    (1..=MAX_CLAIM_TTL_MS).contains(&ttl)
 }
 
 fn claim_item_kind<'a>(data: &'a Data, claim: &Data, space: &str) -> Option<&'a str> {
@@ -308,7 +321,7 @@ impl api::Guest for Mod {
     }
 
     fn run_role(space: String, name: String, item: String, ttl: u64) -> Result<String, String> {
-        if ttl == 0 {
+        if !valid_claim_ttl(ttl) {
             return Err("invalid_ttl".into());
         }
         let identity = caller::identity();
@@ -326,7 +339,7 @@ impl api::Guest for Mod {
             &data,
             &identity,
             &space,
-            &[owned(&role, "output_kind")?],
+            &[worklist.clone(), owned(&role, "output_kind")?],
             true,
         )?;
         if !array(&data, "subjects")?
@@ -347,7 +360,7 @@ impl api::Guest for Mod {
         let session = sessions::start(&key, &owned(&role, "profile")?, "{}", &input)
             .map_err(|_| "session_refused".to_string())?;
         array_mut(&mut data, "claims")?.push(json!({"space":space,"worklist":worklist,"item":item,
-            "holder":identity,"role":name,"session":session,"expires":now.saturating_add(ttl)}));
+            "holder":identity,"role":name,"role_snapshot":role,"session":session,"expires":now.saturating_add(ttl)}));
         save(&data)?;
         changes::changed();
         Ok(session)
@@ -356,7 +369,6 @@ impl api::Guest for Mod {
     fn complete_role(space: String, name: String, item: String) -> Result<String, String> {
         let identity = caller::identity();
         let mut data = load()?;
-        roles::enabled(&data, &identity, &space, &name)?;
         let now = now_ms()?;
         let claim = array(&data, "claims")?
             .iter()
@@ -369,6 +381,7 @@ impl api::Guest for Mod {
             })
             .ok_or("claim_missing")?;
         let session = owned(claim, "session")?;
+        let role = claim["role_snapshot"].clone();
         let page = sessions::read(&session, 0, None, 256)
             .map_err(|_| "session_unavailable".to_string())?;
         let value = roles::parse_answer(&page.entries)?;
@@ -378,6 +391,7 @@ impl api::Guest for Mod {
             &identity,
             &name,
             &item,
+            &role,
             value,
             &format!("session:{session}"),
         )?;
@@ -565,7 +579,7 @@ impl api::Guest for Mod {
 
     fn claim(space: String, worklist: String, item: String, ttl: u64) -> Result<(), String> {
         authorize(&space, std::slice::from_ref(&worklist), true)?;
-        if ttl == 0 {
+        if !valid_claim_ttl(ttl) {
             return Err("invalid_ttl".into());
         }
         let mut data = load()?;
@@ -699,7 +713,7 @@ impl owner::Guest for Mod {
                 &data,
                 &identity,
                 &space,
-                &[owned(role, "output_kind")?],
+                &[owned(role, "worklist")?, owned(role, "output_kind")?],
                 true,
             )?;
         }
@@ -737,8 +751,12 @@ impl owner::Guest for Mod {
         if data["demo_spaces"][&space] != true {
             return Err("not_demo_space".into());
         }
+        let role = data["roles"][&identity][&name].clone();
+        if !role.is_object() {
+            return Err("role_missing".into());
+        }
         let id = role_attitude(
-            &mut data, &space, &identity, &name, &item, value, "recorded",
+            &mut data, &space, &identity, &name, &item, &role, value, "recorded",
         )?;
         save(&data)?;
         changes::changed();
@@ -833,7 +851,42 @@ mod tests {
           "approvals":{"local/b":{"demo":{"reads":["local/a#subject.item"],"writes":["local/b#rating.todo"]}}}});
         access::remove(&mut data, "local/b").unwrap();
         roles::remove(&mut data, "local/b");
-        assert!(!array(&data, "claims").unwrap().iter().any(|c| c["item"] == "local/a#subject.item:1" && claim_active(c, 1_000)));
+        assert!(
+            !array(&data, "claims")
+                .unwrap()
+                .iter()
+                .any(|c| c["item"] == "local/a#subject.item:1" && claim_active(c, 1_000))
+        );
+    }
+
+    #[test]
+    fn p1_2_claim_ttl_is_bounded() {
+        assert!(valid_claim_ttl(1));
+        assert!(valid_claim_ttl(MAX_CLAIM_TTL_MS));
+        assert!(!valid_claim_ttl(0));
+        assert!(!valid_claim_ttl(MAX_CLAIM_TTL_MS + 1));
+        assert!(!claim_active(&json!({"expires": u64::MAX}), 1_000));
+    }
+
+    #[test]
+    fn f1_2_in_flight_answer_uses_saved_draft_declaration() {
+        let old = json!({"profile":"careful","worklist":"local/rating#rating.todo","item_kind":"local/rating#rating.item","output_kind":"local/rating#rating.score","basis":"assessment","mode":"draft"});
+        let mut data = json!({"next":1,"subjects":[{"id":"local/rating#rating.item:1","space":"demo","kind":"local/rating#rating.item"}],"logs":[],"declarations":{"local/rating":{"reads":["local/rating#rating.todo","local/rating#rating.item"],"writes":["local/rating#rating.todo","local/rating#rating.score"]}},"approvals":{"local/rating":{"demo":{"reads":["local/rating#rating.todo","local/rating#rating.item"],"writes":["local/rating#rating.todo","local/rating#rating.score"]}}},"roles":{"local/rating":{"rater":{"profile":"other","mode":"stated","basis":"opinion"}}}});
+        let id = role_attitude(
+            &mut data,
+            "demo",
+            "local/rating",
+            "rater",
+            "local/rating#rating.item:1",
+            &old,
+            vec![42],
+            "session:mock-1",
+        )
+        .unwrap();
+        assert_eq!(id, "a:1");
+        assert_eq!(data["logs"][0]["voice"], "agent:local/rating/rater/careful");
+        assert_eq!(data["logs"][0]["basis"], "assessment");
+        assert_eq!(data["logs"][0]["state"], "draft");
     }
 
     fn draft_data() -> Data {

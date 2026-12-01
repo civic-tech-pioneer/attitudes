@@ -96,7 +96,7 @@ impl Guest for Probe {
     fn role_declare() -> bool {
         api::declare(
             &[ITEM.into(), WORK.into(), SCORE.into()],
-            &[ITEM.into(), SCORE.into()],
+            &[ITEM.into(), WORK.into(), SCORE.into()],
         )
         .is_ok()
             && api::declare_role(
@@ -126,7 +126,7 @@ impl Guest for Probe {
 
     fn role_current(space: String, item: String) -> String {
         match api::current(&space, &[SCORE.into()], Some(&[item])) {
-            Ok(rows) => serde_json::json!(rows.iter().map(|r| serde_json::json!({"value":r.value,"source":r.prov.source,"voice":r.voice,"state":r.state,"basis":r.basis})).collect::<Vec<_>>()).to_string(),
+            Ok(rows) => json!(rows.iter().map(|r| json!({"value":r.value,"source":r.prov.source,"voice":r.voice,"state":r.state,"basis":r.basis})).collect::<Vec<_>>()).to_string(),
             Err(e) => format!("error:{e}"),
         }
     }

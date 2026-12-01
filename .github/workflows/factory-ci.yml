@@ -36,5 +36,11 @@ jobs:
           rustup target add wasm32-wasip2
           rustup target add wasm32-wasip2 --toolchain stable
           rustup component add rustfmt --toolchain nightly
+      - name: browser for owner replay test
+        run: |
+          python3 -m venv "$RUNNER_TEMP/owner-replay-python"
+          "$RUNNER_TEMP/owner-replay-python/bin/pip" install 'playwright==1.56.0'
+          "$RUNNER_TEMP/owner-replay-python/bin/python" -m playwright install chromium
+          echo "$RUNNER_TEMP/owner-replay-python/bin" >> "$GITHUB_PATH"
       - name: gate
         run: bash -c "$(sed -n 's/^gate *= *"\(.*\)".*/\1/p' factory/config.toml | head -1)"

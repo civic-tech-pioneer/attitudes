@@ -47,7 +47,7 @@ R1.2 accepted risk: the single 4 MiB JSON state value limits growth and JSON num
 | Field | Meaning |
 |---|---|
 | `author` | participant key behind the attitude |
-| `voice` | `self` for the attitudes page, or `agent:<full capability mod identity>` for a capability; external agents call the capability's interface |
+| `voice` | `self` for the attitudes page, `agent:<full capability mod identity>` for a direct capability call, or `agent:<identity>/<role>/<profile>` for a role; external agents call the capability's interface |
 | `subject` | a subject id |
 | `kind` | canonical `<full caller identity>#<capability>.<name>`; the latter part is its presentation. The full identity owns a kind it declares for writing, so two publishers with the same slug keep distinct kinds |
 | `value` | CBOR, at most 4 KiB, validated by the kind's capability; numbers are integers (per-mille, milli-points) so every home computes the same |
@@ -105,17 +105,32 @@ capability gives it: a judge role states assessments. Roles claim worklist items
 A capability declares a role with a stable name, the participant-approved
 harness profile name, its worklist and item kinds, its output kind, basis, and
 `stated` or `draft` mode. The declaration is limited to kinds already declared
-by that capability. The attitudes page enables the role for one space; the
+by that capability: the worklist is in both its reads and writes. Role and
+profile names are 1–64 byte ASCII slugs, beginning with a letter or digit and
+followed by letters, digits, `.`, `_` or `-`. A changed declaration clears
+that role's enablement in every space; an in-flight session keeps the role
+declaration it started with. The attitudes page enables the role for one space; the
 ordinary C1 read and write grants still apply. The capability asks attitudes
 to run one enabled role on an item. Attitudes checks the item's stored space
 and kind and existing live claims, starts a tool-less
 `mods:agent@0.1.0/sessions` session with a text block naming the item, and
 records the returned session with the claim. Completion reads that session's
 finished agent message through C5 and writes the answer in a labelled
-`agent:<role>/<profile>` voice, with the role's basis and mode. A failed or
+`agent:<identity>/<role>/<profile>` voice, with the role's basis and mode. A failed or
 unfinished session writes no attitude. The harness profile remains under the
 participant's separate harness approval; enabling a role in attitudes does
 not create that approval.
+
+A claim excludes another role or person from that item across worklists. A
+claim's TTL is 1–3,600,000 milliseconds (one hour); longer requests are
+refused, and older claims beyond that horizon are inactive. Withdrawal clears
+the capability's claims in that space; removal clears all its claims.
+
+Known limit R1.1: `run-role` starts its C5 session before saving the claim;
+a storage error can leave a session without a claim.
+Known limit R1.2: completion reads at most 256 transcript entries and uses
+the last agent message in them; a longer or multi-turn session may not use
+its final answer. Roles here start one tool-less input.
 
 ## 6. Pages
 
@@ -143,7 +158,9 @@ not create that approval.
   role runs, and a recorded cassette of agent answers, so the demo also
   runs in a preview with no agent plan (`spec/FUNCTIONAL.md` F-MAKE-4).
   The owner marks a space as a demo space before replay. The owner page then
-  replays the capability's cassette through C1, which accepts it only in that
+  lets the participant pick the capability's shipped cassette file and enter
+  the id of an item that capability made in the space. The page replays the
+  cassette through C1, which accepts it only in that
   space, checks the role and item, and stamps `recorded` provenance. Replay
   never opens a harness session.
 - **Live.** Pages listen to `changed` and recompute; aggregates carry their
@@ -189,8 +206,8 @@ not create that approval.
   states it; capability and agent calls specify a basis explicitly.
 - Attitudes derives voice from the authenticated host caller identity and
   rejects a mismatched voice argument. Only the attitudes page may state or
-  retract as `self`. A mod uses `agent:<full mod identity>`, regardless of its
-  local name. MCP agents reach a capability through its tools; C1 sees the
+  retract as `self`. A direct mod call uses `agent:<full mod identity>`;
+  a declared role uses `agent:<identity>/<role>/<profile>`. MCP agents reach a capability through its tools; C1 sees the
   capability's authenticated mod identity. The capability may state in its
   mod voice or draft for the participant, whose confirmation happens on the page.
 - The participant calls `owner.confirm(space, decisions)` from the attitudes
@@ -255,6 +272,10 @@ What sharing needs from watane, each a V7 ask:
   subject scheme instead.
 
 ## 10. Security boundaries
+
+Not protected R1.3: the owner may deliberately mark a space containing live
+attitudes as a demo. Its recorded and live attitudes then enter the same
+aggregates; the replay remains labelled `recorded`.
 
 - **Caller grants (F-SAF-1).** `logic/src/access.rs`, `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/App.tsx`, and `ui/` hold the declaration, approval, read and write restrictions. A change to these files must retain per identity and per space enforcement.
 - **Voice and confirmation (F-AGT-1, F-AGT-2, F-AGT-3).** `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/value.ts`, `ui-src/src/App.tsx`, and `ui/` hold authenticated voice attribution and owner only confirmation.

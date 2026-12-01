@@ -5,6 +5,7 @@ import { AttitudeTable, AuthorVoice, Provenance, Subject } from './kit';
 
 type Access = { identity: string; "declared-reads": string[]; "declared-writes": string[]; "approved-reads": string[]; "approved-writes": string[] };
 type Role = { identity: string; name: string; profile: string; worklist: string; 'item-kind': string; 'output-kind': string; basis: string; mode: string; enabled: boolean };
+type Cassette = { identity: string; space: string; role: string; profile: string; subject: { kind: string; title: string }; answer: number[] };
 type Draft = { id: string; space: string; subject: string; kind: string; value: number[]; basis: string; author: string; voice: string; prov: { capability: string; source: string } };
 type Result<T> = { ok: T } | { err: string };
 type Watane = { call: (name: string, args: unknown) => Promise<Result<unknown>>; on: (handler: (event: { type: string }) => void) => void };
@@ -23,6 +24,9 @@ export default function App() {
   const [edits, setEdits] = createSignal<Record<string, string>>({});
   const [error, setError] = createSignal('');
   const [busy, setBusy] = createSignal(false);
+  const [demoReady, setDemoReady] = createSignal(false);
+  const [cassetteFile, setCassetteFile] = createSignal<File | null>(null);
+  const [demoItem, setDemoItem] = createSignal('');
 
   const refresh = async () => {
     try {
@@ -90,10 +94,42 @@ export default function App() {
     } catch (reason) { setError(String(reason)); }
     finally { setBusy(false); }
   };
+  const markDemo = async () => {
+    const target = loadedSpace();
+    if (!target || target !== space()) return;
+    setBusy(true);
+    try {
+      const result = await window.watane.call('owner.demo-space', { space: target, enabled: true });
+      if ('err' in result) throw new Error(result.err);
+      setDemoReady(true);
+      setError('');
+    } catch (reason) { setError(String(reason)); }
+    finally { setBusy(false); }
+  };
+  const replayCassette = async () => {
+    const target = loadedSpace();
+    const file = cassetteFile();
+    const item = demoItem().trim();
+    if (!target || target !== space() || !demoReady() || !file || !item) return;
+    setBusy(true);
+    try {
+      const cassette = JSON.parse(await file.text()) as Cassette;
+      const role = roles().find(row => row.identity === cassette.identity && row.name === cassette.role && row.profile === cassette.profile);
+      if (!role || cassette.space !== target || cassette.subject?.kind !== role['item-kind'] || !item.startsWith(`${role['item-kind']}:`)
+        || !Array.isArray(cassette.answer) || cassette.answer.length > 4096
+        || cassette.answer.some(byte => !Number.isInteger(byte) || byte < 0 || byte > 255)) {
+        throw new Error('Cassette does not match this space, role, or subject.');
+      }
+      const result = await window.watane.call('owner.replay', { space: target, identity: role.identity, name: role.name, item, value: cassette.answer });
+      if ('err' in result) throw new Error(result.err);
+      setError('');
+    } catch (reason) { setError(String(reason)); }
+    finally { setBusy(false); }
+  };
   onMount(() => { void refresh(); window.watane.on(event => { if (event.type === 'changed') void refresh(); }); });
   return <main>
     <header><p class="eyebrow">Attitudes / owner review</p><h1>Confirm drafts</h1><p>Agent proposals count as yours only after you confirm them.</p></header>
-    <section class="controls"><label for="space">Space</label><input id="space" value={space()} onInput={event => setSpace(event.currentTarget.value)} /><button onClick={() => void refresh()}>Show drafts</button></section>
+    <section class="controls"><label for="space">Space</label><input id="space" value={space()} onInput={event => { setSpace(event.currentTarget.value); setDemoReady(false); }} /><button onClick={() => void refresh()}>Show drafts</button></section>
     <Show when={loadedSpace() !== space()}><p role="status">Show drafts to load this space before taking action.</p></Show>
     <Show when={error()}><p role="alert" class="error">{error()}</p></Show>
     <Show when={drafts().length === 0}><p class="empty">No pending drafts in this space.</p></Show>
@@ -106,6 +142,12 @@ export default function App() {
     </section>
     <section aria-labelledby="roles-title"><h2 id="roles-title">Agent roles</h2><p>Enable a role for this space to allow it to take work and produce its stated or draft output.</p>
       <For each={roles()}>{role => <article><h3>{role.name}</h3><p>{role.identity} · {role.profile}</p><p>Worklist: {role.worklist} · {role['item-kind']} → {role['output-kind']} · {role.basis} · {role.mode}</p><button disabled={busy() || loadedSpace() !== space()} onClick={() => void changeRole(role)}>{role.enabled ? 'Disable role' : 'Enable role'}</button></article>}</For>
+    </section>
+    <section aria-labelledby="demo-title"><h2 id="demo-title">Demo replay</h2><p>Choose the cassette shipped by a capability and an item it created in this space. Recorded answers carry recorded provenance.</p>
+      <button disabled={busy() || loadedSpace() !== space()} onClick={() => void markDemo()}>{demoReady() ? 'Demo marked' : 'Mark as demo'}</button>
+      <label for="cassette">Capability cassette</label><input id="cassette" type="file" accept="application/json,.json" onChange={event => setCassetteFile(event.currentTarget.files?.[0] ?? null)} />
+      <label for="demo-item">Subject ID</label><input id="demo-item" value={demoItem()} onInput={event => setDemoItem(event.currentTarget.value)} />
+      <button disabled={busy() || loadedSpace() !== space() || !demoReady() || !cassetteFile() || !demoItem().trim()} onClick={() => void replayCassette()}>Replay cassette</button>
     </section>
     <h2>Pending drafts</h2><AttitudeTable rows={drafts().map(draft => ({ subject: draft.subject, author: draft.author, voice: draft.voice, basis: draft.basis, state: "draft", provenance: `${draft.prov.capability}: ${draft.prov.source}` }))} /><ul><For each={drafts()}>{draft => <li><article>
       <p class="eyebrow">Agent-assisted proposal</p><AuthorVoice author={draft.author} voice={draft.voice} /><h2>{draft.kind}</h2>
