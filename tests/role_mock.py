@@ -115,6 +115,17 @@ def main():
                 browser_page = browser.new_page()
                 owner_url = next(p['url'] for p in preview['pages'] if urlparse(p['url']).hostname.split('.')[0] == 'attitudes')
                 browser_page.goto(owner_url)
+                browser_page.set_viewport_size({'width': 375, 'height': 800})
+                visual = browser_page.evaluate('''() => {
+                  const button = getComputedStyle(document.querySelector('button'));
+                  const card = getComputedStyle(document.querySelector('.demo-card'));
+                  return { button: [button.backgroundColor, button.borderRadius, button.minHeight, button.fontSize],
+                    card: [card.backgroundColor, card.borderColor, card.borderRadius],
+                    pageWidth: document.documentElement.scrollWidth, viewportWidth: innerWidth };
+                }''')
+                assert visual['button'] == ['rgb(23, 23, 26)', '10px', '44px', '14px'], visual
+                assert visual['card'] == ['rgb(255, 255, 255)', 'rgb(228, 228, 223)', '14px'], visual
+                assert visual['pageWidth'] <= visual['viewportWidth'], visual
                 browser_page.locator('#space').fill(SPACE)
                 browser_page.get_by_role('button', name='Show drafts').click()
                 browser_page.get_by_role('button', name='Mark as demo').click()

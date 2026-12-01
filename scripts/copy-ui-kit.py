@@ -7,7 +7,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'ui-kit/src'
-FILES = ('index.tsx', 'tokens.css')
+FILES = ('index.tsx', 'tokens.css', *[str(path.relative_to(SOURCE)) for path in sorted((SOURCE / 'fonts').iterdir()) if path.is_file()])
 
 
 def main():
@@ -22,9 +22,10 @@ def main():
             print('UI kit copy differs: ' + ', '.join(changed), file=sys.stderr)
             return 1
         return 0
-    destination.mkdir(parents=True, exist_ok=True)
     for name in FILES:
-        shutil.copyfile(SOURCE / name, destination / name)
+        target = destination / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(SOURCE / name, target)
     return 0
 
 

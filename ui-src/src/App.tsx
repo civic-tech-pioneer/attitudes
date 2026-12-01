@@ -1,7 +1,7 @@
 /** Owner draft review and confirmation, owned by design/TECHNICAL.md sections 6–7. */
 import { createSignal, For, onMount, Show } from 'solid-js';
 import { parseValue } from './value';
-import { AttitudeTable, AuthorVoice, Provenance, Subject } from './kit';
+import { AttitudeTable, AuthorVoice, Provenance, Subject, VoiceMark } from './kit';
 
 type Access = { identity: string; "declared-reads": string[]; "declared-writes": string[]; "approved-reads": string[]; "approved-writes": string[] };
 type Role = { identity: string; name: string; profile: string; worklist: string; 'item-kind': string; 'output-kind': string; basis: string; mode: string; enabled: boolean };
@@ -144,18 +144,20 @@ export default function App() {
       </article>}</For>
     </section>
     <section aria-labelledby="roles-title"><h2 id="roles-title">Agent roles</h2><p>Enable a role for this space to allow it to take work and produce its stated or draft output.</p>
-      <For each={roles()}>{role => <article><h3>{role.name}</h3><p>{role.identity} · {role.profile}</p><p>Worklist: {role.worklist} · {role['item-kind']} → {role['output-kind']} · {role.basis} · {role.mode}</p><button disabled={busy() || loadedSpace() !== space()} onClick={() => void changeRole(role)}>{role.enabled ? 'Disable role' : 'Enable role'}</button></article>}</For>
+      <For each={roles()}>{role => <article><h3><VoiceMark voice={`agent:${role.identity}/${role.name}/${role.profile}`} /> {role.name}</h3><p><AuthorVoice author={role.identity} voice={`agent:${role.identity}/${role.name}/${role.profile}`} /> · {role.profile}</p><p>Worklist: {role.worklist} · {role['item-kind']} → {role['output-kind']} · {role.basis} · {role.mode}</p><button disabled={busy() || loadedSpace() !== space()} onClick={() => void changeRole(role)}>{role.enabled ? 'Disable role' : 'Enable role'}</button></article>}</For>
     </section>
-    <section aria-labelledby="demo-title"><h2 id="demo-title">Demo replay</h2><p>Choose the cassette shipped by a capability and an item it created in this space. Recorded answers carry recorded provenance.</p>
-      <button disabled={busy() || loadedSpace() !== space()} onClick={() => void markDemo()}>{demoReady() ? 'Demo marked' : 'Mark as demo'}</button>
-      <label for="cassette">Capability cassette</label><input id="cassette" type="file" accept="application/json,.json" onChange={event => setCassetteFile(event.currentTarget.files?.[0] ?? null)} />
-      <label for="demo-item">Subject ID</label><input id="demo-item" value={demoItem()} onInput={event => setDemoItem(event.currentTarget.value)} />
-      <button disabled={busy() || loadedSpace() !== space() || !demoReady() || !cassetteFile() || !demoItem().trim()} onClick={() => void replayCassette()}>Replay cassette</button>
+    <section class="demo-card" aria-labelledby="demo-title"><h2 id="demo-title">Demo replay</h2><p>Choose the cassette shipped by a capability and an item it created in this space. Recorded answers carry recorded provenance.</p>
+      <div class="demo-controls">
+        <div class="demo-field"><label for="cassette">Capability cassette</label><input id="cassette" type="file" accept="application/json,.json" onChange={event => setCassetteFile(event.currentTarget.files?.[0] ?? null)} /></div>
+        <div class="demo-field"><label for="demo-item">Subject ID</label><input id="demo-item" value={demoItem()} onInput={event => setDemoItem(event.currentTarget.value)} /></div>
+      </div>
+      <div class="demo-actions"><button class="secondary" disabled={busy() || loadedSpace() !== space()} onClick={() => void markDemo()}>{demoReady() ? 'Demo marked' : 'Mark as demo'}</button>
+        <button disabled={busy() || loadedSpace() !== space() || !demoReady() || !cassetteFile() || !demoItem().trim()} onClick={() => void replayCassette()}>Replay cassette</button></div>
       <Show when={replayStatus()}><p role="status">{replayStatus()}</p></Show>
     </section>
     <h2>Pending drafts</h2><AttitudeTable rows={drafts().map(draft => ({ subject: draft.subject, author: draft.author, voice: draft.voice, basis: draft.basis, state: "draft", provenance: `${draft.prov.capability}: ${draft.prov.source}` }))} /><ul><For each={drafts()}>{draft => <li><article>
       <p class="eyebrow">Agent-assisted proposal</p><AuthorVoice author={draft.author} voice={draft.voice} /><h2>{draft.kind}</h2>
-      <dl><dt>Subject</dt><dd><Subject id={draft.subject} title={draft.subject} /></dd><dt>Basis</dt><dd>{draft.basis}</dd><dt>Proposed for</dt><dd>{draft.author}</dd><dt>Source</dt><dd><Provenance capability={draft.prov.capability} source={draft.prov.source} /></dd></dl>
+      <dl><dt>Subject</dt><dd><Subject id={draft.subject} title={draft.subject} /></dd><dt>Basis</dt><dd>{draft.basis}</dd><dt>Proposed for</dt><dd><AuthorVoice author={draft.author} voice={draft.voice} /></dd><dt>Source</dt><dd><Provenance capability={draft.prov.capability} source={draft.prov.source} voice={draft.voice} /></dd></dl>
       <label for={`value-${draft.id}`}>Value (hex bytes)</label><textarea id={`value-${draft.id}`} rows={2} value={displayValue(draft.value)} onInput={event => setEdits({ ...edits(), [draft.id]: event.currentTarget.value })} />
       <div class="actions"><button disabled={busy() || loadedSpace() !== space()} onClick={() => void decide(draft.id, 'confirm')}>Confirm</button><button disabled={busy() || loadedSpace() !== space()} class="secondary" onClick={() => void decide(draft.id, 'drop')}>Drop</button></div>
     </article></li>}</For></ul>
