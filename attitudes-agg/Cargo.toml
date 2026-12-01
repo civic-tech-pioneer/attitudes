@@ -1,0 +1,9 @@
+[package]
+name = "attitudes-agg"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Deterministic aggregates over current attitudes"
+
+[dependencies]
+serde_json = "1"
