@@ -55,3 +55,39 @@ test('ac2 owner review uses kit while actions stay bound to the loaded space', a
   expect(calls.filter(call => ['owner.approve', 'owner.confirm'].includes(call.name)).map(call => (call.args as { space: string }).space)).toEqual(['b', 'b']);
   dispose();
 });
+
+test('ac2 role controls enable and disable only in the loaded space', async () => {
+  const calls: { name: string; args: unknown }[] = [];
+  let enabled = false;
+  window.watane = {
+    call: async (name, args) => {
+      calls.push({ name, args });
+      if (name === 'api.drafts' || name === 'owner.access') return { ok: [] };
+      if (name === 'api.roles') return { ok: [{ identity: 'local/rater', name: 'reviewer', profile: 'careful', worklist: 'pending', 'item-kind': 'item', 'output-kind': 'score', basis: 'assessment', mode: 'draft', enabled }] };
+      if (name === 'owner.enable-role') { enabled = (args as { enabled: boolean }).enabled; return { ok: null }; }
+      return { ok: null };
+    },
+    on: () => {},
+  };
+  const host = document.createElement('div');
+  document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(button('Enable role')).toBeDefined());
+  expect(host.textContent).toContain('reviewer');
+  const input = document.querySelector('#space') as HTMLInputElement;
+  input.value = 'b';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  await tick();
+  expect(button('Enable role').disabled).toBe(true);
+  button('Show drafts').click();
+  await vi.waitFor(() => expect(button('Enable role').disabled).toBe(false));
+  button('Enable role').click();
+  await vi.waitFor(() => expect(button('Disable role')).toBeDefined());
+  button('Disable role').click();
+  await vi.waitFor(() => expect(button('Enable role')).toBeDefined());
+  expect(calls.filter(call => call.name === 'owner.enable-role').map(call => call.args)).toEqual([
+    { space: 'b', identity: 'local/rater', name: 'reviewer', enabled: true },
+    { space: 'b', identity: 'local/rater', name: 'reviewer', enabled: false },
+  ]);
+  dispose();
+});
