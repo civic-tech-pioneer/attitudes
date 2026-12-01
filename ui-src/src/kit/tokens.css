@@ -1,0 +1,15 @@
+/* Shared capability visual tokens, owned by design/TECHNICAL.md section 6. */
+:root { --kit-ink: #172433; --kit-paper: #f5f2ea; --kit-surface: #fff; --kit-accent: #123d57; --kit-focus: #e18b3b; --kit-border: #c9c7c0; }
+.kit-voice { display: inline-flex; flex-direction: column; }
+.kit-voice small { font-size: .8em; }
+.kit-subject small { color: #506172; }
+.kit-lens { display: flex; flex-wrap: wrap; gap: .75rem; border: 1px solid var(--kit-border); }
+.kit-lens label { display: flex; flex-direction: column; gap: .2rem; }
+.kit-worklist, .kit-inside { background: var(--kit-surface); border: 1px solid var(--kit-border); padding: 1rem; }
+.kit-worklist li { margin-block: .75rem; }
+.kit-worklist p { margin: .2rem 0; }
+.kit-table-scroll { overflow-x: auto; }
+.kit-table-scroll table { width: 100%; border-collapse: collapse; }
+.kit-table-scroll th, .kit-table-scroll td { border-bottom: 1px solid var(--kit-border); padding: .5rem; text-align: left; }
+.kit-provenance summary { cursor: pointer; }
+.kit-inside li { margin-block: .5rem; }
