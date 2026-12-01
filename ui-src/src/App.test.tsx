@@ -1,0 +1,53 @@
+/** Owner page space binding, owned by design/TECHNICAL.md sections 6–7. */
+// @vitest-environment jsdom
+import { afterEach, expect, test, vi } from 'vitest';
+import { render } from 'solid-js/web';
+import App from './App';
+import { parseValue } from './value';
+
+test('ac2 accepts edited bytes and rejects malformed values', () => {
+  expect(parseValue('00 ff 2a')).toEqual([0, 255, 42]);
+  expect(parseValue('0')).toBeNull();
+  expect(parseValue('gg')).toBeNull();
+});
+
+const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+const button = (label: string) => Array.from(document.querySelectorAll('button')).find(node => node.textContent === label) as HTMLButtonElement;
+
+afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); });
+
+test('actions stay bound to the loaded space', async () => {
+  const calls: { name: string; args: unknown }[] = [];
+  window.watane = {
+    call: async (name, args) => {
+      calls.push({ name, args });
+      const space = (args as { space?: string }).space;
+      if (name === 'api.drafts') return { ok: [{ id: `${space}-draft`, space, subject: 's:1', kind: 'rating.score', value: [1], author: 'self', voice: 'agent:rater/test', prov: { capability: 'local/rater', source: 'test' } }] };
+      if (name === 'owner.access') return { ok: [{ identity: 'local/rater', 'declared-reads': [], 'declared-writes': [], 'approved-reads': [], 'approved-writes': [] }] };
+      return { ok: null };
+    },
+    on: () => {},
+  };
+  const host = document.createElement('div');
+  document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(button('Approve selected').disabled).toBe(false));
+  const input = document.querySelector('#space') as HTMLInputElement;
+  input.value = 'b';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  await tick();
+  for (const label of ['Approve selected', 'Withdraw', 'Remove declaration', 'Confirm', 'Drop']) {
+    expect(button(label).disabled).toBe(true);
+    button(label).click();
+  }
+  expect(calls.every(call => !call.name.startsWith('owner.') || call.name === 'owner.access')).toBe(true);
+  button('Show drafts').click();
+  await vi.waitFor(() => expect(button('Approve selected').disabled).toBe(false));
+  button('Approve selected').click();
+  await vi.waitFor(() => expect(calls.some(call => call.name === 'owner.approve')).toBe(true));
+  await vi.waitFor(() => expect(button('Confirm').disabled).toBe(false));
+  button('Confirm').click();
+  await vi.waitFor(() => expect(calls.some(call => call.name === 'owner.confirm')).toBe(true));
+  expect(calls.filter(call => ['owner.approve', 'owner.confirm'].includes(call.name)).map(call => (call.args as { space: string }).space)).toEqual(['b', 'b']);
+  dispose();
+});

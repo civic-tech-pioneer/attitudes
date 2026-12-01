@@ -1,0 +1,734 @@
+//! The attitudes mod entry points, owned by design/TECHNICAL.md sections 1–3 and 7.
+#![expect(unsafe_code, reason = "wit-bindgen generates component ABI exports")]
+wit_bindgen::generate!({ path: "../wit", world: "attitudes", generate_all });
+
+mod access;
+
+use exports::mods::attitudes::{api, owner};
+use mods::attitudes::changes;
+use serde_json::{Value, json};
+use watane::host::{caller, state};
+
+struct Mod;
+
+type Data = Value;
+
+fn load() -> Result<Data, String> {
+    match state::get("attitudes-v1") {
+        None => Ok(
+            json!({"next": 1, "subjects": [], "logs": [], "claims": [], "declarations": {}, "approvals": {}}),
+        ),
+        Some(bytes) => serde_json::from_slice(&bytes).map_err(|_| "corrupt_store".into()),
+    }
+}
+
+fn save(data: &Data) -> Result<(), String> {
+    let bytes = serde_json::to_vec(data).map_err(|_| "encode_error".to_string())?;
+    state::put("attitudes-v1", &bytes);
+    Ok(())
+}
+
+fn next(data: &mut Data) -> Result<u64, String> {
+    let number = data["next"].as_u64().ok_or("corrupt_store")?;
+    data["next"] = json!(number.checked_add(1).ok_or("id_exhausted")?);
+    Ok(number)
+}
+
+fn array<'a>(data: &'a Data, key: &str) -> Result<&'a Vec<Data>, String> {
+    data[key].as_array().ok_or_else(|| "corrupt_store".into())
+}
+
+fn array_mut<'a>(data: &'a mut Data, key: &str) -> Result<&'a mut Vec<Data>, String> {
+    data[key]
+        .as_array_mut()
+        .ok_or_else(|| "corrupt_store".into())
+}
+
+fn str_field<'a>(data: &'a Data, key: &str) -> Result<&'a str, String> {
+    data[key].as_str().ok_or_else(|| "corrupt_store".into())
+}
+
+fn owned(data: &Data, key: &str) -> Result<String, String> {
+    Ok(str_field(data, key)?.to_string())
+}
+
+fn bytes(data: &Data, key: &str) -> Result<Vec<u8>, String> {
+    data[key]
+        .as_array()
+        .ok_or("corrupt_store")?
+        .iter()
+        .map(|v| {
+            v.as_u64()
+                .and_then(|n| u8::try_from(n).ok())
+                .ok_or("corrupt_store".into())
+        })
+        .collect()
+}
+
+fn api_attitude(entry: &Data) -> Result<api::Attitude, String> {
+    Ok(api::Attitude {
+        id: owned(entry, "id")?,
+        space: owned(entry, "space")?,
+        author: owned(entry, "author")?,
+        voice: owned(entry, "voice")?,
+        basis: owned(entry, "basis")?,
+        subject: owned(entry, "subject")?,
+        kind: owned(entry, "kind")?,
+        value: bytes(entry, "value")?,
+        prov: api::Provenance {
+            capability: owned(&entry["prov"], "capability")?,
+            space: owned(&entry["prov"], "space")?,
+            source: owned(&entry["prov"], "source")?,
+        },
+        seq: entry["seq"].as_u64().ok_or("corrupt_store")?,
+        state: owned(entry, "state")?,
+    })
+}
+
+fn authorize(space: &str, kinds: &[String], write: bool) -> Result<(), String> {
+    access::require(&load()?, &caller::identity(), space, kinds, write)
+}
+
+fn now_ms() -> Result<u64, String> {
+    let elapsed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| "clock_error")?;
+    u64::try_from(elapsed.as_millis()).map_err(|_| "clock_error".into())
+}
+
+fn validate_voice(who: &str, identity: &str, voice: &str, draft: bool) -> Result<String, String> {
+    if who == "page" && identity == "page" {
+        return if !draft && voice == "self" {
+            Ok("self".into())
+        } else {
+            Err("invalid_voice".into())
+        };
+    }
+    let derived = if who.starts_with("mod:") && identity.contains('/') {
+        format!("agent:{identity}")
+    } else if who.starts_with("agent:") && identity.starts_with("agent:") {
+        identity.to_string()
+    } else {
+        return Err("invalid_voice".into());
+    };
+    if voice == derived {
+        Ok(derived)
+    } else {
+        Err("invalid_voice".into())
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "C1 state fields plus internal log state"
+)]
+fn append(
+    space: String,
+    subject: String,
+    kind: String,
+    value: Vec<u8>,
+    basis: String,
+    prov: api::SourceProvenance,
+    voice: String,
+    state_name: &str,
+) -> Result<String, String> {
+    authorize(&space, std::slice::from_ref(&kind), true)?;
+    let voice = validate_voice(
+        &caller::who(),
+        &caller::identity(),
+        &voice,
+        state_name == "draft",
+    )?;
+    if basis != "opinion" && basis != "assessment" {
+        return Err("invalid_basis".into());
+    }
+    if value.len() > 4096 {
+        return Err("value_too_large".into());
+    }
+    if !kind.contains('.') {
+        return Err("invalid_kind".into());
+    }
+    let mut data = load()?;
+    let subject_entry = array(&data, "subjects")?
+        .iter()
+        .find(|s| s["id"] == subject)
+        .ok_or("subject_missing")?;
+    if subject_entry["space"] != space {
+        return Err("subject_missing".into());
+    }
+    authorize(&space, &[owned(subject_entry, "kind")?], false)?;
+    let seq = next(&mut data)?;
+    let id = format!("a:{seq}");
+    let author = "self";
+    let entry = json!({"id": id, "space": space, "author": author, "voice": voice,
+        "subject": subject, "kind": kind, "value": value, "basis": basis,
+        "prov": {"capability": caller::identity(), "space": space, "source": prov.source},
+        "seq": seq, "state": state_name});
+    array_mut(&mut data, "logs")?.push(entry);
+    save(&data)?;
+    changes::changed();
+    Ok(id)
+}
+
+fn claim_active(claim: &Data, now: u64) -> bool {
+    claim["expires"]
+        .as_u64()
+        .is_some_and(|expires| expires > now)
+}
+
+fn claim_item_kind<'a>(data: &'a Data, claim: &Data, space: &str) -> Option<&'a str> {
+    array(data, "subjects")
+        .ok()?
+        .iter()
+        .find(|item| item["id"] == claim["item"] && item["space"] == space)?["kind"]
+        .as_str()
+}
+
+fn visible(data: &Data, identity: &str, space: &str, entry: &Data) -> bool {
+    let Some(kind) = entry["kind"].as_str() else {
+        return false;
+    };
+    let Some(subject) = entry["subject"].as_str() else {
+        return false;
+    };
+    entry["space"] == space
+        && access::can_read(data, identity, space, kind)
+        && array(data, "subjects").is_ok_and(|subjects| {
+            subjects.iter().any(|item| {
+                item["id"] == subject
+                    && item["space"] == space
+                    && item["kind"].as_str().is_some_and(|subject_kind| {
+                        access::can_read(data, identity, space, subject_kind)
+                    })
+            })
+        })
+}
+
+impl api::Guest for Mod {
+    fn declare(reads: Vec<String>, writes: Vec<String>) -> Result<(), String> {
+        let mut data = load()?;
+        access::declare(&mut data, &caller::identity(), reads, writes)?;
+        save(&data)?;
+        changes::changed();
+        Ok(())
+    }
+
+    fn subject(
+        space: String,
+        kind: String,
+        title: String,
+        body: String,
+        refs: Vec<String>,
+    ) -> Result<String, String> {
+        authorize(&space, std::slice::from_ref(&kind), true)?;
+        if title.len() > 1024 || body.len() > 8192 {
+            return Err("text_too_large".into());
+        }
+        if kind.is_empty() || kind.contains(':') {
+            return Err("invalid_type".into());
+        }
+        let mut data = load()?;
+        for reference in &refs {
+            let item = array(&data, "subjects")?
+                .iter()
+                .find(|s| s["id"] == *reference)
+                .ok_or("reference_missing")?;
+            if item["space"] != space {
+                return Err("reference_missing".into());
+            }
+            authorize(&space, &[owned(item, "kind")?], false)?;
+        }
+        let id = format!("{kind}:{}", next(&mut data)?);
+        array_mut(&mut data, "subjects")?.push(json!({"id": id, "space": space, "kind": kind,
+            "title": title, "body": body, "refs": refs, "origin": {"capability": caller::identity(), "space": space}}));
+        save(&data)?;
+        changes::changed();
+        Ok(id)
+    }
+
+    fn get(id: String) -> Result<Option<api::SubjectRecord>, String> {
+        let data = load()?;
+        let Some(s) = array(&data, "subjects")?.iter().find(|s| s["id"] == id) else {
+            return Ok(None);
+        };
+        let space = str_field(s, "space")?;
+        authorize(space, &[owned(s, "kind")?], false)?;
+        Ok(Some(api::SubjectRecord {
+            id: owned(s, "id")?,
+            space: space.to_string(),
+            kind: owned(s, "kind")?,
+            title: owned(s, "title")?,
+            body: owned(s, "body")?,
+            refs: s["refs"]
+                .as_array()
+                .ok_or("corrupt_store")?
+                .iter()
+                .map(|r| r.as_str().map(str::to_string).ok_or("corrupt_store".into()))
+                .collect::<Result<_, String>>()?,
+            origin: api::Origin {
+                capability: owned(&s["origin"], "capability")?,
+                space: owned(&s["origin"], "space")?,
+            },
+        }))
+    }
+
+    fn state(
+        space: String,
+        subject: String,
+        kind: String,
+        value: Vec<u8>,
+        basis: String,
+        prov: api::SourceProvenance,
+        voice: String,
+    ) -> Result<String, String> {
+        append(space, subject, kind, value, basis, prov, voice, "stated")
+    }
+
+    fn draft(
+        space: String,
+        subject: String,
+        kind: String,
+        value: Vec<u8>,
+        basis: String,
+        prov: api::SourceProvenance,
+        voice: String,
+    ) -> Result<String, String> {
+        append(space, subject, kind, value, basis, prov, voice, "draft")
+    }
+
+    fn retract(space: String, subject: String, kind: String, voice: String) -> Result<(), String> {
+        let voice = validate_voice(&caller::who(), &caller::identity(), &voice, false)?;
+        authorize(&space, std::slice::from_ref(&kind), true)?;
+        let mut data = load()?;
+        let item = array(&data, "subjects")?
+            .iter()
+            .find(|s| s["id"] == subject && s["space"] == space)
+            .ok_or("subject_missing")?;
+        authorize(&space, &[owned(item, "kind")?], false)?;
+        let seq = next(&mut data)?;
+        array_mut(&mut data, "logs")?.push(json!({"id": format!("a:{seq}"), "space": space,
+            "subject": subject, "kind": kind, "voice": voice, "author": "self",
+            "seq": seq, "state": "retracted", "value": [],
+            "prov": {"capability": caller::identity(), "space": space, "source": "retraction"}}));
+        save(&data)?;
+        changes::changed();
+        Ok(())
+    }
+
+    fn current(
+        space: String,
+        kinds: Vec<String>,
+        subjects: Option<Vec<String>>,
+    ) -> Result<Vec<api::Attitude>, String> {
+        authorize(&space, &kinds, false)?;
+        let data = load()?;
+        if let Some(selected) = &subjects {
+            for id in selected {
+                let subject = array(&data, "subjects")?
+                    .iter()
+                    .find(|entry| entry["id"] == *id)
+                    .ok_or("subject_missing")?;
+                if subject["space"] != space {
+                    return Err("subject_missing".into());
+                }
+                authorize(&space, &[owned(subject, "kind")?], false)?;
+            }
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        let mut out = Vec::new();
+        for entry in array(&data, "logs")?.iter().rev() {
+            if !visible(&data, &caller::identity(), &space, entry) {
+                continue;
+            }
+            let kind = str_field(entry, "kind")?;
+            let subject = str_field(entry, "subject")?;
+            if !kinds.contains(&kind.to_string())
+                || subjects
+                    .as_ref()
+                    .is_some_and(|s| !s.contains(&subject.to_string()))
+            {
+                continue;
+            }
+            let key = (
+                owned(entry, "author")?,
+                owned(entry, "voice")?,
+                subject.to_string(),
+                kind.to_string(),
+            );
+            if entry["state"] != "draft"
+                && entry["state"] != "resolved"
+                && seen.insert(key)
+                && entry["state"] == "stated"
+            {
+                out.push(api_attitude(entry)?);
+            }
+        }
+        out.reverse();
+        Ok(out)
+    }
+
+    fn drafts(space: String) -> Result<Vec<api::Attitude>, String> {
+        authorize(&space, &[], false)?;
+        let data = load()?;
+        array(&data, "logs")?
+            .iter()
+            .filter(|e| e["state"] == "draft" && visible(&data, &caller::identity(), &space, e))
+            .map(api_attitude)
+            .collect()
+    }
+
+    fn claim(space: String, worklist: String, item: String, ttl: u64) -> Result<(), String> {
+        authorize(&space, std::slice::from_ref(&worklist), true)?;
+        if ttl == 0 {
+            return Err("invalid_ttl".into());
+        }
+        let mut data = load()?;
+        let subject = array(&data, "subjects")?
+            .iter()
+            .find(|entry| entry["id"] == item)
+            .ok_or("subject_missing")?;
+        if subject["space"] != space {
+            return Err("subject_missing".into());
+        }
+        authorize(&space, &[owned(subject, "kind")?], false)?;
+        let now = now_ms()?;
+        if array(&data, "claims")?.iter().any(|c| {
+            c["space"] == space
+                && c["worklist"] == worklist
+                && c["item"] == item
+                && claim_active(c, now)
+        }) {
+            return Err("already_claimed".into());
+        }
+        array_mut(&mut data, "claims")?.push(json!({"space": space, "worklist": worklist,
+            "item": item, "holder": caller::identity(), "expires": now.saturating_add(ttl)}));
+        save(&data)?;
+        changes::changed();
+        Ok(())
+    }
+
+    fn claims(space: String) -> Result<Vec<api::ClaimRecord>, String> {
+        authorize(&space, &[], false)?;
+        let data = load()?;
+        let now = now_ms()?;
+        array(&data, "claims")?
+            .iter()
+            .filter(|c| {
+                c["space"] == space
+                    && claim_active(c, now)
+                    && c["worklist"].as_str().is_some_and(|kind| {
+                        access::can_read(&data, &caller::identity(), &space, kind)
+                    })
+                    && claim_item_kind(&data, c, &space).is_some_and(|kind| {
+                        access::can_read(&data, &caller::identity(), &space, kind)
+                    })
+            })
+            .map(|c| {
+                Ok(api::ClaimRecord {
+                    worklist: owned(c, "worklist")?,
+                    item: owned(c, "item")?,
+                    holder: owned(c, "holder")?,
+                    expires: c["expires"].as_u64().ok_or("corrupt_store")?,
+                })
+            })
+            .collect()
+    }
+}
+
+fn resolve_drafts(
+    data: &mut Data,
+    space: &str,
+    decisions: Vec<owner::DraftDecision>,
+) -> Result<(), String> {
+    for decision in decisions {
+        let index = array(data, "logs")?
+            .iter()
+            .position(|e| e["id"] == decision.id && e["space"] == space && e["state"] == "draft")
+            .ok_or("draft_missing")?;
+        let draft = array(data, "logs")?[index].clone();
+        if decision.action != "confirm" && decision.action != "drop" {
+            return Err("invalid_action".into());
+        }
+        array_mut(data, "logs")?[index]["state"] = json!("resolved");
+        if decision.action == "confirm" {
+            let draft_id = owned(&draft, "id")?;
+            let mut stated = draft;
+            let seq = next(data)?;
+            stated["id"] = json!(format!("a:{seq}"));
+            stated["seq"] = json!(seq);
+            stated["state"] = json!("stated");
+            stated["author"] = json!("self");
+            stated["voice"] = json!("self");
+            stated["value"] = json!(decision.value.unwrap_or(bytes(&stated, "value")?));
+            stated["prov"]["source"] = json!(format!("agent-assisted:{draft_id}"));
+            array_mut(data, "logs")?.push(stated);
+        }
+    }
+    Ok(())
+}
+
+fn access_list(value: &Data) -> Result<Vec<String>, String> {
+    value
+        .as_array()
+        .ok_or("corrupt_store")?
+        .iter()
+        .map(|item| {
+            item.as_str()
+                .map(str::to_string)
+                .ok_or("corrupt_store".into())
+        })
+        .collect()
+}
+
+fn access_list_or_empty(value: &Data) -> Result<Vec<String>, String> {
+    if value.is_null() {
+        Ok(Vec::new())
+    } else {
+        access_list(value)
+    }
+}
+
+impl owner::Guest for Mod {
+    fn access(space: String) -> Result<Vec<owner::AccessRecord>, String> {
+        if caller::identity() != "page" {
+            return Err("owner_only".into());
+        }
+        let data = load()?;
+        let mut rows = Vec::new();
+        let declarations = data["declarations"].as_object().ok_or("corrupt_store")?;
+        for (identity, declaration) in declarations {
+            let approval = &data["approvals"][identity][&space];
+            rows.push(owner::AccessRecord {
+                identity: identity.clone(),
+                declared_reads: access_list(&declaration["reads"])?,
+                declared_writes: access_list(&declaration["writes"])?,
+                approved_reads: access_list_or_empty(&approval["reads"])?,
+                approved_writes: access_list_or_empty(&approval["writes"])?,
+            });
+        }
+        Ok(rows)
+    }
+
+    fn approve(
+        space: String,
+        identity: String,
+        reads: Vec<String>,
+        writes: Vec<String>,
+    ) -> Result<(), String> {
+        if caller::identity() != "page" {
+            return Err("owner_only".into());
+        }
+        let mut data = load()?;
+        access::approve(&mut data, &identity, &space, reads, writes)?;
+        save(&data)?;
+        changes::changed();
+        Ok(())
+    }
+
+    fn withdraw(space: String, identity: String) -> Result<(), String> {
+        if caller::identity() != "page" {
+            return Err("owner_only".into());
+        }
+        let mut data = load()?;
+        let grants = data["approvals"][&identity]
+            .as_object_mut()
+            .ok_or("not_granted")?;
+        grants.remove(&space);
+        save(&data)?;
+        changes::changed();
+        Ok(())
+    }
+
+    fn remove(identity: String) -> Result<(), String> {
+        if caller::identity() != "page" {
+            return Err("owner_only".into());
+        }
+        let mut data = load()?;
+        access::remove(&mut data, &identity)?;
+        save(&data)?;
+        changes::changed();
+        Ok(())
+    }
+
+    fn confirm(space: String, decisions: Vec<owner::DraftDecision>) -> Result<(), String> {
+        if caller::identity() != "page" {
+            return Err("owner_only".into());
+        }
+        let mut data = load()?;
+        resolve_drafts(&mut data, &space, decisions)?;
+        save(&data)?;
+        changes::changed();
+        Ok(())
+    }
+}
+
+export!(Mod);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn draft_data() -> Data {
+        json!({"next": 2, "subjects": [], "claims": [], "logs": [{
+            "id": "a:1", "space": "demo", "subject": "item:1", "kind": "rating.score",
+            "author": "self", "voice": "agent:rater/test", "value": [2], "basis": "assessment",
+            "prov": {"capability": "mod:rating", "source": "note:4"},
+            "seq": 1, "state": "draft"
+        }]})
+    }
+
+    #[test]
+    fn ac1_confirm_creates_agent_assisted_participant_attitude() {
+        let mut data = draft_data();
+        let decision = owner::DraftDecision {
+            id: "a:1".into(),
+            action: "confirm".into(),
+            value: None,
+        };
+        assert_eq!(resolve_drafts(&mut data, "demo", vec![decision]), Ok(()));
+        assert_eq!(data["logs"][0]["state"], "resolved");
+        assert_eq!(data["logs"][1]["author"], "self");
+        assert_eq!(data["logs"][1]["voice"], "self");
+        assert_eq!(data["logs"][1]["basis"], "assessment");
+        assert_eq!(data["logs"][1]["prov"]["source"], "agent-assisted:a:1");
+    }
+
+    #[test]
+    fn ac2_edit_and_drop_resolve_independently() {
+        let mut edited = draft_data();
+        let decision = owner::DraftDecision {
+            id: "a:1".into(),
+            action: "confirm".into(),
+            value: Some(vec![9]),
+        };
+        assert_eq!(resolve_drafts(&mut edited, "demo", vec![decision]), Ok(()));
+        assert_eq!(edited["logs"][1]["value"], json!([9]));
+        let mut dropped = draft_data();
+        let decision = owner::DraftDecision {
+            id: "a:1".into(),
+            action: "drop".into(),
+            value: None,
+        };
+        assert_eq!(resolve_drafts(&mut dropped, "demo", vec![decision]), Ok(()));
+        assert_eq!(dropped["logs"].as_array().map(Vec::len), Some(1));
+    }
+
+    #[test]
+    fn ac3_stale_draft_is_refused() {
+        let mut data = draft_data();
+        let decision = owner::DraftDecision {
+            id: "a:0".into(),
+            action: "confirm".into(),
+            value: None,
+        };
+        assert_eq!(
+            resolve_drafts(&mut data, "demo", vec![decision]),
+            Err("draft_missing".into())
+        );
+    }
+
+    #[test]
+    fn ac1_agents_cannot_state_in_participant_voice() {
+        assert_eq!(
+            validate_voice("mod:rating", "local/rating", "self", false),
+            Err("invalid_voice".into())
+        );
+        assert_eq!(
+            validate_voice("mod:rating", "local/rating", "agent:local/rating", false),
+            Ok("agent:local/rating".into())
+        );
+        assert_eq!(
+            validate_voice("page", "page", "self", false),
+            Ok("self".into())
+        );
+        assert_eq!(
+            validate_voice("mod:rating", "local/rating", "agent:local/other", false),
+            Err("invalid_voice".into())
+        );
+        assert_eq!(
+            validate_voice("agent:rater", "agent:rater", "self", false),
+            Err("invalid_voice".into())
+        );
+        assert_eq!(
+            validate_voice("agent:rater", "agent:rater", "agent:other", false),
+            Err("invalid_voice".into())
+        );
+        assert_eq!(
+            validate_voice("agent:rater", "agent:rater", "agent:rater", false),
+            Ok("agent:rater".into())
+        );
+        assert_eq!(
+            validate_voice("page", "page", "agent:rater", false),
+            Err("invalid_voice".into())
+        );
+    }
+
+    #[test]
+    fn ac2_only_agents_draft_for_participant() {
+        assert_eq!(
+            validate_voice("page", "page", "self", true),
+            Err("invalid_voice".into())
+        );
+        assert_eq!(
+            validate_voice("agent:rater", "agent:rater", "agent:rater", true),
+            Ok("agent:rater".into())
+        );
+    }
+
+    #[test]
+    fn ac2_expired_claim_is_not_active() {
+        let claim = json!({"expires": 100});
+        assert!(claim_active(&claim, 99));
+        assert!(!claim_active(&claim, 100));
+    }
+
+    #[test]
+    fn ac2_claims_do_not_expose_items_from_another_space() {
+        let data =
+            json!({"subjects": [{"id": "item:1", "space": "private", "kind": "rating.item"}]});
+        let claim = json!({"item": "item:1", "space": "public"});
+        assert_eq!(claim_item_kind(&data, &claim, "public"), None);
+        assert_eq!(
+            claim_item_kind(&data, &claim, "private"),
+            Some("rating.item")
+        );
+    }
+
+    #[test]
+    fn adv_s236_subject_ref_leak() {
+        let identity = "alice/rating";
+        let score = "alice/rating#rating.score";
+        let item = "alice/rating#subject.item";
+        let mut data = json!({"subjects": [{"id": "item:1", "space": "s", "kind": item}],
+            "declarations": {}, "approvals": {}});
+        access::declare(&mut data, identity, vec![score.into()], vec![]).unwrap();
+        access::approve(&mut data, identity, "s", vec![score.into()], vec![]).unwrap();
+        let entry = json!({"space": "s", "subject": "item:1", "kind": score});
+        assert!(!visible(&data, identity, "s", &entry));
+        access::declare(&mut data, identity, vec![score.into(), item.into()], vec![]).unwrap();
+        access::approve(
+            &mut data,
+            identity,
+            "s",
+            vec![score.into(), item.into()],
+            vec![],
+        )
+        .unwrap();
+        assert!(visible(&data, identity, "s", &entry));
+        assert!(!visible(&data, identity, "other", &entry));
+        assert!(!visible(
+            &data,
+            identity,
+            "s",
+            &json!({"space": "other", "subject": "item:1", "kind": score})
+        ));
+        assert!(!visible(
+            &data,
+            identity,
+            "s",
+            &json!({"space": "s", "subject": "item:1", "kind": "alice/rating#rating.hidden"})
+        ));
+        data["subjects"][0]["space"] = json!("other");
+        assert!(!visible(&data, identity, "s", &entry));
+    }
+}

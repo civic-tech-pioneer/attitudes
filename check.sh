@@ -14,9 +14,12 @@ if [ -f logic/Cargo.toml ]; then
   else echo "== cargo-deny not installed: skipped"; fi
 fi
 if [ -f wit/world.wit ]; then
+  rm -rf ui-src/node_modules  # watane-dev scans the whole mod and rejects npm executable symlinks
   WATANE_HOME=$(mktemp -d); export WATANE_HOME; trap 'rm -rf "$WATANE_HOME"' EXIT  # never the real home
   step watane-dev doctor --json
   step watane-dev test --json
+  [ ! -f tests/fixtures/consumer/mod.toml ] || step watane-dev test --json --dir tests/fixtures/consumer
+  step python3 tests/conformance.py
 fi
 if [ -f ui-src/package.json ]; then
   ( cd ui-src && step npm ci && step npm run typecheck && step npm test && step npm run build )

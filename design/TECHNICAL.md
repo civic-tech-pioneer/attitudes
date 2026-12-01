@@ -32,18 +32,22 @@ capability mods ── draft/state/read ──► attitudes (store, lenses, even
 A subject is immutable. A changed title is a new attitude of kind
 `subject.title` by its author, so wording disagreements stay visible.
 
+R1.2 accepted risk: the single 4 MiB JSON state value limits growth and JSON number arrays expand byte values about 3–4 times; this is sufficient for ST1/ST2.
+
 ## 3. Attitudes
 
 | Field | Meaning |
 |---|---|
 | `author` | participant key, and a voice: `self`, or `agent:<role>/<profile>` |
 | `subject` | a subject id |
-| `kind` | `<capability>.<name>`, declared by the capability |
+| `kind` | canonical `<full caller identity>#<capability>.<name>`; the latter part is its presentation. The full identity owns a kind it declares for writing, so two publishers with the same slug keep distinct kinds |
 | `value` | CBOR, at most 4 KiB, validated by the kind's capability; numbers are integers (per-mille, milli-points) so every home computes the same |
 | `basis` | `opinion` or `assessment` (F-ATT-5) |
-| `prov` | capability, page or role, and source refs (subject ids, transcript lines, another capability's aggregate an app read) |
+| `prov` | authenticated caller identity and actual space stamped by attitudes; caller-supplied source refs (subject ids, transcript lines, another capability's aggregate an app read) only explain the attitude and confer no authority |
 | `seq` | the position in the author's own log |
 | `state` | `stated`, or `draft` (an agent's proposal in its participant's name) |
+
+The subject origin is stamped with the authenticated caller identity and actual space. A caller-supplied origin or provenance identity never authorizes a call.
 
 Current attitude = the newest `stated` per (author, voice, subject, kind).
 Each author's log is totally ordered, so there is no merge rule and no
@@ -115,15 +119,63 @@ capability gives it: a judge role states assessments. Roles claim worklist items
 
 ## 7. The interface
 
-`attitudes.wit` (proposal):
+`attitudes.wit` is the C1 interface. A capability calls `api`; the participant uses
+`owner` from the attitudes page.
 
-- `subject(space, type, title, body, refs) -> id`, `get(id)`.
-- `state(space, subject, kind, value, prov, voice)`, `draft(...)`,
-  `retract(space, subject, kind, voice)`.
-- `current(space, kinds, subjects?) -> list<attitude>`; `drafts(space)`.
-- `confirm(drafts)`: shown in the attitudes page, never by the caller.
-- `claim(space, worklist, item, ttl)`, `claims(space)`.
-- event `changed(space, kinds)`.
+- `declare(reads: list<kind>, writes: list<kind>)` stores proposed kinds under
+  `watane:host/caller.identity()`. No identity argument is accepted and a
+  declaration grants nothing. A write kind has that exact identity as its owner.
+  A declaration has at most 128 total read and write entries, each at most
+  256 bytes; control and format characters are invalid in kinds. A capability
+  may declare reads of any kind; approval still applies per identity and space
+  (D001).
+  R1.1 accepted risk under F-SAF-1: a later mod or update using the same
+  `local/<slug>` or `<publisher>/<slug>` identity inherits its existing approvals.
+- The attitudes page calls `owner.access(space)`, `owner.approve(space,
+  identity, reads, writes)`, `owner.withdraw(space, identity)` and
+  `owner.remove(identity)`. Removal deletes the declaration and its approvals
+  in every space. Approval is
+  per exact identity and space, for a subset of the declaration. Before
+  approval, the page shows that exact identity, space, and each selected read
+  and write kind. Effective
+  access is the intersection of the current declaration and approval for that
+  operation and space. Missing entries are refused. Widening a declaration
+  does not widen an approval; withdrawal applies to the next call.
+- `subject(space, type, title, body, refs) -> id`, `get(id)`; `state(space,
+  subject, kind, value, basis, prov, voice)`, `draft(space, subject, kind,
+  value, basis, prov, voice)`, `retract(space, subject,
+  kind, voice)`; `current(space, kinds, subjects?) -> list<attitude>`;
+  `drafts(space)`; `claim(space, worklist, item, ttl)`, `claims(space)`.
+  Subject types and worklist names use canonical kind IDs too. `get(id)` resolves
+  its stored space and kind before checking access. `current` and `drafts`
+  omit entries whose subject's stored space or kind the caller may not read.
+  Drafts and claims expose only entries whose stored space and kind the caller
+  may read. Every reference and batch item is checked against its stored
+  space and kind.
+- `basis` is stored as `opinion` or `assessment` and returned by `current`
+  and `drafts`. A person's attitude defaults to `opinion` only when the page
+  states it; capability and agent calls specify a basis explicitly.
+- Attitudes derives voice from the authenticated host caller identity and
+  rejects a mismatched voice argument. Only the attitudes page may state or
+  retract as `self`. A mod uses `agent:<full mod identity>`; an MCP agent uses
+  its authenticated `agent:<handle>` voice. Mods and agents may state in that
+  voice or draft for the participant, whose confirmation happens on the page.
+- The participant calls `owner.confirm(space, decisions)` from the attitudes
+  page. Capability callers cannot confirm, approve, withdraw, remove or list
+  grants.
+- Event `changed()` carries no space or kind: watane sends the same event values
+  to every subscriber. Subscribers re-read through checked calls.
+
+An approval is authority for the immediate caller. In a chain such as triage
+calling rating, attitudes sees rating; rating polices its own callers.
+
+Not protected: R1.3 accepted risk: the global sequence counter exposes activity across spaces through gaps in identifiers and sequence numbers.
+Not protected: R2.1 accepted risk: callers can distinguish an existing unreadable subject id from a missing id by access errors, and readable subjects can expose unreadable refs; no content is returned.
+
+Run `python3 tests/conformance.py` from this repository to check the real
+attitudes provider with its fixture consumer in a Watane preview. This suite
+checks the provider contract for that identity; other consumers declare and
+test their own kinds and grants.
 
 `state` and `draft` take a `basis`. Each capability's own interface is
 offered three ways: to its page, to other mods by watane's mod-to-mod

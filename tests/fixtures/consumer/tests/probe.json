@@ -1,0 +1,3 @@
+{
+  "steps": [{"call": "probe.ping", "returns": true}]
+}

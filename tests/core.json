@@ -1,0 +1,267 @@
+{
+  "steps": [
+    {
+      "call": "owner.access",
+      "args": {
+        "space": "demo"
+      },
+      "returns": {
+        "ok": []
+      }
+    },
+    {
+      "call": "owner.approve",
+      "args": {
+        "space": "demo",
+        "identity": "local/rating",
+        "reads": [],
+        "writes": []
+      },
+      "returns": {
+        "err": "declaration_missing"
+      }
+    },
+    {
+      "call": "owner.withdraw",
+      "args": {
+        "space": "demo",
+        "identity": "local/rating"
+      },
+      "returns": {
+        "err": "not_granted"
+      }
+    },
+    {
+      "call": "api.declare",
+      "args": {
+        "reads": [
+          "page#rating.score"
+        ],
+        "writes": [
+          "page#rating.score"
+        ]
+      },
+      "returns": {
+        "err": "caller_not_mod"
+      }
+    },
+    {
+      "call": "api.subject",
+      "args": {
+        "space": "demo",
+        "kind": "item",
+        "title": "A",
+        "body": "First",
+        "refs": []
+      },
+      "returns": {
+        "ok": "item:1"
+      },
+      "emits": [
+        {
+          "event": "changes.changed",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "call": "api.subject",
+      "args": {
+        "space": "demo",
+        "kind": "comparison",
+        "title": "A versus A",
+        "body": "",
+        "refs": [
+          "item:1",
+          "item:1"
+        ]
+      },
+      "returns": {
+        "ok": "comparison:2"
+      },
+      "emits": [
+        {
+          "event": "changes.changed",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "call": "api.get",
+      "args": {
+        "id": "comparison:2"
+      },
+      "returns": {
+        "ok": {
+          "id": "comparison:2",
+          "space": "demo",
+          "kind": "comparison",
+          "title": "A versus A",
+          "body": "",
+          "refs": [
+            "item:1",
+            "item:1"
+          ],
+          "origin": {
+            "capability": "page",
+            "space": "demo"
+          }
+        }
+      }
+    },
+    {
+      "call": "api.state",
+      "args": {
+        "space": "demo",
+        "subject": "item:1",
+        "kind": "rating.score",
+        "value": [
+          42
+        ],
+        "basis": "opinion",
+        "prov": {
+          "source": "page"
+        },
+        "voice": "self"
+      },
+      "returns": {
+        "ok": "a:3"
+      },
+      "emits": [
+        {
+          "event": "changes.changed",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "call": "api.state",
+      "args": {
+        "space": "demo",
+        "subject": "item:1",
+        "kind": "rating.score",
+        "value": [1],
+        "basis": "unknown",
+        "prov": {"source": "page"},
+        "voice": "self"
+      },
+      "returns": {"err": "invalid_basis"}
+    },
+    {
+      "call": "api.draft",
+      "args": {
+        "space": "demo",
+        "subject": "item:1",
+        "kind": "rating.score",
+        "value": [1],
+        "basis": "opinion",
+        "prov": {"source": "page"},
+        "voice": "self"
+      },
+      "returns": {"err": "invalid_voice"}
+    },
+    {
+      "call": "api.current",
+      "args": {
+        "space": "demo",
+        "kinds": [
+          "rating.score"
+        ],
+        "subjects": null
+      },
+      "returns": {
+        "ok": [
+          {
+            "id": "a:3",
+            "space": "demo",
+            "author": "self",
+            "voice": "self",
+            "subject": "item:1",
+            "kind": "rating.score",
+            "value": [
+              42
+            ],
+            "basis": "opinion",
+            "prov": {
+              "capability": "page",
+              "source": "page",
+              "space": "demo"
+            },
+            "seq": 3,
+            "state": "stated"
+          }
+        ]
+      }
+    },
+    {
+      "call": "api.retract",
+      "args": {
+        "space": "demo",
+        "subject": "item:1",
+        "kind": "rating.score",
+        "voice": "self"
+      },
+      "returns": {
+        "ok": null
+      },
+      "emits": [
+        {
+          "event": "changes.changed",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "call": "api.current",
+      "args": {
+        "space": "demo",
+        "kinds": [
+          "rating.score"
+        ],
+        "subjects": null
+      },
+      "returns": {
+        "ok": []
+      }
+    },
+    {
+      "call": "api.claim",
+      "args": {
+        "space": "demo",
+        "worklist": "rating.todo",
+        "item": "item:1",
+        "ttl": 60000
+      },
+      "returns": {
+        "ok": null
+      },
+      "emits": [
+        {
+          "event": "changes.changed",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "call": "api.claim",
+      "args": {
+        "space": "demo",
+        "worklist": "rating.todo",
+        "item": "item:1",
+        "ttl": 60000
+      },
+      "returns": {
+        "err": "already_claimed"
+      }
+    },
+    {
+      "call": "owner.remove",
+      "args": {
+        "identity": "missing/capability"
+      },
+      "returns": {
+        "err": "declaration_missing"
+      }
+    }
+  ]
+}
