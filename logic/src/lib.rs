@@ -3,8 +3,10 @@
 wit_bindgen::generate!({ path: "../wit", world: "attitudes", generate_all });
 
 mod access;
+mod roles;
 
 use exports::mods::attitudes::{api, owner};
+use mods::agent::sessions;
 use mods::attitudes::changes;
 use serde_json::{Value, json};
 use watane::host::{caller, state};
@@ -20,6 +22,47 @@ fn load() -> Result<Data, String> {
         ),
         Some(bytes) => serde_json::from_slice(&bytes).map_err(|_| "corrupt_store".into()),
     }
+}
+
+fn role_attitude(
+    data: &mut Data,
+    space: &str,
+    identity: &str,
+    name: &str,
+    item: &str,
+    value: Vec<u8>,
+    source: &str,
+) -> Result<String, String> {
+    let role = if source == "recorded" {
+        let role = &data["roles"][identity][name];
+        if !role.is_object() {
+            return Err("role_missing".into());
+        }
+        role.clone()
+    } else {
+        roles::enabled(data, identity, space, name)?.clone()
+    };
+    let kind = str_field(&role, "output_kind")?.to_string();
+    let basis = str_field(&role, "basis")?.to_string();
+    let mode = str_field(&role, "mode")?;
+    access::require(data, identity, space, &[owned(&role, "item_kind")?], false)?;
+    access::require(data, identity, space, std::slice::from_ref(&kind), true)?;
+    if !array(data, "subjects")?
+        .iter()
+        .any(|s| s["id"] == item && s["space"] == space && s["kind"] == role["item_kind"])
+    {
+        return Err("subject_missing".into());
+    }
+    if value.len() > 4096 {
+        return Err("value_too_large".into());
+    }
+    let seq = next(data)?;
+    let id = format!("a:{seq}");
+    let voice = format!("agent:{identity}/{name}/{}", str_field(&role, "profile")?);
+    array_mut(data, "logs")?.push(json!({"id":id,"space":space,"author":"self","voice":voice,
+        "subject":item,"kind":kind,"value":value,"basis":basis,
+        "prov":{"capability":identity,"space":space,"source":source},"seq":seq,"state":mode}));
+    Ok(id)
 }
 
 fn save(data: &Data) -> Result<(), String> {
@@ -209,6 +252,145 @@ fn visible(data: &Data, identity: &str, space: &str, entry: &Data) -> bool {
 }
 
 impl api::Guest for Mod {
+    fn declare_role(
+        name: String,
+        profile: String,
+        worklist: String,
+        item_kind: String,
+        output_kind: String,
+        basis: String,
+        mode: String,
+    ) -> Result<(), String> {
+        let identity = caller::identity();
+        let mut data = load()?;
+        roles::declare(
+            &mut data,
+            &identity,
+            &name,
+            &profile,
+            &worklist,
+            &item_kind,
+            &output_kind,
+            &basis,
+            &mode,
+        )?;
+        save(&data)?;
+        changes::changed();
+        Ok(())
+    }
+
+    fn roles(space: String) -> Result<Vec<api::RoleRecord>, String> {
+        if caller::identity() != "page" {
+            return Err("owner_only".into());
+        }
+        let data = load()?;
+        let mut out = Vec::new();
+        if let Some(identities) = data["roles"].as_object() {
+            for (identity, names) in identities {
+                if let Some(names) = names.as_object() {
+                    for (name, role) in names {
+                        out.push(api::RoleRecord {
+                            identity: identity.clone(),
+                            name: name.clone(),
+                            profile: owned(role, "profile")?,
+                            worklist: owned(role, "worklist")?,
+                            item_kind: owned(role, "item_kind")?,
+                            output_kind: owned(role, "output_kind")?,
+                            basis: owned(role, "basis")?,
+                            mode: owned(role, "mode")?,
+                            enabled: data["role_enabled"][identity][&space][name] == true,
+                        });
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn run_role(space: String, name: String, item: String, ttl: u64) -> Result<String, String> {
+        if ttl == 0 {
+            return Err("invalid_ttl".into());
+        }
+        let identity = caller::identity();
+        let mut data = load()?;
+        let role = roles::enabled(&data, &identity, &space, &name)?.clone();
+        let worklist = owned(&role, "worklist")?;
+        access::require(
+            &data,
+            &identity,
+            &space,
+            &[worklist.clone(), owned(&role, "item_kind")?],
+            false,
+        )?;
+        access::require(
+            &data,
+            &identity,
+            &space,
+            &[owned(&role, "output_kind")?],
+            true,
+        )?;
+        if !array(&data, "subjects")?
+            .iter()
+            .any(|s| s["id"] == item && s["space"] == space && s["kind"] == role["item_kind"])
+        {
+            return Err("subject_missing".into());
+        }
+        let now = now_ms()?;
+        if array(&data, "claims")?
+            .iter()
+            .any(|c| c["space"] == space && c["item"] == item && claim_active(c, now))
+        {
+            return Err("already_claimed".into());
+        }
+        let input = json!([{"type":"text","text":item}]).to_string();
+        let key = format!("role:{identity}:{space}:{name}:{item}:{now}");
+        let session = sessions::start(&key, &owned(&role, "profile")?, "{}", &input)
+            .map_err(|_| "session_refused".to_string())?;
+        array_mut(&mut data, "claims")?.push(json!({"space":space,"worklist":worklist,"item":item,
+            "holder":identity,"role":name,"session":session,"expires":now.saturating_add(ttl)}));
+        save(&data)?;
+        changes::changed();
+        Ok(session)
+    }
+
+    fn complete_role(space: String, name: String, item: String) -> Result<String, String> {
+        let identity = caller::identity();
+        let mut data = load()?;
+        roles::enabled(&data, &identity, &space, &name)?;
+        let now = now_ms()?;
+        let claim = array(&data, "claims")?
+            .iter()
+            .find(|c| {
+                c["space"] == space
+                    && c["item"] == item
+                    && c["role"] == name
+                    && c["holder"] == identity
+                    && claim_active(c, now)
+            })
+            .ok_or("claim_missing")?;
+        let session = owned(claim, "session")?;
+        let page = sessions::read(&session, 0, None, 256)
+            .map_err(|_| "session_unavailable".to_string())?;
+        let value = roles::parse_answer(&page.entries)?;
+        let id = role_attitude(
+            &mut data,
+            &space,
+            &identity,
+            &name,
+            &item,
+            value,
+            &format!("session:{session}"),
+        )?;
+        array_mut(&mut data, "claims")?.retain(|c| {
+            !(c["space"] == space
+                && c["item"] == item
+                && c["role"] == name
+                && c["holder"] == identity)
+        });
+        save(&data)?;
+        changes::changed();
+        Ok(id)
+    }
     fn declare(reads: Vec<String>, writes: Vec<String>) -> Result<(), String> {
         let mut data = load()?;
         access::declare(&mut data, &caller::identity(), reads, writes)?;
@@ -396,12 +578,10 @@ impl api::Guest for Mod {
         }
         authorize(&space, &[owned(subject, "kind")?], false)?;
         let now = now_ms()?;
-        if array(&data, "claims")?.iter().any(|c| {
-            c["space"] == space
-                && c["worklist"] == worklist
-                && c["item"] == item
-                && claim_active(c, now)
-        }) {
+        if array(&data, "claims")?
+            .iter()
+            .any(|c| c["space"] == space && c["item"] == item && claim_active(c, now))
+        {
             return Err("already_claimed".into());
         }
         array_mut(&mut data, "claims")?.push(json!({"space": space, "worklist": worklist,
@@ -493,6 +673,77 @@ fn access_list_or_empty(value: &Data) -> Result<Vec<String>, String> {
 }
 
 impl owner::Guest for Mod {
+    fn enable_role(
+        space: String,
+        identity: String,
+        name: String,
+        enabled: bool,
+    ) -> Result<(), String> {
+        if caller::identity() != "page" {
+            return Err("owner_only".into());
+        }
+        let mut data = load()?;
+        let role = &data["roles"][&identity][&name];
+        if !role.is_object() {
+            return Err("role_missing".into());
+        }
+        if enabled {
+            access::require(
+                &data,
+                &identity,
+                &space,
+                &[owned(role, "worklist")?, owned(role, "item_kind")?],
+                false,
+            )?;
+            access::require(
+                &data,
+                &identity,
+                &space,
+                &[owned(role, "output_kind")?],
+                true,
+            )?;
+        }
+        data["role_enabled"][&identity][&space][&name] = json!(enabled);
+        save(&data)?;
+        changes::changed();
+        Ok(())
+    }
+
+    fn demo_space(space: String, enabled: bool) -> Result<(), String> {
+        if caller::identity() != "page" {
+            return Err("owner_only".into());
+        }
+        if space.is_empty() {
+            return Err("invalid_space".into());
+        }
+        let mut data = load()?;
+        data["demo_spaces"][&space] = json!(enabled);
+        save(&data)?;
+        changes::changed();
+        Ok(())
+    }
+
+    fn replay(
+        space: String,
+        identity: String,
+        name: String,
+        item: String,
+        value: Vec<u8>,
+    ) -> Result<String, String> {
+        if caller::identity() != "page" {
+            return Err("owner_only".into());
+        }
+        let mut data = load()?;
+        if data["demo_spaces"][&space] != true {
+            return Err("not_demo_space".into());
+        }
+        let id = role_attitude(
+            &mut data, &space, &identity, &name, &item, value, "recorded",
+        )?;
+        save(&data)?;
+        changes::changed();
+        Ok(id)
+    }
     fn access(space: String) -> Result<Vec<owner::AccessRecord>, String> {
         if caller::identity() != "page" {
             return Err("owner_only".into());
@@ -549,6 +800,12 @@ impl owner::Guest for Mod {
         }
         let mut data = load()?;
         access::remove(&mut data, &identity)?;
+        if let Some(roles) = data["roles"].as_object_mut() {
+            roles.remove(&identity);
+        }
+        if let Some(enabled) = data["role_enabled"].as_object_mut() {
+            enabled.remove(&identity);
+        }
         save(&data)?;
         changes::changed();
         Ok(())

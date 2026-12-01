@@ -140,12 +140,18 @@
         "space": "demo",
         "subject": "item:1",
         "kind": "rating.score",
-        "value": [1],
+        "value": [
+          1
+        ],
         "basis": "unknown",
-        "prov": {"source": "page"},
+        "prov": {
+          "source": "page"
+        },
         "voice": "self"
       },
-      "returns": {"err": "invalid_basis"}
+      "returns": {
+        "err": "invalid_basis"
+      }
     },
     {
       "call": "api.draft",
@@ -153,12 +159,18 @@
         "space": "demo",
         "subject": "item:1",
         "kind": "rating.score",
-        "value": [1],
+        "value": [
+          1
+        ],
         "basis": "opinion",
-        "prov": {"source": "page"},
+        "prov": {
+          "source": "page"
+        },
         "voice": "self"
       },
-      "returns": {"err": "invalid_voice"}
+      "returns": {
+        "err": "invalid_voice"
+      }
     },
     {
       "call": "api.current",
@@ -255,12 +267,60 @@
       }
     },
     {
+      "call": "api.claim",
+      "args": {
+        "space": "demo",
+        "worklist": "other.todo",
+        "item": "item:1",
+        "ttl": 60000
+      },
+      "returns": {
+        "err": "already_claimed"
+      }
+    },
+    {
       "call": "owner.remove",
       "args": {
         "identity": "missing/capability"
       },
       "returns": {
         "err": "declaration_missing"
+      }
+    },
+    {
+      "call": "api.roles",
+      "args": {
+        "space": "demo"
+      },
+      "returns": {
+        "ok": []
+      }
+    },
+    {
+      "call": "owner.enable-role",
+      "args": {
+        "space": "demo",
+        "identity": "local/rating",
+        "name": "rater",
+        "enabled": true
+      },
+      "returns": {
+        "err": "role_missing"
+      }
+    },
+    {
+      "call": "owner.replay",
+      "args": {
+        "space": "demo",
+        "identity": "local/rating",
+        "name": "rater",
+        "item": "item:1",
+        "value": [
+          1
+        ]
+      },
+      "returns": {
+        "err": "not_demo_space"
       }
     }
   ]
