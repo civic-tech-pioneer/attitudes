@@ -789,6 +789,7 @@ impl owner::Guest for Mod {
             .as_object_mut()
             .ok_or("not_granted")?;
         grants.remove(&space);
+        roles::withdraw(&mut data, &identity, &space);
         save(&data)?;
         changes::changed();
         Ok(())
@@ -800,12 +801,7 @@ impl owner::Guest for Mod {
         }
         let mut data = load()?;
         access::remove(&mut data, &identity)?;
-        if let Some(roles) = data["roles"].as_object_mut() {
-            roles.remove(&identity);
-        }
-        if let Some(enabled) = data["role_enabled"].as_object_mut() {
-            enabled.remove(&identity);
-        }
+        roles::remove(&mut data, &identity);
         save(&data)?;
         changes::changed();
         Ok(())
