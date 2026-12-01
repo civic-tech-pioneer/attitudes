@@ -154,6 +154,19 @@ another role can take an item while its prior claim is still live.
   against it.
   The canvas: ["Collective capabilities"](https://claude.ai/artifact/C4BjPjTToba2GCiY6XLvBm),
   with the kit and the rating, ranking and deliberation pages (2026-11-30).
+- **Look: Drift.** The kit and every page use Drift, the house style of
+  watane and its mods (watane `spec/FUNCTIONAL.md` 2.12, F-LOOK-1 to
+  F-LOOK-4; the mod template's `ui/drift.css`). The kit's `tokens.css` holds
+  Drift's tokens and its fonts, Geist for text and Space Mono for numbers
+  and labels, bundled as same-origin `@font-face` with their OFL texts. The
+  `--kit-*` names stay and take Drift's values in light and dark; the agent
+  voice and the split colours derive from Drift and pass WCAG 2.2 AA in both
+  themes, checked by a contrast test. A voice mark keeps its shape (round
+  person, dashed square agent): never colour alone. Kept from Drift: 32 px
+  targets, visible focus, reduced motion and transparency fallbacks, one
+  primary action per view, undo over confirm. Never the app's consent look
+  (solid surface, ink double ring, mono consent mark). Decided by the human,
+  2026-12-01.
 - **Stack.** The kit and the pages are SolidJS built with Vite, as
   ComputeNet's agora UI; each page's `ui/` holds the built bundle. Decided
   by the human, 2026-11-30.
