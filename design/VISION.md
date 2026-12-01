@@ -3,8 +3,7 @@
 Why this mod exists, the layers it starts, and the order of work for all of
 them. With `FUNCTIONAL.md` (what) and `TECHNICAL.md` (how) it is this mod's
 spec chain, in that order of truth. Status: incubating (`../projects.toml`).
-Paths such as `spec/…` are watane's. It replaces the earlier `circle` draft,
-whose sharing design is now stage 5 here.
+Paths such as `spec/…` are watane's.
 
 ## Why
 
@@ -26,25 +25,30 @@ aggregates.
 
 | Layer | What | Where |
 |---|---|---|
-| L1 attitudes | authors (people, and agent voices with a person behind them) hold attitudes toward subjects; subjects any capability can reference | this mod |
+| L1 attitudes | authors (people, and agent voices with a person behind them) hold attitudes toward subjects; subjects any mod can reference | this mod |
 | L2 aggregates | an aggregate is a pure function of the attitudes; worklists and lenses are aggregates too; one contract, a recompute engine first | this mod's crate; ComputeNet's incremental engine later |
-| L3 capabilities | rating, ranking, deliberation: kinds, aggregates, a worklist, agent roles, an interface, and a showcase page that shows the capability at its best on its own | `../rating`, `../ranking`, `../deliberation` |
-| L4 apps | compose capabilities for a social purpose | `../triage` first; `../slots`, `../match` parked |
+| L3 capabilities | rating, ranking, deliberation: each its own mod, owning its objects, with kinds, aggregates, a worklist, agent roles, one interface for pages, mods and agents, and a page to manage and use its objects | `../rating`, `../ranking`, `../deliberation` |
+| L4 apps | combine capabilities for a social purpose | `../triage` first; `../slots`, `../match` parked |
 
-A capability never cares whether its authors are people or agents. That is
-a lens over the same attitudes: people only, agents only, both.
+Capabilities stand side by side and never read each other. Where two meet,
+an L4 app joins them: it reads one through its interface and states into
+the other. A capability never cares whether its authors are people or
+agents. That is a lens over the same attitudes: people only, agents only,
+both.
 
 ## Goals
 
 - **A1 One shape.** Every perspective is one attitude: author, subject,
-  kind, value, provenance. Capabilities define kinds; nobody defines a
-  second store.
-- **A2 Subjects travel.** A subject made by one capability can be the
-  subject of another: a ranked item becomes a deliberation's question, a
-  deliberation's credence becomes a rating's input.
+  kind, value, basis, provenance. Capabilities define kinds; nobody defines
+  a second store.
+- **A2 Subjects travel, aggregates stay home.** A subject made by one mod
+  can be the subject of another: a triage item can be rated, ranked and
+  deliberated. An aggregate is read only through its own capability's
+  interface.
 - **A3 People and agents, side by side.** An agent states in its own
-  labelled voice, or drafts for its person, who confirms. Every view can
-  weigh or hide agent voices.
+  labelled voice, or drafts for its person, who confirms. It states an
+  opinion, as a participant would, or an assessment, as a judge. Every view
+  can weigh or hide agent voices, and opinions or assessments.
 - **A4 Aggregates anyone can check.** Every aggregate is a deterministic
   function of the attitudes it reads. Two homes with the same attitudes
   show the same numbers.
@@ -54,30 +58,30 @@ a lens over the same attitudes: people only, agents only, both.
 - **A6 Engine behind a contract.** The aggregate contract is fixed first; a
   recompute engine meets it; an incremental engine replaces it when an app
   needs it, checked against the recompute engine.
-
-- **A7 Every capability shows itself.** A capability is not only an
-  interface. Each has a polished page that a stranger can open, start a
-  demo in one click (agents only, so no group is needed), and watch the
-  aggregate form live: who said what, how the lens changes it, what the
-  worklist asks next. ComputeNet's demos did this (agora's map, the
-  inspector); the capabilities keep it. All pages share one visual
-  language, so an app that composes them looks like one app.
+- **A7 Capability first, and usable on its own.** A capability's interface
+  is its product: everything it does, a page, another mod or an agent can
+  ask for. Each capability also has a page: a person sees the objects it
+  holds and every attitude behind every number, governs them, and works in
+  them. One click starts a demo with agents only. Each step of a capability
+  ships with its page, so the step is seen working. All pages share one
+  visual language, so an app that combines them looks like one app.
 
 ## Order of work
 
-Each step leaves something usable and the base of the next.
+Each step leaves something usable and the base of the next. Each capability
+is built in vertical slices: interface, aggregate and page together.
 
 1. **The contract.** L1 model, subject references, the L2 aggregate
    contract, the worklist and role pattern. This chain of documents.
-2. **Rating and ranking, one person and their agents,** each with its
-   showcase page. Local attitudes in one home. Several agent perspectives plus the person's own are already
-   "many perspectives, one aggregate". No sharing, so no V7 question
-   blocks it.
+2. **Rating and ranking, one person and their agents,** each with its page.
+   Local attitudes in one home. Several agent perspectives plus the
+   person's own are already "many perspectives, one aggregate". No sharing,
+   so no V7 question blocks it.
 3. **Triage v0.** A real backlog (a factory `PLAN.md`, GitHub issues) rated
    and ranked by agents and the person. The first app, and the proof that
-   capabilities compose.
-4. **Deliberation,** with its showcase page: the live map. Triage sends its
-   top three items into it.
+   capabilities combine.
+4. **Deliberation,** with its page: the live map. Triage then puts its top
+   three items to it.
 5. **Several people.** Spaces shared across homes: signed, verified,
    published beside the channel (`TECHNICAL.md` section 8). The V7 asks to
    watane become real here, with three capabilities as their evidence.
@@ -91,3 +95,4 @@ Each step leaves something usable and the base of the next.
   themself, nobody removes anyone's attitudes.
 - No chat: attitudes have a kind and a subject, not a thread.
 - No agent that signs for a person (`spec/FUNCTIONAL.md` F-AGENT-4).
+- No capability that reads another capability's kinds or aggregates.
