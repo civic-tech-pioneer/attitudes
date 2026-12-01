@@ -30,8 +30,9 @@ aggregates.
 | L3 capabilities | rating, ranking, deliberation: each its own mod, owning its objects, with kinds, aggregates, a worklist, agent roles, one interface for pages, mods and agents, and a page to manage and use its objects | `../rating`, `../ranking`, `../deliberation` |
 | L4 apps | combine capabilities for a social purpose | `../triage` first; `../slots`, `../match` parked |
 
-Capabilities stand side by side and never read each other. Where two meet,
-an L4 app joins them: it reads one through its interface and states into
+The basic capabilities (rating, ranking, deliberation) do not depend on each
+other, so no cycle forms among them. Where two meet, a higher-level capability
+or an L4 app joins them: it reads one through its interface and states into
 the other. A capability never cares whether its authors are people or
 agents. That is a lens over the same attitudes: people only, agents only,
 both.
@@ -95,4 +96,5 @@ is built in vertical slices: interface, aggregate and page together.
   themself, nobody removes anyone's attitudes.
 - No chat: attitudes have a kind and a subject, not a thread.
 - No agent that signs for a person (`spec/FUNCTIONAL.md` F-AGENT-4).
-- No capability that reads another capability's kinds or aggregates.
+- No dependency between the basic capabilities; composing them belongs to a
+  higher level.
