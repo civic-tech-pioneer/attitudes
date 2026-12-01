@@ -123,14 +123,17 @@ not create that approval.
 
 A claim excludes another role or person from that item across worklists. A
 claim's TTL is 1–3,600,000 milliseconds (one hour); longer requests are
-refused, and older claims beyond that horizon are inactive. Withdrawal clears
-the capability's claims in that space; removal clears all its claims.
+refused, and older claims beyond that horizon are inactive. Disabling a role releases its claims in that space and prevents completion there;
+a pre-redeclare session may finish under its saved declaration only while enabled.
+Withdrawal clears the capability's claims in that space; removal clears all its claims.
 
 Known limit R1.1: `run-role` starts its C5 session before saving the claim;
 a storage error can leave a session without a claim.
 Known limit R1.2: completion reads at most 256 transcript entries and uses
 the last agent message in them; a longer or multi-turn session may not use
 its final answer. Roles here start one tool-less input.
+Known limit R2.2: if the host clock steps backward by more than the TTL,
+another role can take an item while its prior claim is still live.
 
 ## 6. Pages
 
@@ -276,6 +279,8 @@ What sharing needs from watane, each a V7 ask:
 Not protected R1.3: the owner may deliberately mark a space containing live
 attitudes as a demo. Its recorded and live attitudes then enter the same
 aggregates; the replay remains labelled `recorded`.
+Not protected R2.1: an owner-picked cassette can name another capability's role;
+only the owner can replay it in a space they marked demo, using a file they chose.
 
 - **Caller grants (F-SAF-1).** `logic/src/access.rs`, `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/App.tsx`, and `ui/` hold the declaration, approval, read and write restrictions. A change to these files must retain per identity and per space enforcement.
 - **Voice and confirmation (F-AGT-1, F-AGT-2, F-AGT-3).** `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/value.ts`, `ui-src/src/App.tsx`, and `ui/` hold authenticated voice attribution and owner only confirmation.

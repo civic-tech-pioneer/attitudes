@@ -25,3 +25,5 @@ dd { margin: 0; }
 .choice { display: flex; align-items: center; gap: .5rem; margin: .4rem 0; overflow-wrap: anywhere; }
 .choice input { width: 1.2rem; height: 1.2rem; }
 section[aria-labelledby="access-title"] article { margin: 1rem 0; }
+
+#cassette { min-width: 0; max-width: 100%; width: 100%; }

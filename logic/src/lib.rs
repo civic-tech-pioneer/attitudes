@@ -369,6 +369,7 @@ impl api::Guest for Mod {
     fn complete_role(space: String, name: String, item: String) -> Result<String, String> {
         let identity = caller::identity();
         let mut data = load()?;
+        roles::enabled(&data, &identity, &space, &name)?;
         let now = now_ms()?;
         let claim = array(&data, "claims")?
             .iter()
@@ -717,7 +718,11 @@ impl owner::Guest for Mod {
                 true,
             )?;
         }
-        data["role_enabled"][&identity][&space][&name] = json!(enabled);
+        if enabled {
+            data["role_enabled"][&identity][&space][&name] = json!(true);
+        } else {
+            roles::disable(&mut data, &identity, &space, &name);
+        }
         save(&data)?;
         changes::changed();
         Ok(())

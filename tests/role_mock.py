@@ -8,7 +8,6 @@ import subprocess
 import tempfile
 import urllib.request
 from urllib.parse import urlparse
-from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 ROLE = ROOT / 'tests/fixtures/aggregate'
@@ -85,6 +84,7 @@ def mcp(preview, name, args=None):
 
 
 def main():
+    from playwright.sync_api import sync_playwright
     with tempfile.TemporaryDirectory(prefix='s243-role-') as directory:
         tmp = Path(directory)
         preview = None
