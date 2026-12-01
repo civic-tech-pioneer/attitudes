@@ -104,9 +104,13 @@ fn validate_voice(who: &str, identity: &str, voice: &str, draft: bool) -> Result
             Err("invalid_voice".into())
         };
     }
-    let derived = if identity.rsplit_once('/').is_some_and(|(owner, slug)| {
-        !owner.is_empty() && !slug.is_empty() && who == format!("mod:{slug}")
-    }) {
+    let derived = if who
+        .strip_prefix("mod:")
+        .is_some_and(|local| !local.is_empty())
+        && identity
+            .split_once('/')
+            .is_some_and(|(owner, slug)| !owner.is_empty() && !slug.is_empty())
+    {
         format!("agent:{identity}")
     } else if who == identity && identity.starts_with("agent:") && identity.len() > "agent:".len() {
         identity.to_string()
@@ -683,11 +687,36 @@ mod tests {
 
     #[test]
     fn ac2_mod_voice_follows_identity_not_local_name() {
-        assert_eq!(validate_voice("mod:rating-2", "pubkey/rating", "agent:pubkey/rating", false), Ok("agent:pubkey/rating".into()));
-        assert_eq!(validate_voice("mod:collective-delibera", "pub/collective-deliberation", "agent:pub/collective-deliberation", true), Ok("agent:pub/collective-deliberation".into()));
-        assert_eq!(validate_voice("mod:rating", "/rating", "agent:/rating", false), Err("invalid_voice".into()));
-        assert_eq!(validate_voice("mod:x", "local/", "agent:local/", false), Err("invalid_voice".into()));
-        assert_eq!(validate_voice("agent:", "agent:", "agent:", false), Err("invalid_voice".into()));
+        assert_eq!(
+            validate_voice(
+                "mod:rating-2",
+                "pubkey/rating",
+                "agent:pubkey/rating",
+                false
+            ),
+            Ok("agent:pubkey/rating".into())
+        );
+        assert_eq!(
+            validate_voice(
+                "mod:collective-delibera",
+                "pub/collective-deliberation",
+                "agent:pub/collective-deliberation",
+                true
+            ),
+            Ok("agent:pub/collective-deliberation".into())
+        );
+        assert_eq!(
+            validate_voice("mod:rating", "/rating", "agent:/rating", false),
+            Err("invalid_voice".into())
+        );
+        assert_eq!(
+            validate_voice("mod:x", "local/", "agent:local/", false),
+            Err("invalid_voice".into())
+        );
+        assert_eq!(
+            validate_voice("agent:", "agent:", "agent:", false),
+            Err("invalid_voice".into())
+        );
     }
 
     #[test]
