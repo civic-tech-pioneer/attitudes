@@ -4,7 +4,7 @@
 
 The human, 2026-12-01: "So, this is where we have to emphasize the previous rule: This is primarily a capability layer. We have to offer other mods the ability to write statements, either from agents or from the humans. Guarantees that the source is one particular (ai/human) agent don't have to live in one particular mod. They just need to be guaranteed _somewhere_ , and that somewhere isn't yet defined." And: "team rules should go always in the repo ... So this should be clarified in the specification itself."
 
-- TECHNICAL 9 Q6 added (open; the human decides, a security check): where the source guarantee lives; options A, B, C from the collective-stack ledger (D-AUTH, consults of watane and attitudes).
+- TECHNICAL 9 Q6 decided by the human, 2026-12-01: "It has to be guaranteed from the place where the user interacts. That user interaction probably needs to have some kind of signature, and that needs to propagate through everything. So we should make room to have such a signature propagate." Attitudes makes room for the signature and does not verify it; options A, B, C dropped.
 - TECHNICAL 7: "only the attitudes page may state or retract as `self`" marked interim until Q6; level unchanged (must), no check weakened.
 - VISION A3 extended (approved by the human, 2026-12-01: "Approve"): "Attitudes is a capability layer: other mods state attitudes as a person or as an agent, and the source a statement names is guaranteed to be its real source, by a mechanism the technical design names."
 - FUNCTIONAL F-AGT-6 added (inferred from A3, shown with it): a mod states in the participant's own voice only when the source is guaranteed (open: Q6); until then other mods use their agent voice or drafts.
