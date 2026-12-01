@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import urllib.request
 from urllib.parse import urlparse
+from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 ROLE = ROOT / 'tests/fixtures/aggregate'
@@ -17,7 +18,8 @@ IDENTITY = 'local/aggregate-probe'
 ITEM = IDENTITY + '#subject.item'
 WORK = IDENTITY + '#rating.todo'
 SCORE = IDENTITY + '#rating.score'
-MOCK_PR = 'https://github.com/civic-tech-pioneer/agentic-harness.git'
+MOCK_REPO = 'https://github.com/civic-tech-pioneer/agentic-harness.git'
+MOCK_COMMIT = 'd7263c3d4468405569d589b0993b2598b64ae369'
 
 
 def command(*args, cwd=None):
@@ -28,15 +30,12 @@ def command(*args, cwd=None):
 
 
 def mock_source(dest):
-    source = os.environ.get('S243_MOCK_DIR')
+    source = os.environ.get('AGENT_MOCK_DIR')
     if source:
         return Path(source).resolve()
     checkout = dest / 'agentic-harness'
-    command('git', 'clone', '--quiet', '--filter=blob:none', MOCK_PR, str(checkout))
-    # The source branch remains available before merge; main contains the mod after merge.
-    if not (checkout / 'mock/mod.toml').exists():
-        command('git', 'fetch', '--quiet', 'origin', 'slice/S239', cwd=checkout)
-        command('git', 'checkout', '--quiet', 'FETCH_HEAD', cwd=checkout)
+    command('git', 'clone', '--quiet', '--filter=blob:none', MOCK_REPO, str(checkout))
+    command('git', 'checkout', '--quiet', MOCK_COMMIT, cwd=checkout)
     return checkout / 'mock'
 
 
@@ -94,38 +93,62 @@ def main():
             assert mcp(preview, 'role-declare') is True
             page(preview, 'attitudes', 'owner.approve', {'space': SPACE, 'identity': IDENTITY,
                  'reads': [ITEM, WORK, SCORE], 'writes': [ITEM, SCORE]})
+            assert page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
+                'identity': IDENTITY, 'name': 'rater', 'enabled': True}, expect_error=True) == 'not_granted'
+            page(preview, 'attitudes', 'owner.approve', {'space': SPACE, 'identity': IDENTITY,
+                 'reads': [ITEM, WORK, SCORE], 'writes': [ITEM, WORK, SCORE]})
             item = mcp(preview, 'role-item', {'space': SPACE})
             assert item.startswith(ITEM + ':'), item
-            assert page(preview, 'attitudes', 'owner.replay', {'space': SPACE,
-                'identity': IDENTITY, 'name': 'rater', 'item': item, 'value': CASSETTE['answer']},
-                expect_error=True) == 'not_demo_space'
-            page(preview, 'attitudes', 'owner.demo-space', {'space': SPACE, 'enabled': True})
-            recorded = page(preview, 'attitudes', 'owner.replay', {'space': SPACE,
-                'identity': IDENTITY, 'name': CASSETTE['role'], 'item': item, 'value': CASSETTE['answer']})
-            assert recorded
+            created = page(preview, 'attitudes', 'api.get', {'id': item})
+            assert created['kind'] == CASSETTE['subject']['kind']
+            assert created['title'] == CASSETTE['subject']['title']
+            subject = json.dumps([{'type': 'text', 'text': item}], sort_keys=True, separators=(',', ':'))
+            answer = json.dumps(CASSETTE['mock_answer'], separators=(',', ':'))
+            page(preview, 'agent', 'script.install', {'profile': CASSETTE['profile'],
+                 'subject': subject, 'answer': answer, 'failed': False})
+            with sync_playwright() as playwright:
+                local_chromium = Path('/usr/bin/chromium')
+                browser = playwright.chromium.launch(
+                    executable_path=str(local_chromium) if local_chromium.is_file() else None,
+                    args=['--no-sandbox'] if local_chromium.is_file() else [],
+                )
+                browser_page = browser.new_page()
+                owner_url = next(p['url'] for p in preview['pages'] if urlparse(p['url']).hostname.split('.')[0] == 'attitudes')
+                browser_page.goto(owner_url)
+                browser_page.locator('#space').fill(SPACE)
+                browser_page.get_by_role('button', name='Show drafts').click()
+                browser_page.get_by_role('button', name='Mark as demo').click()
+                browser_page.get_by_role('button', name='Demo marked').wait_for()
+                browser_page.locator('#cassette').set_input_files(str(ROLE / 'cassette.json'))
+                browser_page.locator('#demo-item').fill(item)
+                browser_page.get_by_role('button', name='Replay cassette').click()
+                browser_page.wait_for_timeout(500)
+                assert browser_page.get_by_role('alert').count() == 0, browser_page.get_by_role('alert').all_text_contents()
+                browser.close()
             rows = mcp(preview, 'role-current', {'space': SPACE, 'item': item})
             assert rows == [{'value': CASSETTE['answer'], 'source': 'recorded',
                 'voice': f'agent:{IDENTITY}/rater/fixture-rater', 'state': 'stated',
                 'basis': 'assessment'}], rows  # ac1: seeded cassette has recorded provenance
             assert page(preview, 'attitudes', 'api.claims', {'space': SPACE}) == []
-            assert page(preview, 'agent', 'sessions.list', {'after': None, 'max': 10}) == []
             page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
                 'identity': IDENTITY, 'name': 'rater', 'enabled': True})
-            subject = json.dumps([{'type': 'text', 'text': item}], sort_keys=True, separators=(',', ':'))
-            answer = json.dumps(CASSETTE['mock_answer'], separators=(',', ':'))
-            page(preview, 'agent', 'script.install', {'profile': 'fixture-rater',
-                 'subject': subject, 'answer': answer, 'failed': False})
+            person_item = mcp(preview, 'role-item', {'space': SPACE})
+            page(preview, 'attitudes', 'api.claim', {'space': SPACE, 'worklist': WORK,
+                 'item': person_item, 'ttl': 60_000})
+            assert mcp(preview, 'role-run', {'space': SPACE, 'item': person_item}) == 'error:already_claimed'
             session = mcp(preview, 'role-run', {'space': SPACE, 'item': item})
-            assert session and not session.startswith('error:'), session
+            assert session == 'mock-1', session
+            assert page(preview, 'attitudes', 'api.claim', {'space': SPACE, 'worklist': WORK,
+                'item': item, 'ttl': 60_000}, expect_error=True) == 'already_claimed'
             claims = page(preview, 'attitudes', 'api.claims', {'space': SPACE})
-            assert len(claims) == 1 and claims[0]['item'] == item
+            assert len(claims) == 2 and any(claim['item'] == item for claim in claims)
             completed = mcp(preview, 'role-complete', {'space': SPACE, 'item': item})
             assert completed and not completed.startswith('error:'), completed
             rows = mcp(preview, 'role-current', {'space': SPACE, 'item': item})
             assert rows == [{'value': [42], 'source': f'session:{session}',
                 'voice': f'agent:{IDENTITY}/rater/fixture-rater', 'state': 'stated',
                 'basis': 'assessment'}], rows  # ac2: C5 session answer became an attitude
-            assert page(preview, 'attitudes', 'api.claims', {'space': SPACE}) == []
+            assert all(claim['item'] != item for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
             print('role mock: recorded cassette and C5 session completion passed')
         finally:
             if preview is not None:

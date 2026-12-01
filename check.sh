@@ -21,11 +21,11 @@ fi
 if [ -f wit/world.wit ]; then
   rm -rf ui-src/node_modules  # watane-dev scans the whole mod and rejects npm executable symlinks
   WATANE_HOME=$(mktemp -d); export WATANE_HOME  # never the real home
-  S243_MOCK_TEMP=$(mktemp -d)
-  [ ! -f .watane-dev.json ] || cp .watane-dev.json "$S243_MOCK_TEMP/old-config"
-  trap 'if [ -f "$S243_MOCK_TEMP/old-config" ]; then cp "$S243_MOCK_TEMP/old-config" .watane-dev.json; else rm -f .watane-dev.json; fi; rm -rf "$WATANE_HOME" "$S243_MOCK_TEMP"' EXIT
-  S243_MOCK_DIR=$(python3 tests/role_mock.py --prepare "$S243_MOCK_TEMP")
-  export S243_MOCK_DIR
+  AGENT_MOCK_TEMP=$(mktemp -d)
+  [ ! -f .watane-dev.json ] || cp .watane-dev.json "$AGENT_MOCK_TEMP/old-config"
+  trap 'if [ -f "$AGENT_MOCK_TEMP/old-config" ]; then cp "$AGENT_MOCK_TEMP/old-config" .watane-dev.json; else rm -f .watane-dev.json; fi; rm -rf "$WATANE_HOME" "$AGENT_MOCK_TEMP"' EXIT
+  AGENT_MOCK_DIR=$(python3 tests/role_mock.py --prepare "$AGENT_MOCK_TEMP")
+  export AGENT_MOCK_DIR
   step watane-dev doctor --json
   step watane-dev test --json
   [ ! -f tests/fixtures/consumer/mod.toml ] || step watane-dev test --json --dir tests/fixtures/consumer

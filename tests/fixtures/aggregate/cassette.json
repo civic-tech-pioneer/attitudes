@@ -1,5 +1,6 @@
 {
   "space": "s243-aggregate-demo",
+  "identity": "local/aggregate-probe",
   "role": "rater",
   "profile": "fixture-rater",
   "subject": {"kind": "local/aggregate-probe#subject.item", "title": "Fixture role item"},

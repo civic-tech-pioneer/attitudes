@@ -1,3 +1,5 @@
+// Watane's local provider link requires the full provider WIT; the fixture imports sessions only.
+// The script interface below is test fixture control and is never imported by the fixture.
 package mods:agent@0.1.0;
 
 interface sessions {
