@@ -1,0 +1,151 @@
+//! Role declarations and response checks, owned by design/TECHNICAL.md sections 5 and 7.
+use serde_json::{Value, json};
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "C1 role declaration fields and store identity"
+)]
+pub fn declare(
+    data: &mut Value,
+    identity: &str,
+    name: &str,
+    profile: &str,
+    worklist: &str,
+    item_kind: &str,
+    output_kind: &str,
+    basis: &str,
+    mode: &str,
+) -> Result<(), String> {
+    if name.is_empty()
+        || name.len() > 64
+        || profile.is_empty()
+        || profile.len() > 64
+        || !matches!(basis, "opinion" | "assessment")
+        || !matches!(mode, "stated" | "draft")
+        || worklist.is_empty()
+        || item_kind.is_empty()
+        || output_kind.is_empty()
+    {
+        return Err("invalid_role".into());
+    }
+    let declaration = &data["declarations"][identity];
+    let reads = declaration["reads"].as_array().ok_or("not_declared")?;
+    let writes = declaration["writes"].as_array().ok_or("not_declared")?;
+    if !reads.iter().any(|v| v == worklist)
+        || !reads.iter().any(|v| v == item_kind)
+        || !writes.iter().any(|v| v == output_kind)
+    {
+        return Err("not_declared".into());
+    }
+    data["roles"][identity][name] = json!({"profile":profile,"worklist":worklist,"item_kind":item_kind,
+        "output_kind":output_kind,"basis":basis,"mode":mode});
+    Ok(())
+}
+
+pub fn enabled<'a>(
+    data: &'a Value,
+    identity: &str,
+    space: &str,
+    name: &str,
+) -> Result<&'a Value, String> {
+    let role = &data["roles"][identity][name];
+    if !role.is_object() {
+        return Err("role_missing".into());
+    }
+    if data["role_enabled"][identity][space][name] != true {
+        return Err("role_disabled".into());
+    }
+    Ok(role)
+}
+
+pub fn parse_answer(entries: &[String]) -> Result<Vec<u8>, String> {
+    let mut answer = None;
+    let mut complete = false;
+    for line in entries {
+        let entry: Value = serde_json::from_str(line).map_err(|_| "invalid_response")?;
+        if entry["kind"] == "message" && entry["body"]["role"] == "agent" {
+            let blocks = entry["body"]["content"]
+                .as_array()
+                .ok_or("invalid_response")?;
+            if blocks.len() != 1 || blocks[0]["type"] != "text" {
+                return Err("invalid_response".into());
+            }
+            let text = blocks[0]["text"].as_str().ok_or("invalid_response")?;
+            let bytes: Vec<u8> = serde_json::from_str(text).map_err(|_| "invalid_response")?;
+            if bytes.len() > 4096 {
+                return Err("value_too_large".into());
+            }
+            answer = Some(bytes);
+        }
+        if entry["kind"] == "turn"
+            && entry["body"]["state"] == "idle"
+            && entry["body"]["stop"]["kind"] == "completed"
+        {
+            complete = true;
+        }
+    }
+    if !complete {
+        return Err("session_incomplete".into());
+    }
+    answer.ok_or_else(|| "invalid_response".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn ac1_role_requires_declared_kinds() {
+        let mut data = json!({"declarations":{"local/rating":{"reads":["local/rating#rating.todo","local/rating#rating.item"],"writes":["local/rating#rating.score"]}}});
+        assert_eq!(
+            declare(
+                &mut data,
+                "local/rating",
+                "rater",
+                "mock",
+                "local/rating#rating.todo",
+                "local/rating#rating.item",
+                "local/rating#rating.score",
+                "assessment",
+                "stated"
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            declare(
+                &mut data,
+                "local/rating",
+                "bad",
+                "mock",
+                "other#rating.todo",
+                "local/rating#rating.item",
+                "local/rating#rating.score",
+                "assessment",
+                "stated"
+            ),
+            Err("not_declared".into())
+        );
+    }
+    #[test]
+    fn ac4_disabled_role_is_refused() {
+        let mut data = json!({"roles":{"local/rating":{"rater":{}}},"role_enabled":{}});
+        assert_eq!(
+            enabled(&data, "local/rating", "s", "rater"),
+            Err("role_disabled".into())
+        );
+        data["role_enabled"]["local/rating"]["s"]["rater"] = json!(true);
+        assert_eq!(enabled(&data, "local/rating", "s", "rater"), Ok(&json!({})));
+    }
+    #[test]
+    fn ac4_invalid_agent_answer_is_refused() {
+        assert_eq!(parse_answer(&[json!({"kind":"message","body":{"role":"agent","content":[{"type":"text","text":"not json"}]}}).to_string(),json!({"kind":"turn","body":{"state":"idle","stop":{"kind":"completed"}}}).to_string()]), Err("invalid_response".into()));
+    }
+
+    #[test]
+    fn ac1_completed_agent_answer_yields_value() {
+        let entries = [
+            json!({"kind":"message","body":{"role":"agent","content":[{"type":"text","text":"[42]"}]}}).to_string(),
+            json!({"kind":"turn","body":{"state":"idle","stop":{"kind":"completed"}}}).to_string(),
+        ];
+        assert_eq!(parse_answer(&entries), Ok(vec![42]));
+    }
+}
