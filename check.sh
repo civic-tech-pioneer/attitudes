@@ -26,6 +26,9 @@ if [ -f wit/world.wit ]; then
   [ ! -f tests/fixtures/consumer/mod.toml ] || step watane-dev test --json --dir tests/fixtures/consumer
   step python3 tests/conformance.py
   step python3 tests/aggregate.py
+  step python3 scripts/copy-agg.py 79b666c tests/fixtures/aggregate --check
+  step watane-dev test --json --dir tests/fixtures/aggregate
+  step python3 tests/fixture_aggregate.py
 fi
 if [ -f ui-src/package.json ]; then
   ( cd ui-src && step npm ci && step npm run typecheck && step npm test && step npm run build )

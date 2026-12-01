@@ -1,0 +1,9 @@
+package mods:aggregate-probe@0.1.0;
+interface probe {
+  declare: func() -> bool;
+  run: func() -> string;
+}
+world aggregate-probe {
+  import mods:attitudes/api@0.1.0;
+  export probe;
+}
