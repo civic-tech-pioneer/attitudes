@@ -6,6 +6,11 @@ set -eu
 cd "$(dirname "$0")"
 step() { echo "== $*"; "$@"; }
 [ -f .claude/factory/check-docs.sh ] && step sh .claude/factory/check-docs.sh
+if [ -f attitudes-agg/Cargo.toml ]; then
+  step cargo +nightly fmt --manifest-path attitudes-agg/Cargo.toml --check
+  step cargo test --manifest-path attitudes-agg/Cargo.toml
+  step cargo clippy --manifest-path attitudes-agg/Cargo.toml --all-targets -- -D warnings
+fi
 if [ -f logic/Cargo.toml ]; then
   step cargo +nightly fmt --manifest-path logic/Cargo.toml --check  # nightly: rustfmt.toml options
   step cargo clippy --manifest-path logic/Cargo.toml --all-targets -- -D warnings

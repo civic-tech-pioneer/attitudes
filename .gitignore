@@ -4,3 +4,4 @@ logic/target/
 ui-src/node_modules/
 
 logic.wasm
+attitudes-agg/target/
