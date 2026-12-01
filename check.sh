@@ -20,7 +20,12 @@ if [ -f logic/Cargo.toml ]; then
 fi
 if [ -f wit/world.wit ]; then
   rm -rf ui-src/node_modules  # watane-dev scans the whole mod and rejects npm executable symlinks
-  WATANE_HOME=$(mktemp -d); export WATANE_HOME; trap 'rm -rf "$WATANE_HOME"' EXIT  # never the real home
+  WATANE_HOME=$(mktemp -d); export WATANE_HOME  # never the real home
+  S243_MOCK_TEMP=$(mktemp -d)
+  [ ! -f .watane-dev.json ] || cp .watane-dev.json "$S243_MOCK_TEMP/old-config"
+  trap 'if [ -f "$S243_MOCK_TEMP/old-config" ]; then cp "$S243_MOCK_TEMP/old-config" .watane-dev.json; else rm -f .watane-dev.json; fi; rm -rf "$WATANE_HOME" "$S243_MOCK_TEMP"' EXIT
+  S243_MOCK_DIR=$(python3 tests/role_mock.py --prepare "$S243_MOCK_TEMP")
+  export S243_MOCK_DIR
   step watane-dev doctor --json
   step watane-dev test --json
   [ ! -f tests/fixtures/consumer/mod.toml ] || step watane-dev test --json --dir tests/fixtures/consumer
@@ -32,8 +37,11 @@ if [ -f wit/world.wit ]; then
   step cargo clippy --manifest-path tests/fixtures/aggregate/logic/Cargo.toml --all-targets -- -D warnings
   step watane-dev test --json --dir tests/fixtures/aggregate
   step python3 tests/fixture_aggregate.py
+  step python3 tests/role_mock.py
 fi
 if [ -f ui-src/package.json ]; then
+  step python3 scripts/copy-ui-kit.py ui-src --check
+  step python3 tests/copy_ui_kit.py
   ( cd ui-src && step npm ci && step npm run typecheck && step npm test && step npm run build )
   step git diff --exit-code -- ui  # the built page is committed: a stale ui/ fails
 fi

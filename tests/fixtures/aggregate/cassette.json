@@ -1,0 +1,8 @@
+{
+  "space": "s243-aggregate-demo",
+  "role": "rater",
+  "profile": "fixture-rater",
+  "subject": {"kind": "local/aggregate-probe#subject.item", "title": "Fixture role item"},
+  "answer": [41],
+  "mock_answer": [{"type": "text", "text": "[42]"}]
+}

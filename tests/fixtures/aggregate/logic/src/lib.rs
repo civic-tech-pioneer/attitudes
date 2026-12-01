@@ -20,6 +20,7 @@ use serde_json::json;
 const SPACE: &str = "s240-aggregate-fixture";
 const ITEM: &str = "local/aggregate-probe#subject.item";
 const SCORE: &str = "local/aggregate-probe#rating.score";
+const WORK: &str = "local/aggregate-probe#rating.todo";
 
 fn rating(input: Input<'_>) -> Output {
     Output::Value(json!(input.attitudes.len()))
@@ -90,6 +91,44 @@ impl Guest for Probe {
     }
     fn declare() -> bool {
         api::declare(&[ITEM.into(), SCORE.into()], &[ITEM.into(), SCORE.into()]).is_ok()
+    }
+
+    fn role_declare() -> bool {
+        api::declare(
+            &[ITEM.into(), WORK.into(), SCORE.into()],
+            &[ITEM.into(), SCORE.into()],
+        )
+        .is_ok()
+            && api::declare_role(
+                "rater",
+                "fixture-rater",
+                WORK,
+                ITEM,
+                SCORE,
+                "assessment",
+                "stated",
+            )
+            .is_ok()
+    }
+
+    fn role_item(space: String) -> String {
+        api::subject(&space, ITEM, "Fixture role item", "", &[])
+            .unwrap_or_else(|e| format!("error:{e}"))
+    }
+
+    fn role_run(space: String, item: String) -> String {
+        api::run_role(&space, "rater", &item, 60_000).unwrap_or_else(|e| format!("error:{e}"))
+    }
+
+    fn role_complete(space: String, item: String) -> String {
+        api::complete_role(&space, "rater", &item).unwrap_or_else(|e| format!("error:{e}"))
+    }
+
+    fn role_current(space: String, item: String) -> String {
+        match api::current(&space, &[SCORE.into()], Some(&[item])) {
+            Ok(rows) => serde_json::json!(rows.iter().map(|r| serde_json::json!({"value":r.value,"source":r.prov.source,"voice":r.voice,"state":r.state,"basis":r.basis})).collect::<Vec<_>>()).to_string(),
+            Err(e) => format!("error:{e}"),
+        }
     }
 
     fn run() -> String {
