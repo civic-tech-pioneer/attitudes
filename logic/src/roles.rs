@@ -79,6 +79,15 @@ pub fn enabled<'a>(
     Ok(role)
 }
 
+pub fn disable(data: &mut Value, identity: &str, space: &str, name: &str) {
+    data["role_enabled"][identity][space][name] = json!(false);
+    if let Some(claims) = data["claims"].as_array_mut() {
+        claims.retain(|claim| {
+            claim["holder"] != identity || claim["space"] != space || claim["role"] != name
+        });
+    }
+}
+
 pub fn remove(data: &mut Value, identity: &str) {
     if let Some(roles) = data["roles"].as_object_mut() {
         roles.remove(identity);
@@ -256,12 +265,26 @@ mod tests {
                       {"space":"demo","holder":"local/rating","role":"other"},
                       {"space":"elsewhere","holder":"local/rating","role":"rater"}]});
         disable(&mut data, "local/rating", "demo", "rater");
-        assert_eq!(enabled(&data, "local/rating", "demo", "rater"), Err("role_disabled".into()));
+        assert_eq!(
+            enabled(&data, "local/rating", "demo", "rater"),
+            Err("role_disabled".into())
+        );
         assert_eq!(data["claims"].as_array().unwrap().len(), 2);
-        assert!(data["claims"].as_array().unwrap().iter().all(|c|
-            c["space"] != "demo" || c["role"] != "rater"));
-        assert_eq!(enabled(&data, "local/rating", "demo", "other"), Ok(&json!({})));
-        assert_eq!(enabled(&data, "local/rating", "elsewhere", "rater"), Ok(&json!({})));
+        assert!(
+            data["claims"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|c| c["space"] != "demo" || c["role"] != "rater")
+        );
+        assert_eq!(
+            enabled(&data, "local/rating", "demo", "other"),
+            Ok(&json!({}))
+        );
+        assert_eq!(
+            enabled(&data, "local/rating", "elsewhere", "rater"),
+            Ok(&json!({}))
+        );
     }
 
     #[test]

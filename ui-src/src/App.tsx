@@ -27,6 +27,7 @@ export default function App() {
   const [demoReady, setDemoReady] = createSignal(false);
   const [cassetteFile, setCassetteFile] = createSignal<File | null>(null);
   const [demoItem, setDemoItem] = createSignal('');
+  const [replayStatus, setReplayStatus] = createSignal('');
 
   const refresh = async () => {
     try {
@@ -111,6 +112,7 @@ export default function App() {
     const file = cassetteFile();
     const item = demoItem().trim();
     if (!target || target !== space() || !demoReady() || !file || !item) return;
+    setReplayStatus('');
     setBusy(true);
     try {
       const cassette = JSON.parse(await file.text()) as Cassette;
@@ -123,13 +125,14 @@ export default function App() {
       const result = await window.watane.call('owner.replay', { space: target, identity: role.identity, name: role.name, item, value: cassette.answer });
       if ('err' in result) throw new Error(result.err);
       setError('');
+      setReplayStatus(`Replayed ${item}.`);
     } catch (reason) { setError(String(reason)); }
     finally { setBusy(false); }
   };
   onMount(() => { void refresh(); window.watane.on(event => { if (event.type === 'changed') void refresh(); }); });
   return <main>
     <header><p class="eyebrow">Attitudes / owner review</p><h1>Confirm drafts</h1><p>Agent proposals count as yours only after you confirm them.</p></header>
-    <section class="controls"><label for="space">Space</label><input id="space" value={space()} onInput={event => { setSpace(event.currentTarget.value); setDemoReady(false); }} /><button onClick={() => void refresh()}>Show drafts</button></section>
+    <section class="controls"><label for="space">Space</label><input id="space" value={space()} onInput={event => { setSpace(event.currentTarget.value); setDemoReady(false); setReplayStatus(''); }} /><button onClick={() => void refresh()}>Show drafts</button></section>
     <Show when={loadedSpace() !== space()}><p role="status">Show drafts to load this space before taking action.</p></Show>
     <Show when={error()}><p role="alert" class="error">{error()}</p></Show>
     <Show when={drafts().length === 0}><p class="empty">No pending drafts in this space.</p></Show>
@@ -148,6 +151,7 @@ export default function App() {
       <label for="cassette">Capability cassette</label><input id="cassette" type="file" accept="application/json,.json" onChange={event => setCassetteFile(event.currentTarget.files?.[0] ?? null)} />
       <label for="demo-item">Subject ID</label><input id="demo-item" value={demoItem()} onInput={event => setDemoItem(event.currentTarget.value)} />
       <button disabled={busy() || loadedSpace() !== space() || !demoReady() || !cassetteFile() || !demoItem().trim()} onClick={() => void replayCassette()}>Replay cassette</button>
+      <Show when={replayStatus()}><p role="status">{replayStatus()}</p></Show>
     </section>
     <h2>Pending drafts</h2><AttitudeTable rows={drafts().map(draft => ({ subject: draft.subject, author: draft.author, voice: draft.voice, basis: draft.basis, state: "draft", provenance: `${draft.prov.capability}: ${draft.prov.source}` }))} /><ul><For each={drafts()}>{draft => <li><article>
       <p class="eyebrow">Agent-assisted proposal</p><AuthorVoice author={draft.author} voice={draft.voice} /><h2>{draft.kind}</h2>
