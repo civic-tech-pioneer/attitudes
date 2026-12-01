@@ -20,7 +20,7 @@ fn worklist(input: Input<'_>) -> Output {
             subject: "item:live".into(),
             need: "rating".into(),
             reason: "unrated".into(),
-            priority: 1.0,
+            priority: 1000,
         }]
     })
 }
