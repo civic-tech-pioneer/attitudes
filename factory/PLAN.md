@@ -12,7 +12,7 @@ Outcomes (from S236's split: outcome 3 and the oracle half of 4):
 1. The `attitudes-agg` crate computes an aggregate as a pure, versioned function of the attitudes it reads (`current`), with lenses as parameters (voices people/agents/both, basis opinion/assessment/both, weights) and worklists as aggregates (TECHNICAL 4).
 2. A DAG between aggregates of one capability; a cycle among aggregates is refused.
 3. The recompute engine is the oracle: a test runs any engine against it on seeded random logs, and CI runs it; a consumer can run it on its own engine (C1's oracle test), and design/ says how.
-4. A fixture capability mod links the crate, reads `current` through C1 on the real host and shows one aggregate and one worklist that change when an attitude is stated.
+4. A fixture capability mod carries a checked copy of the crate (ledger C1, copied source), reads `current` through C1 on the real host and shows one aggregate and one worklist that change when an attitude is stated.
 5. First, the S236 review's guards that the lens and roles slices rely on: Fixes #6 (basis on the confirm card), #7 (TECHNICAL 7 on MCP agents), #9 (validate_voice pins), #14 (boundaries in config.toml).
 
 Touches: a new crate `attitudes-agg/`, a fixture mod under tests, `design/TECHNICAL.md` 4 and 7, `ui-src/` (the draft card only), `logic/src/lib.rs` (voice tests only), `factory/config.toml`. Interfaces: the Aggregate contract (C1's part, TECHNICAL 4): public, build it as written; a change to C1 goes back to the deputy.
