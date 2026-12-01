@@ -682,6 +682,15 @@ mod tests {
     }
 
     #[test]
+    fn ac2_mod_voice_follows_identity_not_local_name() {
+        assert_eq!(validate_voice("mod:rating-2", "pubkey/rating", "agent:pubkey/rating", false), Ok("agent:pubkey/rating".into()));
+        assert_eq!(validate_voice("mod:collective-delibera", "pub/collective-deliberation", "agent:pub/collective-deliberation", true), Ok("agent:pub/collective-deliberation".into()));
+        assert_eq!(validate_voice("mod:rating", "/rating", "agent:/rating", false), Err("invalid_voice".into()));
+        assert_eq!(validate_voice("mod:x", "local/", "agent:local/", false), Err("invalid_voice".into()));
+        assert_eq!(validate_voice("agent:", "agent:", "agent:", false), Err("invalid_voice".into()));
+    }
+
+    #[test]
     fn ac2_only_agents_draft_for_participant() {
         assert_eq!(
             validate_voice("page", "page", "self", true),
