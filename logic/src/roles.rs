@@ -324,6 +324,40 @@ mod tests {
         }
     }
     #[test]
+    fn s278_ac2_role_slugs_have_a_bounded_alphanumeric_start() {
+        let mut data = json!({"declarations":{"local/rating":{"reads":["local/rating#rating.todo","local/rating#rating.item"],"writes":["local/rating#rating.todo","local/rating#rating.score"]}}});
+        for bad in ["-rater".to_string(), "x".repeat(65)] {
+            assert_eq!(
+                declare(
+                    &mut data,
+                    "local/rating",
+                    &bad,
+                    "mock",
+                    "local/rating#rating.todo",
+                    "local/rating#rating.item",
+                    "local/rating#rating.score",
+                    "assessment",
+                    "stated"
+                ),
+                Err("invalid_role".into())
+            );
+            assert_eq!(
+                declare(
+                    &mut data,
+                    "local/rating",
+                    "rater",
+                    &bad,
+                    "local/rating#rating.todo",
+                    "local/rating#rating.item",
+                    "local/rating#rating.score",
+                    "assessment",
+                    "stated"
+                ),
+                Err("invalid_role".into())
+            );
+        }
+    }
+    #[test]
     fn ac1_role_requires_declared_kinds() {
         let mut data = json!({"declarations":{"local/rating":{"reads":["local/rating#rating.todo","local/rating#rating.item"],"writes":["local/rating#rating.todo","local/rating#rating.score"]}}});
         assert_eq!(
