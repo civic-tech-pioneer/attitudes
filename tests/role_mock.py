@@ -123,12 +123,18 @@ def main():
                 visual = browser_page.evaluate('''() => {
                   const button = getComputedStyle(document.querySelector('button'));
                   const card = getComputedStyle(document.querySelector('.demo-card'));
+                  const primary = getComputedStyle(document.querySelector('button.pri'));
                   return { button: [button.backgroundColor, button.borderRadius, button.minHeight, button.fontSize],
-                    card: [card.backgroundColor, card.borderColor, card.borderRadius],
+                    primary: primary.backgroundColor,
+                    card: [card.borderColor, card.borderRadius, card.backdropFilter.includes('blur'), card.boxShadow.includes('inset')],
+                    font: getComputedStyle(document.body).fontFamily.split(',')[0],
                     pageWidth: document.documentElement.scrollWidth, viewportWidth: innerWidth };
                 }''')
-                assert visual['button'] == ['rgb(23, 23, 26)', '10px', '44px', '14px'], visual
-                assert visual['card'] == ['rgb(255, 255, 255)', 'rgb(228, 228, 223)', '14px'], visual
+                # S262: Drift. Neutral button 8px, at least 32px high; one accent primary; glass card 12px, lit edge.
+                assert visual['button'] == ['rgb(255, 255, 255)', '8px', '36px', '14px'], visual
+                assert visual['primary'] == 'rgb(51, 70, 240)', visual
+                assert visual['card'] == ['rgba(0, 0, 0, 0)', '12px', True, True], visual
+                assert visual['font'] == 'Geist', visual
                 assert visual['pageWidth'] <= visual['viewportWidth'], visual
                 browser_page.locator('#space').fill(SPACE)
                 browser_page.get_by_role('button', name='Show drafts').click()
