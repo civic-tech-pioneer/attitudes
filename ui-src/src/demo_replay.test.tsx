@@ -49,6 +49,8 @@ test('valid replay reports its item', async () => {
 test.each([
   ['another space', { ...cassette, space: 'other' }, item],
   ['wrong item kind', cassette, 'other#subject.item:1'],
+  ['wrong cassette subject kind', { ...cassette, subject: { kind: 'other#subject.item', title: 'Item' } }, item],
+  ['wrong role profile', { ...cassette, profile: 'another-profile' }, item],
   ['oversized answer', { ...cassette, answer: Array(4097).fill(1) }, item],
   ['invalid byte', { ...cassette, answer: [256] }, item],
 ])('rejects %s', async (_label, value, subjectId) => {
@@ -62,4 +64,7 @@ test('changing space clears demo mark', async () => {
   space.value = 'other'; space.dispatchEvent(new Event('input', { bubbles: true }));
   expect(button('Replay cassette').disabled).toBe(true);
   expect(calls).not.toContain('owner.replay');
+  button('Load space').click();
+  await vi.waitFor(() => expect(button('Mark as demo')).toBeDefined());
+  expect(button('Replay cassette').disabled).toBe(true);
 });
