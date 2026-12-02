@@ -41,9 +41,11 @@ capability mods ── draft/state/read ──► attitudes (store, lenses, even
 A subject is immutable. A changed title is a new attitude of kind
 `subject.title` by its author, so wording disagreements stay visible.
 
-The store uses host state keys. `attitudes-v2-subject:<hex UTF-8 id>` holds one immutable subject; `attitudes-v2-space:<hex UTF-8 space>` holds that space's subjects, logs and claims; `attitudes-v2-access` holds grants, declarations, roles and the sequence counter. A read of one subject fetches its own key and access metadata, while a space read fetches its space key and access metadata. Hex encoding makes the keys unambiguous. Existing `attitudes-v1` homes remain readable until their first write creates the read keys. The v1 value remains the write source and is refreshed by each write.
+The store uses host state keys. `attitudes-v2-subject:<encoded id>` holds one immutable subject; `attitudes-v2-space:<encoded space>` holds that space's subjects, logs and claims; `attitudes-v2-access` holds grants, declarations, roles and the sequence counter. Short names use hex UTF-8 bytes; long names use a fixed-size digest and prefix so every key stays within the host's 1024-byte limit. A read of one subject fetches its own key, then access metadata when required; a space read fetches its space key and access metadata. Existing `attitudes-v1` homes remain readable until their first write creates the read keys. The v1 value remains the write source and is refreshed by each write.
 
-R1.2 accepted risk: the v1 JSON write source remains limited to 4 MiB and JSON number arrays expand byte values about 3–4 times. A write refreshes the read keys from this source, so its work still grows with the whole store. A later storage slice must remove this write limit.
+Known limit: a space read (`current`, `history`, `drafts`, `claims`) costs the whole space; per-subject log shards are a later slice. Reads do not pay for other spaces.
+
+R1.2 accepted risk: the v1 JSON write source remains limited to 4 MiB and JSON number arrays expand byte values about 3–4 times. A write refreshes one key per subject, one per space, and the v1 and access keys, so its work still grows with the whole store. The v1 and v2 copies roughly double stored bytes (0.80 MB versus 1.72 MB for a 20-space measured home). A later storage slice must remove this write limit.
 
 ## 3. Attitudes
 
@@ -365,6 +367,8 @@ What sharing needs from watane, each a V7 ask:
   subject scheme instead.
 
 ## 10. Security boundaries
+
+Not protected: after a downgrade then re-upgrade, grants withdrawn under the old version count again from stale v2 keys until the next write.
 
 Not protected R4.1: the owner may deliberately mark a space containing live
 attitudes as a demo. Its recorded and live attitudes then enter the same
