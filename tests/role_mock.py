@@ -138,18 +138,18 @@ def main():
                 assert visual['font'] == 'Geist', visual
                 assert visual['pageWidth'] <= visual['viewportWidth'], visual
                 browser_page.locator('#space').fill(SPACE)
-                browser_page.get_by_role('button', name='Show drafts').click()
+                browser_page.get_by_role('button', name='Load space').click()
                 browser_page.get_by_text('Show drafts to load this space before taking action.').wait_for(state='hidden')
-                assert browser_page.locator('.kit-table-scroll table').count() == 1
+                assert browser_page.locator('.kit-table-scroll table').count() == 0
                 loaded_width = browser_page.evaluate('''() => ({ page: document.documentElement.scrollWidth, viewport: innerWidth })''')
                 assert loaded_width['page'] <= loaded_width['viewport'], loaded_width
                 assert browser_page.locator('button.pri').count() <= 1
                 browser_page.get_by_role('button', name='Mark as demo').click()
-                browser_page.get_by_role('button', name='Demo marked').wait_for()
+                browser_page.get_by_role('button', name='Unmark demo').wait_for()
                 browser_page.locator('#cassette').set_input_files(str(ROLE / 'cassette.json'))
                 browser_page.locator('#demo-item').fill(item)
                 browser_page.get_by_role('button', name='Replay cassette').click()
-                browser_page.wait_for_timeout(500)
+                browser_page.get_by_role('status').filter(has_text='Replayed').wait_for()
                 assert browser_page.get_by_role('alert').count() == 0, browser_page.get_by_role('alert').all_text_contents()
                 browser.close()
             rows = mcp(preview, 'role-current', {'space': SPACE, 'item': item})
@@ -176,6 +176,12 @@ def main():
                 'voice': f'agent:{IDENTITY}/rater/fixture-rater', 'state': 'stated',
                 'basis': 'assessment'}], rows  # ac2: C5 session answer became an attitude
             assert all(claim['item'] != item for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
+            second = mcp(preview, 'role-item', {'space': SPACE})
+            assert mcp(preview, 'role-run', {'space': SPACE, 'item': second}) == 'mock-2'
+            page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
+                'identity': IDENTITY, 'name': 'rater', 'enabled': False})
+            assert all(claim['item'] != second for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
+            assert mcp(preview, 'role-complete', {'space': SPACE, 'item': second}) == 'error:role_disabled'
             print('role mock: recorded cassette and C5 session completion passed')
         finally:
             if preview is not None:
