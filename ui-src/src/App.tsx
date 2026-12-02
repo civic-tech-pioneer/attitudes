@@ -132,7 +132,7 @@ export default function App() {
   onMount(() => { void refresh(); window.watane.on(event => { if (event.type === 'changed') void refresh(); }); });
   return <main>
     <header><p class="eyebrow">Attitudes / owner review</p><h1>Confirm drafts</h1><p>Agent proposals count as yours only after you confirm them.</p></header>
-    <section class="controls"><label for="space">Space</label><input id="space" value={space()} onInput={event => { setSpace(event.currentTarget.value); setDemoReady(false); setReplayStatus(''); }} /><button onClick={() => void refresh()}>Show drafts</button></section>
+    <section class="controls"><label for="space">Space</label><input id="space" value={space()} onInput={event => { setSpace(event.currentTarget.value); setDemoReady(false); setReplayStatus(''); }} /><button classList={{ pri: drafts().length === 0 }} onClick={() => void refresh()}>Show drafts</button></section>
     <Show when={loadedSpace() !== space()}><p role="status">Show drafts to load this space before taking action.</p></Show>
     <Show when={error()}><p role="alert" class="error">{error()}</p></Show>
     <Show when={drafts().length === 0}><p class="empty">No pending drafts in this space.</p></Show>
@@ -140,26 +140,26 @@ export default function App() {
       <For each={access()}>{row => <article><h3>{row.identity}</h3>
         <p class="eyebrow">Read kinds</p><For each={row['declared-reads']}>{kind => <label class="choice"><input type="checkbox" checked={(selected()[row.identity]?.reads ?? []).includes(kind)} onChange={() => toggle(row.identity, 'reads', kind)} />{kind}</label>}</For>
         <p class="eyebrow">Write kinds</p><For each={row['declared-writes']}>{kind => <label class="choice"><input type="checkbox" checked={(selected()[row.identity]?.writes ?? []).includes(kind)} onChange={() => toggle(row.identity, 'writes', kind)} />{kind}</label>}</For>
-        <div class="actions"><button disabled={busy() || loadedSpace() !== space()} class="pri" onClick={() => void changeAccess(row.identity, 'approve')}>Approve selected</button><button disabled={busy() || loadedSpace() !== space()} class="secondary" onClick={() => void changeAccess(row.identity, 'withdraw')}>Withdraw</button><button disabled={busy() || loadedSpace() !== space()} class="secondary danger" onClick={() => void changeAccess(row.identity, 'remove')}>Remove declaration</button></div>
+        <div class="actions"><button disabled={busy() || loadedSpace() !== space()} onClick={() => void changeAccess(row.identity, 'approve')}>Approve selected</button><button disabled={busy() || loadedSpace() !== space()} onClick={() => void changeAccess(row.identity, 'withdraw')}>Withdraw</button><button disabled={busy() || loadedSpace() !== space()} class="danger" onClick={() => void changeAccess(row.identity, 'remove')}>Remove declaration</button></div>
       </article>}</For>
     </section>
     <section aria-labelledby="roles-title"><h2 id="roles-title">Agent roles</h2><p>Enable a role for this space to allow it to take work and produce its stated or draft output.</p>
-      <For each={roles()}>{role => <article><h3><VoiceMark voice={`agent:${role.identity}/${role.name}/${role.profile}`} /> {role.name}</h3><p><AuthorVoice author={role.identity} voice={`agent:${role.identity}/${role.name}/${role.profile}`} /> · {role.profile}</p><p>Worklist: {role.worklist} · {role['item-kind']} → {role['output-kind']} · {role.basis} · {role.mode}</p><button class="pri" disabled={busy() || loadedSpace() !== space()} onClick={() => void changeRole(role)}>{role.enabled ? 'Disable role' : 'Enable role'}</button></article>}</For>
+      <For each={roles()}>{role => <article><h3><VoiceMark voice={`agent:${role.identity}/${role.name}/${role.profile}`} /> {role.name}</h3><p><AuthorVoice author={role.identity} voice={`agent:${role.identity}/${role.name}/${role.profile}`} /> · {role.profile}</p><p>Worklist: {role.worklist} · {role['item-kind']} → {role['output-kind']} · {role.basis} · {role.mode}</p><button disabled={busy() || loadedSpace() !== space()} onClick={() => void changeRole(role)}>{role.enabled ? 'Disable role' : 'Enable role'}</button></article>}</For>
     </section>
     <section class="demo-card" aria-labelledby="demo-title"><h2 id="demo-title">Demo replay</h2><p>Choose the cassette shipped by a capability and an item it created in this space. Recorded answers carry recorded provenance.</p>
       <div class="demo-controls">
         <div class="demo-field"><label for="cassette">Capability cassette</label><input id="cassette" type="file" accept="application/json,.json" onChange={event => setCassetteFile(event.currentTarget.files?.[0] ?? null)} /></div>
         <div class="demo-field"><label for="demo-item">Subject ID</label><input id="demo-item" value={demoItem()} onInput={event => setDemoItem(event.currentTarget.value)} /></div>
       </div>
-      <div class="demo-actions"><button class="secondary" disabled={busy() || loadedSpace() !== space()} onClick={() => void markDemo()}>{demoReady() ? 'Demo marked' : 'Mark as demo'}</button>
-        <button class="pri" disabled={busy() || loadedSpace() !== space() || !demoReady() || !cassetteFile() || !demoItem().trim()} onClick={() => void replayCassette()}>Replay cassette</button></div>
+      <div class="demo-actions"><button disabled={busy() || loadedSpace() !== space()} onClick={() => void markDemo()}>{demoReady() ? 'Demo marked' : 'Mark as demo'}</button>
+        <button disabled={busy() || loadedSpace() !== space() || !demoReady() || !cassetteFile() || !demoItem().trim()} onClick={() => void replayCassette()}>Replay cassette</button></div>
       <Show when={replayStatus()}><p role="status">{replayStatus()}</p></Show>
     </section>
-    <h2>Pending drafts</h2><AttitudeTable rows={drafts().map(draft => ({ subject: draft.subject, author: draft.author, voice: draft.voice, basis: draft.basis, state: "draft", provenance: `${draft.prov.capability}: ${draft.prov.source}` }))} /><ul><For each={drafts()}>{draft => <li><article>
+    <h2>Pending drafts</h2><AttitudeTable rows={drafts().map(draft => ({ subject: draft.subject, author: draft.author, voice: draft.voice, basis: draft.basis, state: "draft", provenance: `${draft.prov.capability}: ${draft.prov.source}` }))} /><ul><For each={drafts()}>{(draft, index) => <li><article>
       <p class="eyebrow">Agent-assisted proposal</p><AuthorVoice author={draft.author} voice={draft.voice} /><h2>{draft.kind}</h2>
       <dl><dt>Subject</dt><dd><Subject id={draft.subject} title={draft.subject} /></dd><dt>Basis</dt><dd>{draft.basis}</dd><dt>Proposed for</dt><dd><AuthorVoice author={draft.author} voice={draft.voice} /></dd><dt>Source</dt><dd><Provenance capability={draft.prov.capability} source={draft.prov.source} voice={draft.voice} /></dd></dl>
       <label for={`value-${draft.id}`}>Value (hex bytes)</label><textarea id={`value-${draft.id}`} rows={2} value={displayValue(draft.value)} onInput={event => setEdits({ ...edits(), [draft.id]: event.currentTarget.value })} />
-      <div class="actions"><button disabled={busy() || loadedSpace() !== space()} class="pri" onClick={() => void decide(draft.id, 'confirm')}>Confirm</button><button disabled={busy() || loadedSpace() !== space()} class="secondary" onClick={() => void decide(draft.id, 'drop')}>Drop</button></div>
+      <div class="actions"><button disabled={busy() || loadedSpace() !== space()} classList={{ pri: index() === 0 }} onClick={() => void decide(draft.id, 'confirm')}>Confirm</button><button disabled={busy() || loadedSpace() !== space()} onClick={() => void decide(draft.id, 'drop')}>Drop</button></div>
     </article></li>}</For></ul>
     <FontCredits />
   </main>;

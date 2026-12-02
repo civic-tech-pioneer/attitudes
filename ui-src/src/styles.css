@@ -1,6 +1,7 @@
 /* The attitudes owner page in Drift, the watane house style, owned by design/TECHNICAL.md section 6 ("Look: Drift").
    Only --kit-* tokens (ui-kit/src/tokens.css): aurora ground, glass cards with a lit top edge and a 15% glow, 12px cards,
-   8px controls, Geist text, Space Mono labels and numbers, one .pri action per card. Never the app's consent look. */
+   8px controls, Geist text, Space Mono labels and numbers, at most one .pri action per page (design/TECHNICAL.md 6:
+   one primary action per view): Confirm on the first pending draft, else Show drafts. Never the app's consent look. */
 * { box-sizing: border-box; }
 html { background: var(--kit-paper); }
 body { margin: 0; color: var(--kit-ink); font: 15px/1.55 var(--kit-font-text); -webkit-font-smoothing: antialiased; }
@@ -38,14 +39,14 @@ article h2 { margin: 4px 0 16px; }
 section[aria-labelledby="access-title"] article, section[aria-labelledby="roles-title"] article { margin: 16px 0; }
 @media (prefers-reduced-transparency: reduce) { article, .demo-card, .empty { background: var(--kit-surface); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 
-/* Buttons: neutral by default, one .pri per card. Press scales to .96; hover changes colour only. */
+/* Buttons: Drift's default for every action but the page's one .pri. Press scales to .96; hover changes colour only. */
 button, input[type=file]::file-selector-button { font: 500 14px/1 var(--kit-font-text); min-height: 36px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   border-radius: var(--kit-r-sm); border: 1px solid transparent; background: var(--kit-surface); color: var(--kit-ink); cursor: pointer; white-space: nowrap;
   box-shadow: 0 0 0 1px var(--kit-control-border), inset 0 1px 0 var(--kit-sheen);
   transition-property: scale, background-color; transition-duration: 150ms; transition-timing-function: ease-out; -webkit-tap-highlight-color: transparent; }
 input[type=file]::file-selector-button { margin-right: 12px; }
 button:not(:disabled):active { scale: .96; }
-button.pri { background: var(--kit-accent); color: var(--kit-accent-ink); box-shadow: inset 0 1px 0 rgb(255 255 255 / .22), 0 6px 16px -8px var(--kit-accent); }
+button.pri { background: var(--kit-accent); color: var(--kit-accent-ink); box-shadow: inset 0 1px 0 var(--kit-pri-sheen), 0 6px 16px -8px var(--kit-accent); }
 button.danger { color: var(--kit-danger); }
 button:disabled { opacity: .45; cursor: not-allowed; }
 @media (hover: hover) {

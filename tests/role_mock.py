@@ -121,18 +121,19 @@ def main():
                 browser_page.goto(owner_url)
                 browser_page.set_viewport_size({'width': 375, 'height': 800})
                 visual = browser_page.evaluate('''() => {
-                  const button = getComputedStyle(document.querySelector('button'));
+                  const button = getComputedStyle(document.querySelector('button:not(.pri)'));
                   const card = getComputedStyle(document.querySelector('.demo-card'));
                   const primary = getComputedStyle(document.querySelector('button.pri'));
                   return { button: [button.backgroundColor, button.borderRadius, button.minHeight, button.fontSize],
-                    primary: primary.backgroundColor,
+                    primary: primary.backgroundColor, primaries: document.querySelectorAll('button.pri').length,
                     card: [card.borderColor, card.borderRadius, card.backdropFilter.includes('blur'), card.boxShadow.includes('inset')],
                     font: getComputedStyle(document.body).fontFamily.split(',')[0],
                     pageWidth: document.documentElement.scrollWidth, viewportWidth: innerWidth };
                 }''')
-                # S262: Drift. Neutral button 8px, at least 32px high; one accent primary; glass card 12px, lit edge.
+                # S262: Drift. Neutral button 8px, at least 32px high; one accent primary in the page (r1 F1.1); glass card 12px, lit edge.
                 assert visual['button'] == ['rgb(255, 255, 255)', '8px', '36px', '14px'], visual
                 assert visual['primary'] == 'rgb(51, 70, 240)', visual
+                assert visual['primaries'] == 1, visual
                 assert visual['card'] == ['rgba(0, 0, 0, 0)', '12px', True, True], visual
                 assert visual['font'] == 'Geist', visual
                 assert visual['pageWidth'] <= visual['viewportWidth'], visual
@@ -142,6 +143,7 @@ def main():
                 assert browser_page.locator('.kit-table-scroll table').count() == 1
                 loaded_width = browser_page.evaluate('''() => ({ page: document.documentElement.scrollWidth, viewport: innerWidth })''')
                 assert loaded_width['page'] <= loaded_width['viewport'], loaded_width
+                assert browser_page.locator('button.pri').count() <= 1
                 browser_page.get_by_role('button', name='Mark as demo').click()
                 browser_page.get_by_role('button', name='Demo marked').wait_for()
                 browser_page.locator('#cassette').set_input_files(str(ROLE / 'cassette.json'))

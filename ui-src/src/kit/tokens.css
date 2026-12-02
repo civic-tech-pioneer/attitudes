@@ -13,7 +13,7 @@
   --kit-split-paper: #ECE8FF; --kit-split-ink: #4B3BC4;
   --kit-grad-1: #FF8A5C; --kit-grad-2: #8C7CFF; --kit-grad-3: #22B892;
   --kit-aur-1: #FFC2A1; --kit-aur-2: #A9EED6; --kit-aur-3: #CFC3FF;
-  --kit-sheen: rgb(255 255 255 / .85); --kit-ring: rgb(18 21 40 / .07);
+  --kit-sheen: rgb(255 255 255 / .85); --kit-ring: rgb(18 21 40 / .07); --kit-pri-sheen: rgb(255 255 255 / .22);
   --kit-glow-a: 15%; --kit-glass-a: 72%; --kit-blur: 20px;
   --kit-r-xs: 6px; --kit-r-sm: 8px; --kit-r: 12px; --kit-r-pill: 999px;
   --kit-font-text: Geist, system-ui, -apple-system, 'Segoe UI', sans-serif;

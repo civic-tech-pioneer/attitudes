@@ -79,4 +79,5 @@ test('the page and the kit draw only kit colours, never the consent look', () =>
     expect(source).not.toMatch(/https?:|\/\//);
   }
   expect(code(pageCss)).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+  expect(code(pageCss)).not.toMatch(/\b(?:rgba?|hsla?|oklch|oklab)\(/);
 });
