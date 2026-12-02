@@ -21,11 +21,11 @@ fn load() -> Result<Data, String> {
     load_with(&state::get)
 }
 
-// Keep every host key below 1024 bytes. Short names retain their exact
-// UTF-8 encoding; long names carry a fixed-size digest and a readable prefix.
+// Keep every subject and space host key at most 1024 bytes, including its
+// h:/d: tag. Long names carry a fixed-size digest and a readable prefix.
 fn keyed(prefix: &str, value: &str) -> String {
     let encoded: String = value.bytes().map(|byte| format!("{byte:02x}")).collect();
-    if prefix.len() + encoded.len() <= 1024 {
+    if prefix.len() + 2 + encoded.len() <= 1024 {
         return format!("{prefix}h:{encoded}");
     }
     // Two independent FNV-1a streams make a 128-bit suffix. The prefix also
@@ -97,13 +97,16 @@ fn read_space_with(get: &dyn Fn(&str) -> Option<Vec<u8>>, space: &str) -> Result
             data["claims"] = json!([]);
             return Ok(data);
         }
-        return load_with(get);
+        let mut data = load_with(get)?;
+        array_mut(&mut data, "subjects")?.retain(|subject| subject["space"] == space);
+        return Ok(data);
     };
     let mut data = read_access_with(get)?;
     let shard = decode_state(&bytes)?;
     for field in ["subjects", "logs", "claims"] {
         data[field] = shard[field].clone();
     }
+    array_mut(&mut data, "subjects")?.retain(|subject| subject["space"] == space);
     Ok(data)
 }
 
@@ -1332,6 +1335,30 @@ mod tests {
         let store: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
         let got = read_subject_with(&|key| store.get(key).cloned(), &long).unwrap();
         assert_eq!(got.map(|s| s["id"].clone()), Some(json!(long)));
+    }
+
+    #[test]
+    fn s282_space_read_omits_subjects_from_another_space() {
+        let mut store: BTreeMap<_, _> = shards(&two_spaces()).unwrap().into_iter().collect();
+        let wrong = json!({"subjects":[{"id":"x:2","space":"b","kind":"k"}],"logs":[],"claims":[]});
+        store.insert(
+            keyed("attitudes-v2-space:", "a"),
+            serde_json::to_vec(&wrong).unwrap(),
+        );
+        assert_eq!(
+            read_space_with(&|key| store.get(key).cloned(), "a").unwrap()["subjects"],
+            json!([])
+        );
+    }
+
+    #[test]
+    fn s282_keys_never_exceed_host_limit() {
+        for n in 490..=520 {
+            for prefix in ["attitudes-v2-space:", "attitudes-v2-subject:"] {
+                let key = keyed(prefix, &"s".repeat(n));
+                assert!(key.len() <= 1024, "{prefix} n={n} len={}", key.len());
+            }
+        }
     }
 
     #[test]
