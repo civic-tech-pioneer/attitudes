@@ -152,6 +152,11 @@ def main():
                     browser_page.get_by_role('button', name='Replay cassette').click()
                     browser_page.get_by_role('status').filter(has_text='Replayed').wait_for()
                     assert browser_page.get_by_role('alert').count() == 0, browser_page.get_by_role('alert').all_text_contents()
+                    # S293: role rows keep the same DOM control through an action and its host changed event.
+                    browser_page.get_by_role('button', name='Enable role').click()
+                    browser_page.get_by_role('button', name='Disable role').wait_for()
+                    browser_page.wait_for_timeout(300)  # let the host changed refresh settle before checking focus
+                    assert browser_page.evaluate('document.activeElement?.textContent?.trim()') == 'Disable role'
                 finally:
                     browser.close()
             rows = mcp(preview, 'role-current', {'space': SPACE, 'item': item})

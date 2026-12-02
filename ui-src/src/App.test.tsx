@@ -16,7 +16,7 @@ test('s290 loads a nonempty space on Enter and reports approval', async () => {
   window.watane = { call: async name => {
     calls.push(name);
     if (name === 'api.drafts' || name === 'api.roles') return { ok: [] };
-    if (name === 'owner.access') return { ok: [{ identity: 'local/rater', 'declared-reads': [], 'declared-writes': [], 'approved-reads': [], 'approved-writes': [] }] };
+    if (name === 'owner.access') return { ok: [{ identity: 'local/rater', 'declared-reads': ['item'], 'declared-writes': [], 'approved-reads': ['item'], 'approved-writes': [] }] };
     return { ok: null };
   }, on: () => {} };
   const host = document.createElement('div'); document.body.append(host);
@@ -47,7 +47,7 @@ test('ac2 owner review uses kit while actions stay bound to the loaded space', a
       calls.push({ name, args });
       const space = (args as { space?: string }).space;
       if (name === 'api.drafts') return { ok: [{ id: `${space}-draft`, space, subject: 's:1', kind: 'rating.score', value: [1], basis: 'assessment', author: 'self', voice: 'agent:rater/test', prov: { capability: 'local/rater', source: 'test' } }] };
-      if (name === 'owner.access') return { ok: [{ identity: 'local/rater', 'declared-reads': [], 'declared-writes': [], 'approved-reads': [], 'approved-writes': [] }] };
+      if (name === 'owner.access') return { ok: [{ identity: 'local/rater', 'declared-reads': ['item'], 'declared-writes': [], 'approved-reads': ['item'], 'approved-writes': [] }] };
       return { ok: null };
     },
     on: () => {},
