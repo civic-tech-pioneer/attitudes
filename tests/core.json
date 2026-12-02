@@ -46,6 +46,18 @@
       }
     },
     {
+      "call": "api.replay",
+      "args": {
+        "space": "demo",
+        "name": "rater",
+        "item": "item:1",
+        "value": [1]
+      },
+      "returns": {
+        "err": "caller_not_mod"
+      }
+    },
+    {
       "call": "api.subject",
       "args": {
         "space": "demo",
