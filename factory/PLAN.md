@@ -6,18 +6,6 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
-### S293: upkeep: the owner page after S290 (attitudes#58, #59, #60, #57, #26, #13) (builder Codex)
-
-Upkeep; exempt from the size rule. One PR, `Fixes #n` per issue it closes; an item left open gets a one-line reason in the PR body.
-- Guard first: #58 a failed `api.roles` call is shown as an error and never locks the page; write the deputy's accepted A2.1 and A2.2 into design/TECHNICAL.md section 10 next to R4.2.
-- #59 a file that is not a cassette says so in plain words (the review's red test).
-- #60 the S290 r2 polish (pin three lines with the review's tests, `displayError` details, #26's accounting).
-- #57 bump Playwright so the gate runs on ubuntu-latest again (main's template pins ubuntu-24.04 only for Playwright 1.56).
-- #26 and #13: each remaining item fixed or closed with why: focus after a busy button, the native file button, check.sh's `rm -rf ui-src/node_modules`, ids and hex, status after Approve, Withdraw, Enable role and Mark as demo.
-Outcomes: each issue's check holds on the real host and in the page tests; the gate runs on ubuntu-latest.
-Touches: attitudes only: `ui-src/`, `ui/` (rebuilt), `.github/workflows/` (the runner line only), `check.sh`, `design/TECHNICAL.md` 10, `tests/`, `factory/tasks/`. Interfaces: none changed.
-
-
 ## Done
 
 ## Deputy decisions
