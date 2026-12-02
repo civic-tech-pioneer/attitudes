@@ -194,6 +194,21 @@ mod tests {
     }
 
     #[test]
+    fn s273_r1_f1_1_matching_source_elsewhere_does_not_confirm() {
+        let mut other = entry(
+            2,
+            "local/rating#rating.item:2",
+            "self",
+            "stated",
+            "agent-assisted:a:1",
+        );
+        other["space"] = json!("elsewhere");
+        other["prov"]["space"] = json!("elsewhere");
+        let data = store(vec![entry(1, ONE, AGENT, "resolved", "p"), other]);
+        assert_eq!(statuses(&data, None), Ok(vec![("a:1".into(), "declined")]));
+    }
+
+    #[test]
     fn s273_1_ac3_other_identity_kinds_and_grants_are_refused() {
         let data = store(vec![]);
         for kinds in [
