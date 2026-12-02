@@ -77,10 +77,20 @@ pub fn history(
                     "agent-assisted:{}",
                     entry["id"].as_str().ok_or("corrupt_store")?
                 );
-                if logs
+                // Only the draft's own stated copy, written after it in the
+                // same space for the same subject and kind, confirms it.
+                let at = logs
                     .iter()
-                    .any(|later| later["prov"]["source"] == source.as_str())
-                {
+                    .position(|e| std::ptr::eq(e, *entry))
+                    .ok_or("corrupt_store")?;
+                if logs[at + 1..].iter().any(|later| {
+                    later["prov"]["source"] == source.as_str()
+                        && later["state"] == "stated"
+                        && later["author"] == "self"
+                        && later["space"] == entry["space"]
+                        && later["subject"] == entry["subject"]
+                        && later["kind"] == entry["kind"]
+                }) {
                     "confirmed"
                 } else {
                     "declined"
