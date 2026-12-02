@@ -4,17 +4,6 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## In flight
 
-### S282: a read costs what it reads (attitudes#35), so a 30-item board keeps working
-
-Sketched 2026-12-02 by Deputy Scissors. Builder codex, reviewer claude. Main line: ST3 (triage, rank 3 in collective-stack) cannot run its 30-item demo until this lands (triage S275 was cut at r2 on it: a board's get runs out of fuel after ~10 ratings, and a second board in the same home fails with no ratings). spec-check 2f0d0e7 (S278 changed TECHNICAL 6, 7, 10 since; this slice changes the storage section only).
-Outcomes:
-1. The fuel of `get` and of a batch read of N subjects grows with what it returns, not with the whole store: a test fills a home with many spaces and thousands of attitudes and shows the same read costs about the same before and after (numbers in the PR).
-2. Triage's scenario holds on the real host: with attitudes from this branch, Alice's 30-item plan, 10+ rated and confirmed items and a few comparisons, and a second board in another space, every triage `get` succeeds (triage S275's `regress_S275_get_after_session.py` and `regress_S275_second_board_opens.py`, run against this branch, or the same steps scripted here).
-3. Writes stay correct under the new layout: every existing C1 contract test, conformance and the agg tests pass unchanged; revocation and withdrawal still remove what they must; a store written before the slice is read (migration, tested) or the PR says why none is needed (TECHNICAL: no space holds real data yet).
-4. design/TECHNICAL.md says how the store is laid out and what a read costs; #35 closes.
-Touches: `logic/` (store), `tests/`, `attitudes-agg/` only if its reads change, design/TECHNICAL.md storage. Not `ui-kit/`, `ui-src/`, `ui/` (S262 in flight). Interfaces: C1 unchanged (no WIT change); the on-disk layout changes, so the foreman's first task is its design, written in TECHNICAL before code depends on it.
-Constraints: no new capability calls; keep the host's state API as watane provides it (sharding over keys, not a new host feature). If the host makes this impossible, BLOCKED with the evidence.
-
 ### S262: the attitudes pages and kit in Drift, the house style (the human, 2026-12-01)
 
 Sketched 2026-12-01 by the attitudes Drift session (deputy role for this slice). Builder claude, reviewer codex. Smaller than the size rule: the human asked for Drift across the app and all mods now, and the kit is the look rating, ranking and deliberation copy. Protects *polish*. `deputy compares` against the Drift design page (https://claude.ai/artifact/KfVzrKiC8cWELAt39CW1zD) and system (https://claude.ai/artifact/RYuTQRvgF9VC58Z6zjaZ5w).
