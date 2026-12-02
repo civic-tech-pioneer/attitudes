@@ -278,7 +278,7 @@ mod tests {
         for (id, error) in [
             ("missing:9", "subject_missing"),
             ("local/rating#rating.item:2", "subject_missing"),
-            ("local/other#thing:3", "not_granted"),
+            ("local/other#thing:3", "not_declared"),
         ] {
             assert_eq!(statuses(&data, Some(&[id.into()])), Err(error.into()));
         }

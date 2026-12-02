@@ -14,6 +14,8 @@ LEAK = 's236-subject-leak'
 
 
 def start():
+    if os.path.exists(os.path.join(ROOT, 'ui-src', 'node_modules')):
+        raise RuntimeError('Remove ui-src/node_modules before conformance.py: watane-dev serve rejects npm executable symlinks')
     process = subprocess.run(['watane-dev', 'serve', '--json', '--dir', FIXTURE], cwd=ROOT, capture_output=True, text=True, check=True)
     response = json.loads(process.stdout.splitlines()[-1])
     if not response['ok']:
