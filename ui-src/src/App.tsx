@@ -12,6 +12,12 @@ type Watane = { call: (name: string, args: unknown) => Promise<Result<unknown>>;
 declare global { interface Window { watane: Watane } }
 
 const displayValue = (value: number[]) => value.map(n => n.toString(16).padStart(2, '0')).join(' ');
+const displayError = (reason: unknown) => {
+  const code = reason instanceof Error ? reason.message : String(reason);
+  return ({ not_granted: 'Access was withdrawn. Reload the space and check its approvals.', not_demo_space: 'Mark this space as a demo before replaying.', role_disabled: 'Enable this role before replaying.', subject_missing: 'That item was not found in this space.', live_attitudes_present: 'This space already has live attitudes; use a separate demo space.' } as Record<string, string>)[code] ?? code.replaceAll('_', ' ');
+};
+const labelKind = (kind: string) => kind.includes('#') ? kind.split('#').at(-1) ?? kind : kind;
+
 
 
 export default function App() {
@@ -49,7 +55,7 @@ export default function App() {
       setLoadedSpace(target);
       setDemoReady(localStorage.getItem(`attitudes-demo:${target}`) === 'true');
       setError('');
-    } catch (reason) { setError(String(reason)); }
+    } catch (reason) { setError(displayError(reason)); }
   };
   const decide = async (id: string, action: 'confirm' | 'drop') => {
     const target = loadedSpace();
@@ -63,7 +69,7 @@ export default function App() {
       if ('err' in result) throw new Error(result.err);
       await refresh();
       setActionStatus(action === 'confirm' ? 'Draft confirmed.' : 'Draft dropped.');
-    } catch (reason) { setError(String(reason)); }
+    } catch (reason) { setError(displayError(reason)); }
     finally { setBusy(false); }
   };
   const toggle = (identity: string, operation: 'reads' | 'writes', kind: string) => {
@@ -86,7 +92,7 @@ export default function App() {
       if ('err' in result) throw new Error(result.err);
       await refresh();
       setActionStatus(action === 'approve' ? `Approved access for ${identity} in ${target}.` : action === 'withdraw' ? `Withdrew access for ${identity} in ${target}.` : `Removed ${identity}.`);
-    } catch (reason) { setError(String(reason)); }
+    } catch (reason) { setError(displayError(reason)); }
     finally { setBusy(false); }
   };
   const changeRole = async (role: Role) => {
@@ -97,7 +103,7 @@ export default function App() {
       const result = await window.watane.call('owner.enable-role', { space: target, identity: role.identity, name: role.name, enabled: !role.enabled });
       if ('err' in result) throw new Error(result.err);
       await refresh();
-    } catch (reason) { setError(String(reason)); }
+    } catch (reason) { setError(displayError(reason)); }
     finally { setBusy(false); }
   };
   const markDemo = async () => {
@@ -111,7 +117,7 @@ export default function App() {
       setDemoReady(enabled);
       localStorage.setItem(`attitudes-demo:${target}`, String(enabled));
       setError('');
-    } catch (reason) { setError(String(reason)); }
+    } catch (reason) { setError(displayError(reason)); }
     finally { setBusy(false); }
   };
   const replayCassette = async () => {
@@ -133,12 +139,12 @@ export default function App() {
       if ('err' in result) throw new Error(result.err);
       setError('');
       setReplayStatus(`Replayed ${item}.`);
-    } catch (reason) { setError(String(reason)); }
+    } catch (reason) { setError(displayError(reason)); }
     finally { setBusy(false); }
   };
   onMount(() => { void refresh(); window.watane.on(event => { if (event.type === 'changed') void refresh(); }); });
   return <main>
-    <header><p class="eyebrow">Attitudes / owner review</p><h1>Confirm drafts</h1><p>Agent proposals count as yours only after you confirm them.</p></header>
+    <header><p class="eyebrow">Attitudes / owner review</p><h1>Attitudes</h1><p>Agent proposals count as yours only after you confirm them.</p></header>
     <section class="controls"><label for="space">Space</label><input id="space" value={space()} onInput={event => { setSpace(event.currentTarget.value); setDemoReady(false); setReplayStatus(''); }} onKeyDown={event => { if (event.key === 'Enter') void refresh(); }} /><button classList={{ pri: drafts().length === 0 }} onClick={() => void refresh()}>Load space</button></section>
     <Show when={loadedSpace() !== space()}><p role="status">Show drafts to load this space before taking action.</p></Show>
     <Show when={error()}><p role="alert" class="error">{error()}</p></Show>
@@ -152,7 +158,7 @@ export default function App() {
       </article>}</For>
     </section>
     <section aria-labelledby="roles-title"><h2 id="roles-title">Agent roles</h2><p>Enable a role for this space to allow it to take work and produce its stated or draft output.</p>
-      <For each={roles()}>{role => <article><h3><VoiceMark voice={`agent:${role.identity}/${role.name}/${role.profile}`} /> {role.name}</h3><p><AuthorVoice author={role.identity} voice={`agent:${role.identity}/${role.name}/${role.profile}`} /> · {role.profile}</p><p>Worklist: {role.worklist} · {role['item-kind']} → {role['output-kind']} · {role.basis} · {role.mode}</p><button disabled={busy() || loadedSpace() !== space()} onClick={() => void changeRole(role)}>{role.enabled ? 'Disable role' : 'Enable role'}</button></article>}</For>
+      <For each={roles()}>{role => <article><h3><VoiceMark voice={`agent:${role.identity}/${role.name}/${role.profile}`} /> {role.name}</h3><p><AuthorVoice author={role.identity} voice={`agent:${role.identity}/${role.name}/${role.profile}`} /></p><p>Worklist: {labelKind(role.worklist)} · {labelKind(role['item-kind'])} → {labelKind(role['output-kind'])} · {role.basis} · {role.mode}</p><button disabled={busy() || loadedSpace() !== space()} onClick={() => void changeRole(role)}>{role.enabled ? 'Disable role' : 'Enable role'}</button></article>}</For>
     </section>
     <section class="demo-card" aria-labelledby="demo-title"><h2 id="demo-title">Demo replay</h2><p>Use a separate space for demos: recorded answers enter its aggregates. Choose the cassette shipped by a capability and an item it created in this space.</p>
       <div class="demo-controls">
@@ -164,8 +170,8 @@ export default function App() {
       <Show when={replayStatus()}><p role="status">{replayStatus()}</p></Show>
     </section>
     <h2>Pending drafts</h2><ul><For each={drafts()}>{(draft, index) => <li><article>
-      <p class="eyebrow">Agent-assisted proposal</p><AuthorVoice author={draft.author} voice={draft.voice} /><h2>{draft.kind}</h2>
-      <dl><dt>Subject</dt><dd><Subject id={draft.subject} title={draft.subject} /></dd><dt>Basis</dt><dd>{draft.basis}</dd><dt>Proposed for</dt><dd><AuthorVoice author={draft.author} voice={draft.voice} /></dd><dt>Source</dt><dd><Provenance capability={draft.prov.capability} source={draft.prov.source} voice={draft.voice} /></dd></dl>
+      <p class="eyebrow">Agent-assisted proposal</p><AuthorVoice author={draft.author} voice={draft.voice} /><h2>{labelKind(draft.kind)}</h2>
+      <dl><dt>Subject</dt><dd><Subject id={draft.subject} title={draft.subject} /></dd><dt>Basis</dt><dd>{draft.basis}</dd><dt>Source</dt><dd><Provenance capability={draft.prov.capability} source={draft.prov.source} voice={draft.voice} /></dd></dl>
       <label for={`value-${draft.id}`}>Value (hex bytes)</label><textarea id={`value-${draft.id}`} rows={2} value={displayValue(draft.value)} onInput={event => setEdits({ ...edits(), [draft.id]: event.currentTarget.value })} />
       <div class="actions"><button disabled={busy() || loadedSpace() !== space()} classList={{ pri: index() === 0 }} onClick={() => void decide(draft.id, 'confirm')}>Confirm</button><button disabled={busy() || loadedSpace() !== space()} onClick={() => void decide(draft.id, 'drop')}>Drop</button></div>
     </article></li>}</For></ul>

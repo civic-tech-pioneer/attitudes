@@ -48,3 +48,10 @@ test('regress_S243_voice_mark_named_for_screen_readers', () => {
   expect(host.querySelector('.kit-voice .kit-voice-mark')?.getAttribute('aria-hidden')).toBe('true');
   dispose();
 });
+
+test('s290_empty_voice_has_no_dangling_separator', () => {
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <AuthorVoice author="Alice" voice="" />, host);
+  expect(host.querySelector('small')?.textContent).toBe('Person');
+  dispose();
+});
