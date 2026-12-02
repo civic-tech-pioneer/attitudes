@@ -395,6 +395,21 @@
       "returns": {
         "err": "subject_missing"
       }
+    },
+    {
+      "call": "api.relay-role",
+      "args": {
+        "space": "demo",
+        "name": "judge",
+        "item": "item:1",
+        "value": [
+          1
+        ],
+        "request": "c8:req-1"
+      },
+      "returns": {
+        "err": "role_missing"
+      }
     }
   ]
 }
