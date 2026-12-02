@@ -28,7 +28,11 @@ export default function App() {
   const [access, setAccess] = createSignal<Access[]>([]);
   const [roles, setRoles] = createSignal<Role[]>([]);
   const [rolesError, setRolesError] = createSignal('');
-  const restoreFocus = (button: HTMLButtonElement) => queueMicrotask(() => { if (button.isConnected) button.focus(); else document.querySelector<HTMLButtonElement>('#space')?.focus(); });
+  const restoreFocus = (button: HTMLButtonElement) => queueMicrotask(() => {
+    const key = button.dataset.focus;
+    const current = key ? Array.from(document.querySelectorAll<HTMLButtonElement>('button[data-focus]')).find(row => row.dataset.focus === key) : null;
+    (current ?? (button.isConnected ? button : document.querySelector<HTMLInputElement>('#space')))?.focus();
+  });
   const [selected, setSelected] = createSignal<Record<string, { reads: string[]; writes: string[] }>>({});
   const [edits, setEdits] = createSignal<Record<string, string>>({});
   const [error, setError] = createSignal('');
@@ -40,13 +44,14 @@ export default function App() {
   const [actionStatus, setActionStatus] = createSignal('');
   const reportError = (reason: unknown) => { setActionStatus(''); setError(displayError(reason)); };
 
-  const refresh = async () => {
+  const refresh = async (background = false) => {
+    const focused = background && document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
     try {
       const target = space().trim();
-      setActionStatus('');
+      if (!background) setActionStatus('');
       if (!target) { reportError('Enter a space name.'); return; }
       setSpace(target);
-      setLoadedSpace(null);
+      if (!background) setLoadedSpace(null);
       const result = await window.watane.call('api.drafts', { space: target });
       if ('err' in result) throw new Error(result.err);
       setDrafts(result.ok as Draft[]);
@@ -64,6 +69,7 @@ export default function App() {
       setLoadedSpace(target);
       setDemoReady(localStorage.getItem(`attitudes-demo:${target}`) === 'true');
       setError('');
+      if (focused) restoreFocus(focused);
     } catch (reason) { reportError(reason); }
   };
   const decide = async (id: string, action: 'confirm' | 'drop', button: HTMLButtonElement) => {
@@ -131,7 +137,7 @@ export default function App() {
     } catch (reason) { reportError(reason); }
     finally { setBusy(false); restoreFocus(button); }
   };
-  const replayCassette = async () => {
+  const replayCassette = async (button: HTMLButtonElement) => {
     const target = loadedSpace();
     const file = cassetteFile();
     const item = demoItem().trim();
@@ -153,9 +159,9 @@ export default function App() {
       setError('');
       setReplayStatus(`Replayed ${item}.`);
     } catch (reason) { reportError(reason); }
-    finally { setBusy(false); }
+    finally { setBusy(false); restoreFocus(button); }
   };
-  onMount(() => { void refresh(); window.watane.on(event => { if (event.type === 'changed') void refresh(); }); });
+  onMount(() => { void refresh(); window.watane.on(event => { if (event.type === 'changed') void refresh(true); }); });
   return <main>
     <header><p class="eyebrow">Attitudes / owner review</p><h1>Attitudes</h1><p>Agent proposals count as yours only after you confirm them.</p></header>
     <section class="controls"><label for="space">Space</label><input id="space" value={space()} onInput={event => { setSpace(event.currentTarget.value); setDemoReady(false); setReplayStatus(''); setActionStatus(''); }} onKeyDown={event => { if (event.key === 'Enter') void refresh(); }} /><button classList={{ pri: drafts().length === 0 }} onClick={() => void refresh()}>Load space</button></section>
@@ -166,11 +172,11 @@ export default function App() {
       <For each={access()}>{row => <article><h3>{row.identity}</h3>
         <p class="eyebrow">Read kinds</p><For each={row['declared-reads']}>{kind => <label class="choice"><input type="checkbox" checked={(selected()[row.identity]?.reads ?? []).includes(kind)} onChange={() => toggle(row.identity, 'reads', kind)} />{kind}</label>}</For>
         <p class="eyebrow">Write kinds</p><For each={row['declared-writes']}>{kind => <label class="choice"><input type="checkbox" checked={(selected()[row.identity]?.writes ?? []).includes(kind)} onChange={() => toggle(row.identity, 'writes', kind)} />{kind}</label>}</For>
-        <div class="actions"><button disabled={busy() || loadedSpace() !== space()} onClick={(event) => void changeAccess(row.identity, 'approve', event.currentTarget)}>Approve selected</button><button disabled={busy() || loadedSpace() !== space()} onClick={(event) => void changeAccess(row.identity, 'withdraw', event.currentTarget)}>Withdraw</button><button disabled={busy() || loadedSpace() !== space()} class="danger" onClick={(event) => void changeAccess(row.identity, 'remove', event.currentTarget)}>Remove declaration</button></div>
+        <div class="actions"><button disabled={busy() || loadedSpace() !== space()} data-focus={`access:${row.identity}:approve`} onClick={(event) => void changeAccess(row.identity, 'approve', event.currentTarget)}>Approve selected</button><button disabled={busy() || loadedSpace() !== space()} data-focus={`access:${row.identity}:withdraw`} onClick={(event) => void changeAccess(row.identity, 'withdraw', event.currentTarget)}>Withdraw</button><button disabled={busy() || loadedSpace() !== space()} class="danger" data-focus={`access:${row.identity}:remove`} onClick={(event) => void changeAccess(row.identity, 'remove', event.currentTarget)}>Remove declaration</button></div>
       </article>}</For>
     </section>
     <section aria-labelledby="roles-title"><h2 id="roles-title">Agent roles</h2><Show when={rolesError()}><p role="alert" class="error">{rolesError()}</p></Show><p>Enable a role for this space to allow it to take work and produce its stated or draft output.</p>
-      <For each={roles()}>{role => <article><h3><VoiceMark voice={`agent:${role.identity}/${role.name}/${role.profile}`} /> {role.name}</h3><p><AuthorVoice author={role.identity} voice={`agent:${role.identity}/${role.name}/${role.profile}`} /></p><p>Worklist: {labelRoleKind(role.worklist, role.identity)} · {labelRoleKind(role['item-kind'], role.identity)} → {labelRoleKind(role['output-kind'], role.identity)} · {role.basis} · {role.mode}</p><button disabled={busy() || loadedSpace() !== space()} onClick={(event) => void changeRole(role, event.currentTarget)}>{role.enabled ? 'Disable role' : 'Enable role'}</button></article>}</For>
+      <For each={roles()}>{role => <article><h3><VoiceMark voice={`agent:${role.identity}/${role.name}/${role.profile}`} /> {role.name}</h3><p><AuthorVoice author={role.identity} voice={`agent:${role.identity}/${role.name}/${role.profile}`} /></p><p>Worklist: {labelRoleKind(role.worklist, role.identity)} · {labelRoleKind(role['item-kind'], role.identity)} → {labelRoleKind(role['output-kind'], role.identity)} · {role.basis} · {role.mode}</p><button disabled={busy() || loadedSpace() !== space()} data-focus={`role:${role.identity}:${role.name}:${role.profile}`} onClick={(event) => void changeRole(role, event.currentTarget)}>{role.enabled ? 'Disable role' : 'Enable role'}</button></article>}</For>
     </section>
     <section class="demo-card" aria-labelledby="demo-title"><h2 id="demo-title">Demo replay</h2><p>Use a separate space for demos: recorded answers enter its aggregates. Choose the cassette shipped by a capability and an item it created in this space.</p>
       <div class="demo-controls">
@@ -178,7 +184,7 @@ export default function App() {
         <div class="demo-field"><label for="demo-item">Item ID (for example, item-kind:1)</label><input id="demo-item" value={demoItem()} onInput={event => setDemoItem(event.currentTarget.value)} /></div>
       </div>
       <div class="demo-actions"><button disabled={busy() || loadedSpace() !== space()} onClick={(event) => void markDemo(event.currentTarget)}>{demoReady() ? 'Unmark demo' : 'Mark as demo'}</button>
-        <button disabled={busy() || loadedSpace() !== space() || !demoReady() || !cassetteFile() || !demoItem().trim()} onClick={() => void replayCassette()}>Replay cassette</button></div>
+        <button disabled={busy() || loadedSpace() !== space() || !demoReady() || !cassetteFile() || !demoItem().trim()} onClick={(event) => void replayCassette(event.currentTarget)}>Replay cassette</button></div>
       <Show when={replayStatus()}><p role="status">{replayStatus()}</p></Show>
     </section>
     <h2>Pending drafts</h2><Show when={drafts().length === 0}><p class="empty">No pending drafts in this space.</p></Show><ul><For each={drafts()}>{(draft, index) => <li><article>
