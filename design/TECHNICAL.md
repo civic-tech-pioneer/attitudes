@@ -224,6 +224,16 @@ another role can take an item while its prior claim is still live.
   Drafts and claims expose only entries whose stored space and kind the caller
   may read. Every reference and batch item is checked against its stored
   space and kind.
+- `history(space, kinds, subjects?) -> list<history-entry>` reads every log
+  entry of the caller's own kinds (a kind whose owner is another identity is
+  refused, `kind_not_owned`; the attitudes page reads any kind), oldest first,
+  with the read checks and omissions of `current`. Each entry carries a
+  status: `current`, `superseded` (a newer stated entry of the same author,
+  voice, subject and kind follows), `retracted` (a retraction follows),
+  `retraction` (the retraction itself, with an empty value and basis), `pending`, `confirmed` or `declined`
+  (a draft; a confirmed draft's stated copy follows with source
+  `agent-assisted:<draft id>`). Statuses are derived from the stored log, which
+  this call did not change (S273: no migration).
 - `basis` is stored as `opinion` or `assessment` and returned by `current`
   and `drafts`. A person's attitude defaults to `opinion` only when the page
   states it; capability and agent calls specify a basis explicitly.

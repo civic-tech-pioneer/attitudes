@@ -322,6 +322,79 @@
       "returns": {
         "err": "not_demo_space"
       }
+    },
+    {
+      "call": "api.history",
+      "args": {
+        "space": "demo",
+        "kinds": [
+          "rating.score"
+        ],
+        "subjects": [
+          "item:1"
+        ]
+      },
+      "returns": {
+        "ok": [
+          {
+            "attitude": {
+              "id": "a:3",
+              "space": "demo",
+              "author": "self",
+              "voice": "self",
+              "subject": "item:1",
+              "kind": "rating.score",
+              "value": [
+                42
+              ],
+              "basis": "opinion",
+              "prov": {
+                "capability": "page",
+                "source": "page",
+                "space": "demo"
+              },
+              "seq": 3,
+              "state": "stated"
+            },
+            "status": "retracted"
+          },
+          {
+            "attitude": {
+              "id": "a:4",
+              "space": "demo",
+              "author": "self",
+              "voice": "self",
+              "subject": "item:1",
+              "kind": "rating.score",
+              "value": [],
+              "basis": "",
+              "prov": {
+                "capability": "page",
+                "source": "retraction",
+                "space": "demo"
+              },
+              "seq": 4,
+              "state": "retracted"
+            },
+            "status": "retraction"
+          }
+        ]
+      }
+    },
+    {
+      "call": "api.history",
+      "args": {
+        "space": "demo",
+        "kinds": [
+          "rating.score"
+        ],
+        "subjects": [
+          "missing:9"
+        ]
+      },
+      "returns": {
+        "err": "subject_missing"
+      }
     }
   ]
 }

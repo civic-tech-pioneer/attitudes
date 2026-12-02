@@ -3,6 +3,7 @@
 wit_bindgen::generate!({ path: "../wit", world: "attitudes", generate_all });
 
 mod access;
+mod history;
 mod roles;
 
 use exports::mods::attitudes::{api, owner};
@@ -561,6 +562,29 @@ impl api::Guest for Mod {
         }
         out.reverse();
         Ok(out)
+    }
+
+    fn history(
+        space: String,
+        kinds: Vec<String>,
+        subjects: Option<Vec<String>>,
+    ) -> Result<Vec<api::HistoryEntry>, String> {
+        let data = load()?;
+        history::history(
+            &data,
+            &caller::identity(),
+            &space,
+            &kinds,
+            subjects.as_deref(),
+        )?
+        .into_iter()
+        .map(|(entry, status)| {
+            Ok(api::HistoryEntry {
+                attitude: api_attitude(&entry)?,
+                status: status.into(),
+            })
+        })
+        .collect()
     }
 
     fn drafts(space: String) -> Result<Vec<api::Attitude>, String> {
