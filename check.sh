@@ -20,6 +20,7 @@ if [ -f logic/Cargo.toml ]; then
 fi
 if [ -f wit/world.wit ]; then
   # Keep npm dependencies outside the mod while watane-dev scans it, then restore them.
+  # The sibling stash stays on the same filesystem, so mv is a rename even on interrupt.
   NODE_MODULES_TEMP=$(mktemp -d ../.attitudes-node-modules.XXXXXX)
   WATANE_HOME=$(mktemp -d); export WATANE_HOME  # never the real home
   AGENT_MOCK_TEMP=$(mktemp -d)

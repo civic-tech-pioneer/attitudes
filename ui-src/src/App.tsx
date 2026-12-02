@@ -113,12 +113,13 @@ export default function App() {
   const changeRole = async (role: Role, button: HTMLButtonElement) => {
     const target = loadedSpace();
     if (!target || target !== space()) return;
+    const enabling = !role.enabled;
     setBusy(true);
     try {
-      const result = await window.watane.call('owner.enable-role', { space: target, identity: role.identity, name: role.name, enabled: !role.enabled });
+      const result = await window.watane.call('owner.enable-role', { space: target, identity: role.identity, name: role.name, enabled: enabling });
       if ('err' in result) throw new Error(result.err);
       await refresh();
-      setActionStatus(role.enabled ? `Disabled role ${role.name} in ${target}.` : `Enabled role ${role.name} in ${target}.`);
+      setActionStatus(enabling ? `Enabled role ${role.name} in ${target}.` : `Disabled role ${role.name} in ${target}.`);
     } catch (reason) { reportError(reason); }
     finally { setBusy(false); restoreFocus(button); }
   };

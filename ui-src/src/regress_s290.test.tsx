@@ -169,7 +169,11 @@ test('ac4_space_input_clears_demo_mark_before_reload', async () => {
 });
 
 test('ac3_role_and_demo_actions_report_success_and_restore_focus', async () => {
-  const { host, dispose } = mount(name => name === 'owner.access' ? { ok: access } : name === 'api.roles' ? { ok: [role] } : { ok: [] });
+  let enabled = false;
+  const { host, dispose } = mount(name => {
+    if (name === 'owner.enable-role') enabled = true;
+    return name === 'owner.access' ? { ok: access } : name === 'api.roles' ? { ok: [{ ...role, enabled }] } : { ok: [] };
+  });
   await vi.waitFor(() => expect(button('Enable role')?.disabled).toBe(false));
   const enable = button('Enable role'); enable.focus(); enable.click();
   await vi.waitFor(() => expect(host.textContent).toContain('Enabled role judge in default.'));
@@ -247,8 +251,11 @@ test('approve_selected_requires_at_least_one_checked_kind', async () => {
 });
 
 test('disable_role_reports_its_result', async () => {
-  const enabledRole = { ...role, enabled: true };
-  const { host, dispose } = mount(name => name === 'api.roles' ? { ok: [enabledRole] } : name === 'owner.access' ? { ok: access } : { ok: [] });
+  let enabled = true;
+  const { host, dispose } = mount(name => {
+    if (name === 'owner.enable-role') enabled = false;
+    return name === 'api.roles' ? { ok: [{ ...role, enabled }] } : name === 'owner.access' ? { ok: access } : { ok: [] };
+  });
   await vi.waitFor(() => expect(button('Disable role')?.disabled).toBe(false));
   button('Disable role').click();
   await vi.waitFor(() => expect(host.textContent).toContain('Disabled role judge in default.'));

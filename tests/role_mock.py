@@ -155,7 +155,7 @@ def main():
                     # S293: role rows keep the same DOM control through an action and its host changed event.
                     browser_page.get_by_role('button', name='Enable role').click()
                     browser_page.get_by_role('button', name='Disable role').wait_for()
-                    browser_page.wait_for_timeout(300)  # let the host changed refresh settle before checking focus
+                    browser_page.get_by_role('status').filter(has_text='Enabled role').wait_for()
                     assert browser_page.evaluate('document.activeElement?.textContent?.trim()') == 'Disable role'
                 finally:
                     browser.close()
