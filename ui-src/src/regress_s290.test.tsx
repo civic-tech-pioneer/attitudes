@@ -189,3 +189,39 @@ test('ac3_withdraw_refusal_does_not_ask_for_approval', async () => {
   expect(host.querySelector('[role="alert"]')?.textContent).not.toContain('Approve');
   dispose();
 });
+
+test('focus_stays_on_role_button_after_toggle', async () => {
+  let enabled = false;
+  const { dispose } = mount(name => {
+    if (name === 'owner.enable-role') { enabled = !enabled; document.body.tabIndex = -1; document.body.focus(); }
+    return name === 'owner.access' ? { ok: access } : name === 'api.roles' ? { ok: [{ ...role, enabled }] } : { ok: [] };
+  });
+  await vi.waitFor(() => expect(button('Enable role')?.disabled).toBe(false));
+  const enable = button('Enable role'); enable.focus(); enable.click();
+  await vi.waitFor(() => expect(button('Disable role')).toBeDefined());
+  await Promise.resolve();
+  expect(document.activeElement?.textContent).toBe('Disable role');
+  dispose();
+});
+
+test('roles_error_clears_after_successful_reload', async () => {
+  let fail = true;
+  const { host, dispose } = mount(name => name === 'api.roles' ? (fail ? { err: 'corrupt_store' } : { ok: [role] }) : name === 'owner.access' ? { ok: access } : { ok: [] });
+  await vi.waitFor(() => expect(host.textContent).toMatch(/roles could not be loaded/i));
+  fail = false; button('Load space').click();
+  await vi.waitFor(() => expect(button('Enable role')).toBeDefined());
+  expect(host.textContent).not.toMatch(/roles could not be loaded/i);
+  dispose();
+});
+
+test('focus_stays_on_access_button_after_approval_refresh', async () => {
+  const { dispose } = mount(name => {
+    if (name === 'owner.approve') { document.body.tabIndex = -1; document.body.focus(); }
+    return name === 'owner.access' ? { ok: access } : { ok: [] };
+  });
+  await vi.waitFor(() => expect(button('Approve selected')?.disabled).toBe(false));
+  button('Approve selected').click();
+  await vi.waitFor(() => expect(button('Approve selected')?.disabled).toBe(false));
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe('Approve selected'));
+  dispose();
+});
