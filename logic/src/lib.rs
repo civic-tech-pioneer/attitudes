@@ -26,6 +26,60 @@ fn load() -> Result<Data, String> {
     }
 }
 
+// State keys encode UTF-8 bytes, so arbitrary subject ids and spaces cannot
+// collide with one another or with the fixed metadata key.
+fn keyed(prefix: &str, value: &str) -> String {
+    use std::fmt::Write;
+    let mut key = String::from(prefix);
+    for byte in value.bytes() {
+        write!(&mut key, "{byte:02x}").expect("writing to String cannot fail");
+    }
+    key
+}
+
+fn decode_state(bytes: &[u8]) -> Result<Data, String> {
+    serde_json::from_slice(bytes).map_err(|_| "corrupt_store".into())
+}
+
+fn read_access() -> Result<Data, String> {
+    match state::get("attitudes-v2-access") {
+        Some(bytes) => decode_state(&bytes),
+        None => load(), // pre-slice homes use v1 until their first write
+    }
+}
+
+fn read_subject(id: &str) -> Result<Option<Data>, String> {
+    if let Some(bytes) = state::get(&keyed("attitudes-v2-subject:", id)) {
+        return decode_state(&bytes).map(Some);
+    }
+    if state::get("attitudes-v2-access").is_some() {
+        return Ok(None);
+    }
+    Ok(array(&load()?, "subjects")?
+        .iter()
+        .find(|s| s["id"] == id)
+        .cloned())
+}
+
+fn read_space(space: &str) -> Result<Data, String> {
+    let Some(bytes) = state::get(&keyed("attitudes-v2-space:", space)) else {
+        if state::get("attitudes-v2-access").is_some() {
+            let mut data = read_access()?;
+            data["subjects"] = json!([]);
+            data["logs"] = json!([]);
+            data["claims"] = json!([]);
+            return Ok(data);
+        }
+        return load();
+    };
+    let mut data = read_access()?;
+    let shard = decode_state(&bytes)?;
+    for field in ["subjects", "logs", "claims"] {
+        data[field] = shard[field].clone();
+    }
+    Ok(data)
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "C1 role attribution and log fields"
@@ -160,6 +214,38 @@ fn recorded_role_attitude(entry: &Data) -> bool {
 fn save(data: &Data) -> Result<(), String> {
     let bytes = serde_json::to_vec(data).map_err(|_| "encode_error".to_string())?;
     state::put("attitudes-v1", &bytes);
+    let mut access = data.clone();
+    access["subjects"] = json!([]);
+    access["logs"] = json!([]);
+    access["claims"] = json!([]);
+    let access_bytes = serde_json::to_vec(&access).map_err(|_| "encode_error")?;
+    state::put("attitudes-v2-access", &access_bytes);
+    let mut spaces = std::collections::BTreeSet::new();
+    for subject in array(data, "subjects")? {
+        let id = str_field(subject, "id")?;
+        let space = str_field(subject, "space")?;
+        spaces.insert(space.to_string());
+        state::put(
+            &keyed("attitudes-v2-subject:", id),
+            &serde_json::to_vec(subject).map_err(|_| "encode_error")?,
+        );
+    }
+    for field in ["logs", "claims"] {
+        for entry in array(data, field)? {
+            spaces.insert(str_field(entry, "space")?.to_string());
+        }
+    }
+    for space in spaces {
+        let shard = json!({
+            "subjects": array(data, "subjects")?.iter().filter(|e| e["space"] == space).collect::<Vec<_>>(),
+            "logs": array(data, "logs")?.iter().filter(|e| e["space"] == space).collect::<Vec<_>>(),
+            "claims": array(data, "claims")?.iter().filter(|e| e["space"] == space).collect::<Vec<_>>(),
+        });
+        state::put(
+            &keyed("attitudes-v2-space:", &space),
+            &serde_json::to_vec(&shard).map_err(|_| "encode_error")?,
+        );
+    }
     Ok(())
 }
 
@@ -221,7 +307,7 @@ fn api_attitude(entry: &Data) -> Result<api::Attitude, String> {
 }
 
 fn authorize(space: &str, kinds: &[String], write: bool) -> Result<(), String> {
-    access::require(&load()?, &caller::identity(), space, kinds, write)
+    access::require(&read_access()?, &caller::identity(), space, kinds, write)
 }
 
 fn now_ms() -> Result<u64, String> {
@@ -563,10 +649,10 @@ impl api::Guest for Mod {
     }
 
     fn get(id: String) -> Result<Option<api::SubjectRecord>, String> {
-        let data = load()?;
-        let Some(s) = array(&data, "subjects")?.iter().find(|s| s["id"] == id) else {
+        let Some(subject) = read_subject(&id)? else {
             return Ok(None);
         };
+        let s = &subject;
         let space = str_field(s, "space")?;
         authorize(space, &[owned(s, "kind")?], false)?;
         Ok(Some(api::SubjectRecord {
@@ -637,7 +723,7 @@ impl api::Guest for Mod {
         subjects: Option<Vec<String>>,
     ) -> Result<Vec<api::Attitude>, String> {
         authorize(&space, &kinds, false)?;
-        let data = load()?;
+        let data = read_space(&space)?;
         if let Some(selected) = &subjects {
             for id in selected {
                 let subject = array(&data, "subjects")?
@@ -688,7 +774,7 @@ impl api::Guest for Mod {
         kinds: Vec<String>,
         subjects: Option<Vec<String>>,
     ) -> Result<Vec<api::HistoryEntry>, String> {
-        let data = load()?;
+        let data = read_space(&space)?;
         history::history(
             &data,
             &caller::identity(),
@@ -708,7 +794,7 @@ impl api::Guest for Mod {
 
     fn drafts(space: String) -> Result<Vec<api::Attitude>, String> {
         authorize(&space, &[], false)?;
-        let data = load()?;
+        let data = read_space(&space)?;
         array(&data, "logs")?
             .iter()
             .filter(|e| e["state"] == "draft" && visible(&data, &caller::identity(), &space, e))
@@ -746,7 +832,7 @@ impl api::Guest for Mod {
 
     fn claims(space: String) -> Result<Vec<api::ClaimRecord>, String> {
         authorize(&space, &[], false)?;
-        let data = load()?;
+        let data = read_space(&space)?;
         let now = now_ms()?;
         array(&data, "claims")?
             .iter()
@@ -984,6 +1070,19 @@ export!(Mod);
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn s282_ac1_keys_do_not_alias_subjects_or_spaces() {
+        assert_ne!(
+            keyed("attitudes-v2-subject:", "a:b"),
+            keyed("attitudes-v2-subject:", "a/b")
+        );
+        assert_ne!(
+            keyed("attitudes-v2-subject:", "a"),
+            keyed("attitudes-v2-space:", "a")
+        );
+        assert_eq!(keyed("attitudes-v2-space:", "é"), "attitudes-v2-space:c3a9");
+    }
     use super::*;
 
     #[test]
