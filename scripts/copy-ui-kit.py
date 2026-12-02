@@ -7,7 +7,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'ui-kit/src'
-FILES = ('index.tsx', 'tokens.css', *[str(path.relative_to(SOURCE)) for path in sorted((SOURCE / 'fonts').iterdir()) if path.is_file()])
+FILES = tuple(str(path.relative_to(SOURCE)) for path in sorted(SOURCE.rglob('*')) if path.is_file())
 
 
 def main():
@@ -18,6 +18,7 @@ def main():
     destination = args.consumer / 'src/kit'
     if args.check:
         changed = [name for name in FILES if not (destination / name).is_file() or (destination / name).read_bytes() != (SOURCE / name).read_bytes()]
+        changed.extend(str(path.relative_to(destination)) for path in destination.rglob('*') if path.is_file() and str(path.relative_to(destination)) not in FILES)
         if changed:
             print('UI kit copy differs: ' + ', '.join(changed), file=sys.stderr)
             return 1

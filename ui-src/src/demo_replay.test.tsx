@@ -9,7 +9,7 @@ const role = { identity: 'local/aggregate-probe', name: 'rater', profile: 'fixtu
 const item = `${kind}:1`;
 const cassette = { identity: role.identity, space: 'default', role: role.name, profile: role.profile, subject: { kind, title: 'Item' }, answer: [41] };
 let dispose: (() => void) | undefined;
-afterEach(() => { dispose?.(); dispose = undefined; document.body.replaceChildren(); });
+afterEach(() => { dispose?.(); dispose = undefined; document.body.replaceChildren(); localStorage.clear(); });
 
 async function setup() {
   const calls: string[] = [];
@@ -24,7 +24,7 @@ async function setup() {
   const button = (text: string) => Array.from(host.querySelectorAll('button')).find(b => b.textContent === text) as HTMLButtonElement;
   await vi.waitFor(() => expect(button('Mark as demo').disabled).toBe(false));
   button('Mark as demo').click();
-  await vi.waitFor(() => expect(button('Demo marked')).toBeDefined());
+  await vi.waitFor(() => expect(button('Unmark demo')).toBeDefined());
   const file = host.querySelector('#cassette') as HTMLInputElement;
   const subject = host.querySelector('#demo-item') as HTMLInputElement;
   const space = host.querySelector('#space') as HTMLInputElement;
@@ -49,6 +49,8 @@ test('valid replay reports its item', async () => {
 test.each([
   ['another space', { ...cassette, space: 'other' }, item],
   ['wrong item kind', cassette, 'other#subject.item:1'],
+  ['wrong cassette subject kind', { ...cassette, subject: { kind: 'other#subject.item', title: 'Item' } }, item],
+  ['wrong role profile', { ...cassette, profile: 'another-profile' }, item],
   ['oversized answer', { ...cassette, answer: Array(4097).fill(1) }, item],
   ['invalid byte', { ...cassette, answer: [256] }, item],
 ])('rejects %s', async (_label, value, subjectId) => {
@@ -58,8 +60,20 @@ test.each([
 });
 
 test('changing space clears demo mark', async () => {
-  const { calls, button, space } = await setup();
+  const { calls, button, replay, space } = await setup();
+  await replay(cassette);
   space.value = 'other'; space.dispatchEvent(new Event('input', { bubbles: true }));
   expect(button('Replay cassette').disabled).toBe(true);
-  expect(calls).not.toContain('owner.replay');
+  expect(calls).toContain('owner.replay');
+  button('Load space').click();
+  await vi.waitFor(() => expect(button('Mark as demo')).toBeDefined());
+  expect(button('Replay cassette').disabled).toBe(true);
+});
+
+test('space change clears replay status', async () => {
+  const { host, replay, space } = await setup();
+  await replay(cassette);
+  expect(host.textContent).toContain(`Replayed ${item}.`);
+  space.value = 'other'; space.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(host.textContent).not.toContain('Replayed');
 });

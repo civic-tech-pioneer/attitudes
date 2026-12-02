@@ -9,9 +9,11 @@ test('regress_S243_owner_page_marks_demo_space_and_replays_cassette', async () =
       ? { ok: [{ identity: 'local/aggregate-probe', name: 'rater', profile: 'fixture-rater', worklist: 'w', 'item-kind': 'i', 'output-kind': 'o', basis: 'assessment', mode: 'stated', enabled: false }] }
       : (name === 'api.drafts' || name === 'owner.access') ? { ok: [] } : { ok: null }, on: () => {} };
   const host = document.createElement('div'); document.body.append(host);
-  render(() => <App />, host); await new Promise(r => setTimeout(r, 50));
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.querySelector('#demo-item')).not.toBeNull());
   const labels = Array.from(host.querySelectorAll('button, input, label')).map(n => n.textContent ?? '').join(' | ');
   expect(labels).toMatch(/demo/i); expect(labels).toMatch(/replay/i);
+  dispose();
 });
 
 test('f1_1_owner_replays_selected_capability_file_for_loaded_demo_space', async () => {
@@ -29,7 +31,7 @@ test('f1_1_owner_replays_selected_capability_file_for_loaded_demo_space', async 
   await vi.waitFor(() => expect(button('Mark as demo').disabled).toBe(false));
   expect(button('Replay cassette').disabled).toBe(true);
   button('Mark as demo').click();
-  await vi.waitFor(() => expect(button('Demo marked')).toBeDefined());
+  await vi.waitFor(() => expect(button('Unmark demo')).toBeDefined());
   const cassette = { identity: 'local/aggregate-probe', space: 'default', role: 'rater', profile: 'fixture-rater', subject: { kind: 'local/aggregate-probe#subject.item', title: 'Item' }, answer: [41] };
   const input = host.querySelector('#cassette') as HTMLInputElement;
   Object.defineProperty(input, 'files', { configurable: true, value: [{ text: async () => JSON.stringify(cassette) }] });

@@ -19,6 +19,11 @@ class CopyUiKitTest(unittest.TestCase):
             target = destination / 'src/kit/index.tsx'
             target.write_text(target.read_text() + '// drift\n')
             self.assertEqual(subprocess.run(command + ['--check'], cwd=ROOT).returncode, 1)
+            target.write_text(target.read_text().removesuffix('// drift\n'))
+            self.assertEqual(subprocess.run(command + ['--check'], cwd=ROOT).returncode, 0)
+            extra = destination / 'src/kit/extra.ts'
+            extra.write_text('export {}')
+            self.assertEqual(subprocess.run(command + ['--check'], cwd=ROOT).returncode, 1)
 
 
 if __name__ == '__main__':

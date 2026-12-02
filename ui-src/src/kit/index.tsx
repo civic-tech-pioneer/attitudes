@@ -17,7 +17,7 @@ export function VoiceMark(props: { voice: string; decorative?: boolean }) {
   return <span class={`kit-voice-mark ${agent() ? 'kit-voice-mark-agent' : 'kit-voice-mark-person'}`} role={props.decorative ? undefined : 'img'} aria-label={props.decorative ? undefined : agent() ? 'Agent voice' : 'Person voice'} aria-hidden={props.decorative ? 'true' : undefined} />;
 }
 export function AuthorVoice(props: { author: string; voice: string }) {
-  return <span class="kit-voice"><VoiceMark voice={props.voice} decorative /><span><strong>{props.author}</strong><small>{props.voice.startsWith('agent:') ? 'Agent voice' : 'Person'} · {props.voice}</small></span></span>;
+  return <span class="kit-voice"><VoiceMark voice={props.voice} decorative /><span><strong>{props.author}</strong><small>{props.voice.startsWith('agent:') ? 'Agent voice' : 'Person'}{props.voice ? ` · ${props.voice}` : ''}</small></span></span>;
 }
 export function LensSwitch(props: Lens & { onChange: (lens: Lens) => void }) {
   return <fieldset class="kit-lens"><legend>Lens</legend>

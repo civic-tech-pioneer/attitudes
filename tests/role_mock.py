@@ -116,42 +116,44 @@ def main():
                     executable_path=str(local_chromium) if local_chromium.is_file() else None,
                     args=['--no-sandbox'] if local_chromium.is_file() else [],
                 )
-                browser_page = browser.new_page()
-                owner_url = next(p['url'] for p in preview['pages'] if urlparse(p['url']).hostname.split('.')[0] == 'attitudes')
-                browser_page.goto(owner_url)
-                browser_page.set_viewport_size({'width': 375, 'height': 800})
-                visual = browser_page.evaluate('''() => {
-                  const button = getComputedStyle(document.querySelector('button:not(.pri)'));
-                  const card = getComputedStyle(document.querySelector('.demo-card'));
-                  const primary = getComputedStyle(document.querySelector('button.pri'));
-                  return { button: [button.backgroundColor, button.borderRadius, button.minHeight, button.fontSize],
-                    primary: primary.backgroundColor, primaries: document.querySelectorAll('button.pri').length,
-                    card: [card.borderColor, card.borderRadius, card.backdropFilter.includes('blur'), card.boxShadow.includes('inset')],
-                    font: getComputedStyle(document.body).fontFamily.split(',')[0],
-                    pageWidth: document.documentElement.scrollWidth, viewportWidth: innerWidth };
-                }''')
-                # S262: Drift. Neutral button 8px, at least 32px high; one accent primary in the page (r1 F1.1); glass card 12px, lit edge.
-                assert visual['button'] == ['rgb(255, 255, 255)', '8px', '36px', '14px'], visual
-                assert visual['primary'] == 'rgb(51, 70, 240)', visual
-                assert visual['primaries'] == 1, visual
-                assert visual['card'] == ['rgba(0, 0, 0, 0)', '12px', True, True], visual
-                assert visual['font'] == 'Geist', visual
-                assert visual['pageWidth'] <= visual['viewportWidth'], visual
-                browser_page.locator('#space').fill(SPACE)
-                browser_page.get_by_role('button', name='Show drafts').click()
-                browser_page.get_by_text('Show drafts to load this space before taking action.').wait_for(state='hidden')
-                assert browser_page.locator('.kit-table-scroll table').count() == 1
-                loaded_width = browser_page.evaluate('''() => ({ page: document.documentElement.scrollWidth, viewport: innerWidth })''')
-                assert loaded_width['page'] <= loaded_width['viewport'], loaded_width
-                assert browser_page.locator('button.pri').count() <= 1
-                browser_page.get_by_role('button', name='Mark as demo').click()
-                browser_page.get_by_role('button', name='Demo marked').wait_for()
-                browser_page.locator('#cassette').set_input_files(str(ROLE / 'cassette.json'))
-                browser_page.locator('#demo-item').fill(item)
-                browser_page.get_by_role('button', name='Replay cassette').click()
-                browser_page.wait_for_timeout(500)
-                assert browser_page.get_by_role('alert').count() == 0, browser_page.get_by_role('alert').all_text_contents()
-                browser.close()
+                try:
+                    browser_page = browser.new_page()
+                    owner_url = next(p['url'] for p in preview['pages'] if urlparse(p['url']).hostname.split('.')[0] == 'attitudes')
+                    browser_page.goto(owner_url)
+                    browser_page.set_viewport_size({'width': 375, 'height': 800})
+                    visual = browser_page.evaluate('''() => {
+                      const button = getComputedStyle(document.querySelector('button:not(.pri)'));
+                      const card = getComputedStyle(document.querySelector('.demo-card'));
+                      const primary = getComputedStyle(document.querySelector('button.pri'));
+                      return { button: [button.backgroundColor, button.borderRadius, button.minHeight, button.fontSize],
+                        primary: primary.backgroundColor, primaries: document.querySelectorAll('button.pri').length,
+                        card: [card.borderColor, card.borderRadius, card.backdropFilter.includes('blur'), card.boxShadow.includes('inset')],
+                        font: getComputedStyle(document.body).fontFamily.split(',')[0],
+                        pageWidth: document.documentElement.scrollWidth, viewportWidth: innerWidth };
+                    }''')
+                    # S262: Drift. Neutral button 8px, at least 32px high; one accent primary in the page (r1 F1.1); glass card 12px, lit edge.
+                    assert visual['button'] == ['rgb(255, 255, 255)', '8px', '36px', '14px'], visual
+                    assert visual['primary'] == 'rgb(51, 70, 240)', visual
+                    assert visual['primaries'] == 1, visual
+                    assert visual['card'] == ['rgba(0, 0, 0, 0)', '12px', True, True], visual
+                    assert visual['font'] == 'Geist', visual
+                    assert visual['pageWidth'] <= visual['viewportWidth'], visual
+                    browser_page.locator('#space').fill(SPACE)
+                    browser_page.get_by_role('button', name='Load space').click()
+                    browser_page.get_by_text('Load space before taking action.').wait_for(state='hidden')
+                    assert browser_page.locator('.kit-table-scroll table').count() == 0
+                    loaded_width = browser_page.evaluate('''() => ({ page: document.documentElement.scrollWidth, viewport: innerWidth })''')
+                    assert loaded_width['page'] <= loaded_width['viewport'], loaded_width
+                    assert browser_page.locator('button.pri').count() <= 1
+                    browser_page.get_by_role('button', name='Mark as demo').click()
+                    browser_page.get_by_role('button', name='Unmark demo').wait_for()
+                    browser_page.locator('#cassette').set_input_files(str(ROLE / 'cassette.json'))
+                    browser_page.locator('#demo-item').fill(item)
+                    browser_page.get_by_role('button', name='Replay cassette').click()
+                    browser_page.get_by_role('status').filter(has_text='Replayed').wait_for()
+                    assert browser_page.get_by_role('alert').count() == 0, browser_page.get_by_role('alert').all_text_contents()
+                finally:
+                    browser.close()
             rows = mcp(preview, 'role-current', {'space': SPACE, 'item': item})
             assert rows == [{'value': CASSETTE['answer'], 'source': 'recorded',
                 'voice': f'agent:{IDENTITY}/rater/fixture-rater', 'state': 'stated',
@@ -176,6 +178,12 @@ def main():
                 'voice': f'agent:{IDENTITY}/rater/fixture-rater', 'state': 'stated',
                 'basis': 'assessment'}], rows  # ac2: C5 session answer became an attitude
             assert all(claim['item'] != item for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
+            second = mcp(preview, 'role-item', {'space': SPACE})
+            assert mcp(preview, 'role-run', {'space': SPACE, 'item': second}) == 'mock-2'
+            page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
+                'identity': IDENTITY, 'name': 'rater', 'enabled': False})
+            assert all(claim['item'] != second for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
+            assert mcp(preview, 'role-complete', {'space': SPACE, 'item': second}) == 'error:role_disabled'
             print('role mock: recorded cassette and C5 session completion passed')
         finally:
             if preview is not None:

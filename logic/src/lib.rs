@@ -99,6 +99,8 @@ fn read_space_with(get: &dyn Fn(&str) -> Option<Vec<u8>>, space: &str) -> Result
         }
         let mut data = load_with(get)?;
         array_mut(&mut data, "subjects")?.retain(|subject| subject["space"] == space);
+        array_mut(&mut data, "logs")?.retain(|entry| entry["space"] == space);
+        array_mut(&mut data, "claims")?.retain(|claim| claim["space"] == space);
         return Ok(data);
     };
     let mut data = read_access_with(get)?;
@@ -107,11 +109,35 @@ fn read_space_with(get: &dyn Fn(&str) -> Option<Vec<u8>>, space: &str) -> Result
         data[field] = shard[field].clone();
     }
     array_mut(&mut data, "subjects")?.retain(|subject| subject["space"] == space);
+    array_mut(&mut data, "logs")?.retain(|entry| entry["space"] == space);
+    array_mut(&mut data, "claims")?.retain(|claim| claim["space"] == space);
     Ok(data)
 }
 
 fn read_space(space: &str) -> Result<Data, String> {
     read_space_with(&state::get, space)
+}
+
+fn require_role_grants(
+    data: &Data,
+    identity: &str,
+    space: &str,
+    role: &Data,
+) -> Result<(), String> {
+    access::require(
+        data,
+        identity,
+        space,
+        &[owned(role, "worklist")?, owned(role, "item_kind")?],
+        false,
+    )?;
+    access::require(
+        data,
+        identity,
+        space,
+        &[owned(role, "worklist")?, owned(role, "output_kind")?],
+        true,
+    )
 }
 
 #[expect(
@@ -131,20 +157,7 @@ fn role_attitude(
     let kind = str_field(role, "output_kind")?.to_string();
     let basis = str_field(role, "basis")?.to_string();
     let mode = str_field(role, "mode")?;
-    access::require(
-        data,
-        identity,
-        space,
-        &[owned(role, "worklist")?, owned(role, "item_kind")?],
-        false,
-    )?;
-    access::require(
-        data,
-        identity,
-        space,
-        &[owned(role, "worklist")?, kind.clone()],
-        true,
-    )?;
+    require_role_grants(data, identity, space, role)?;
     if !array(data, "subjects")?
         .iter()
         .any(|s| s["id"] == item && s["space"] == space && s["kind"] == role["item_kind"])
@@ -205,20 +218,7 @@ fn capability_replay(
     value: Vec<u8>,
 ) -> Result<String, String> {
     let role = roles::enabled(data, identity, space, name)?.clone();
-    access::require(
-        data,
-        identity,
-        space,
-        &[owned(&role, "worklist")?, owned(&role, "item_kind")?],
-        false,
-    )?;
-    access::require(
-        data,
-        identity,
-        space,
-        &[owned(&role, "worklist")?, owned(&role, "output_kind")?],
-        true,
-    )?;
+    require_role_grants(data, identity, space, &role)?;
     if array(data, "logs")?
         .iter()
         .any(|entry| entry["space"] == space && !recorded_role_attitude(entry))
@@ -1197,7 +1197,12 @@ mod tests {
 
     #[test]
     fn s282_ac3_v1_fallback_and_migration() {
-        let data = two_spaces();
+        let mut data = two_spaces();
+        data["logs"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"a:4","space":"a"}));
+        data["claims"] = json!([{"space":"b","item":"x:2"},{"space":"a","item":"x:1"}]);
         let mut store = BTreeMap::from([(
             "attitudes-v1".to_string(),
             serde_json::to_vec(&data).unwrap(),
@@ -1208,7 +1213,18 @@ mod tests {
             read_subject_with(&get, "x:2").unwrap().unwrap()["space"],
             "b"
         );
-        assert_eq!(read_space_with(&get, "b").unwrap()["logs"], data["logs"]);
+        assert_eq!(
+            read_space_with(&get, "b").unwrap()["logs"],
+            json!([data["logs"][0]])
+        );
+        assert_eq!(
+            read_space_with(&get, "b").unwrap()["subjects"],
+            json!([data["subjects"][1]])
+        );
+        assert_eq!(
+            read_space_with(&get, "b").unwrap()["claims"],
+            json!([data["claims"][0]])
+        );
         assert!(asked.borrow().contains(&"attitudes-v1".to_string()));
         drop(get);
         store.extend(shards(&data).unwrap()); // first write migrates the read keys
@@ -1218,7 +1234,14 @@ mod tests {
             read_subject_with(&get, "x:2").unwrap().unwrap()["space"],
             "b"
         );
-        assert_eq!(read_space_with(&get, "b").unwrap()["logs"], data["logs"]);
+        assert_eq!(
+            read_space_with(&get, "b").unwrap()["logs"],
+            json!([data["logs"][0]])
+        );
+        assert_eq!(
+            read_space_with(&get, "b").unwrap()["claims"],
+            json!([data["claims"][0]])
+        );
         assert!(!asked.borrow().contains(&"attitudes-v1".to_string()));
     }
 
@@ -1340,13 +1363,21 @@ mod tests {
     #[test]
     fn s282_space_read_omits_subjects_from_another_space() {
         let mut store: BTreeMap<_, _> = shards(&two_spaces()).unwrap().into_iter().collect();
-        let wrong = json!({"subjects":[{"id":"x:2","space":"b","kind":"k"}],"logs":[],"claims":[]});
+        let wrong = json!({"subjects":[{"id":"x:2","space":"b","kind":"k"}],"logs":[{"id":"a:3","space":"b"}],"claims":[{"space":"b","item":"x:2"}]});
         store.insert(
             keyed("attitudes-v2-space:", "a"),
             serde_json::to_vec(&wrong).unwrap(),
         );
         assert_eq!(
             read_space_with(&|key| store.get(key).cloned(), "a").unwrap()["subjects"],
+            json!([])
+        );
+        assert_eq!(
+            read_space_with(&|key| store.get(key).cloned(), "a").unwrap()["logs"],
+            json!([])
+        );
+        assert_eq!(
+            read_space_with(&|key| store.get(key).cloned(), "a").unwrap()["claims"],
             json!([])
         );
     }
@@ -1474,13 +1505,19 @@ mod tests {
             )
         };
         assert_eq!(probe(&mut quiet), probe(&mut busy));
-        quiet["role_enabled"]["local/delib"]["demo"]["judge"] = json!(true);
-        busy["role_enabled"]["local/delib"]["demo"]["judge"] = json!(true);
         quiet["approvals"]["local/delib"]["demo"]["reads"] = json!([]);
         busy["approvals"]["local/delib"]["demo"]["reads"] = json!([]);
         let denied = |data: &mut Data| {
             capability_replay(data, "local/delib", "demo", "judge", CLAIM, vec![])
         };
+        assert_eq!(denied(&mut quiet), Err("not_granted".into()));
+        assert_eq!(denied(&mut busy), Err("not_granted".into()));
+        quiet["approvals"]["local/delib"]["demo"]["reads"] =
+            json!(["local/delib#delib.todo", "local/delib#delib.claim"]);
+        busy["approvals"]["local/delib"]["demo"]["reads"] =
+            json!(["local/delib#delib.todo", "local/delib#delib.claim"]);
+        quiet["approvals"]["local/delib"]["demo"]["writes"] = json!([]);
+        busy["approvals"]["local/delib"]["demo"]["writes"] = json!([]);
         assert_eq!(denied(&mut quiet), Err("not_granted".into()));
         assert_eq!(denied(&mut busy), Err("not_granted".into()));
     }

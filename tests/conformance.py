@@ -84,6 +84,9 @@ def main():
         assert own_item.startswith(ITEM + ':'), own_item
         assert mcp(preview, 'replay', {'space': demo_space, 'name': 'judge', 'item': own_item}) == 'error:role_disabled'
         page(preview, 'owner.enable-role', {'space': demo_space, 'identity': IDENTITY, 'name': 'judge', 'enabled': True})
+        approve(preview, demo_space, [ITEM, SCORE, WORK], [ITEM, WORK])
+        assert mcp(preview, 'replay', {'space': demo_space, 'name': 'judge', 'item': own_item}) == 'error:not_granted'
+        approve(preview, demo_space, [ITEM, SCORE, WORK], [ITEM, SCORE, WORK])
         assert mcp(preview, 'replay', {'space': demo_space, 'name': 'other', 'item': own_item}) == 'error:role_missing'
         foreign_item = page(preview, 'api.subject', {'space': demo_space, 'kind': ITEM, 'title': 'page item', 'body': '', 'refs': []})
         assert mcp(preview, 'replay', {'space': demo_space, 'name': 'judge', 'item': foreign_item}) == 'error:item_not_owned'
