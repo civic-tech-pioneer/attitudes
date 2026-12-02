@@ -3,7 +3,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { render } from 'solid-js/web';
 import App from './App';
-const access = [{ identity: 'local/rater', 'declared-reads': ['local/rater#rating.score'], 'declared-writes': ['local/rater#rating.score'], 'approved-reads': [], 'approved-writes': [] }];
+const access = [{ identity: 'local/rater', 'declared-reads': ['local/rater#rating.score'], 'declared-writes': ['local/rater#rating.score'], 'approved-reads': ['local/rater#rating.score'], 'approved-writes': [] }];
 const role = { identity: 'local/rater', name: 'judge', profile: 'p', worklist: 'local/rater#rating.todo', 'item-kind': 'local/rater#subject.item', 'output-kind': 'local/rater#rating.score', basis: 'assessment', mode: 'stated', enabled: false };
 const button = (label: string) => Array.from(document.querySelectorAll('button')).find(node => node.textContent === label) as HTMLButtonElement;
 const draft = { id: 'a:1', space: 'default', subject: 'local/rater#subject.item:5', kind: 'local/rater#rating.score', value: [1], basis: 'opinion', author: 'self', voice: 'agent:local/rater', prov: { capability: 'local/rater', source: 'probe' } };
@@ -236,11 +236,31 @@ test('mark_demo_restores_focus_when_browser_blurs_disabled_button', async () => 
 });
 
 test('approve_selected_requires_at_least_one_checked_kind', async () => {
-  const { host, dispose } = mount(name => name === 'owner.access' ? { ok: access } : { ok: [] });
+  const emptySelection = [{ ...access[0], 'approved-reads': [] }];
+  const { host, dispose } = mount(name => name === 'owner.access' ? { ok: emptySelection } : { ok: [] });
   await vi.waitFor(() => expect(host.querySelector('input[type="checkbox"]')).not.toBeNull());
   expect(button('Approve selected').disabled).toBe(true);
   const checkbox = host.querySelector('input[type="checkbox"]') as HTMLInputElement;
   checkbox.click();
   expect(button('Approve selected').disabled).toBe(false);
+  dispose();
+});
+
+test('disable_role_reports_its_result', async () => {
+  const enabledRole = { ...role, enabled: true };
+  const { host, dispose } = mount(name => name === 'api.roles' ? { ok: [enabledRole] } : name === 'owner.access' ? { ok: access } : { ok: [] });
+  await vi.waitFor(() => expect(button('Disable role')?.disabled).toBe(false));
+  button('Disable role').click();
+  await vi.waitFor(() => expect(host.textContent).toContain('Disabled role judge in default.'));
+  dispose();
+});
+
+test('unmark_demo_reports_plain_result', async () => {
+  const { host, dispose } = mount(name => name === 'owner.access' ? { ok: access } : { ok: [] });
+  await vi.waitFor(() => expect(button('Mark as demo')?.disabled).toBe(false));
+  button('Mark as demo').click();
+  await vi.waitFor(() => expect(button('Unmark demo')?.disabled).toBe(false));
+  button('Unmark demo').click();
+  await vi.waitFor(() => expect(host.textContent).toContain('default is no longer a demo.'));
   dispose();
 });

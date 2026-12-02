@@ -385,7 +385,7 @@ not reachable from the owner page after it trims names; Remove revokes their
 approvals in every space.
 Not protected A2.2: a capability could make `api.roles` fail and hide enabled
 roles on the owner page. The page reports the failure and keeps draft and access
-actions available; Withdraw and Remove still clear role enablement.
+actions available; Withdraw and Remove still clear role enablement. A host call that never returns is not covered.
 Not protected R4.3: owner-replayed `recorded` attitudes of any identity do not
 close the capability replay gate; they are not live under section 6.
 Not protected R3.1 (S273): attitudes does not verify the provider of a verdict
@@ -400,5 +400,6 @@ in the space, and it can never be `self`.
   Not protected R4.5: capability replay needs no demo mark; recorded attitudes remain in aggregates.
   Not protected R4.4: a granted capability learns whether other capabilities'
   kinds have live attitudes in an approved space from `live_attitudes_present`.
+Not protected F-AGT-1: `enable-role` binds identity and name, not the declaration shown; a redeclaration between render and click is not protected.
 - **Voice and confirmation (F-AGT-1, F-AGT-2, F-AGT-3).** `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/value.ts`, `ui-src/src/App.tsx`, and `ui/` hold authenticated voice attribution and owner only confirmation.
 - **Aggregate ownership (F-AGG-4).** `logic/src/access.rs` and `wit/attitudes.wit` hold C1 declaration and per-space approval; `attitudes-agg/`, `scripts/copy-agg.py`, and `tests/fixtures/aggregate/logic/src/attitudes_agg/` hold deterministic evaluation and copy integrity. A capability may use only its approved C1 reads.
