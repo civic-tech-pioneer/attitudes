@@ -23,6 +23,8 @@ def main():
     parser.add_argument('--blob', help='pinned Git blob ID, retained after a squash merge')
     parser.add_argument('--check', action='store_true', help='compare the existing copy without writing')
     args = parser.parse_args()
+    if not re.fullmatch(r'[0-9a-f]{7,64}', args.commit):
+        parser.error('commit must be a Git object ID (7 to 64 lowercase hex characters)')
     if not (args.consumer / 'mod.toml').is_file() or not (args.consumer / 'logic/Cargo.toml').is_file():
         parser.error('consumer must be an existing Watane mod with mod.toml and logic/Cargo.toml')
     if args.blob and not re.fullmatch(r'[0-9a-f]{40,64}', args.blob):

@@ -60,7 +60,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0  # copy-agg --check reads its pinned origin commit
+          fetch-depth: 0  # copy-agg --check reads its pinned origin commit or blob
       - name: watane-dev from watane's release (a mod's gate needs it)
         if: needs.scope.outputs.code != 'false' && hashFiles('wit/world.wit') != ''
         env:
