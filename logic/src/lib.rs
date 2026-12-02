@@ -1091,6 +1091,24 @@ mod tests {
             Err("not_granted".into())
         );
         assert_eq!(data["logs"], json!([]));
+        // P1.1: a revoked worklist or item read approval refuses the relay too.
+        for kept in ["local/delib#delib.claim", "local/delib#delib.todo"] {
+            let mut data = judge_store("stated");
+            data["approvals"]["local/delib"]["demo"]["reads"] = json!([kept]);
+            assert_eq!(
+                relay(
+                    &mut data,
+                    "local/delib",
+                    "demo",
+                    "judge",
+                    CLAIM,
+                    vec![1],
+                    "r"
+                ),
+                Err("not_granted".into())
+            );
+            assert_eq!(data["logs"], json!([]));
+        }
     }
 
     #[test]
