@@ -82,3 +82,15 @@ Outcomes (each issue's check; the PR body lists `Fixes #<n>`, or the team closes
 Touches: `logic/` (replay, reads, the grant helper), `ui-src/`, `ui/` (rebuilt), `ui-kit/` only if #26 needs it, `tests/`, `design/TECHNICAL.md` 10. Interfaces: C1 unchanged (its names and semantics stay; consumers rating, ranking, deliberation and triage build against it). `deputy compares` the page changes against the Drift design.
 
 Done 2026-12-02 21:08 (PR #56, squash c3c72776). Digest: an owner-page replay and a role attitude now check the capability's grants before reading; reads no longer pay for other spaces' attitude data; the owner page loads a space by name, explains refusals in plain words (not_granted: approve the needed kinds) and shows a draft's basis once. Builder Codex, reviewer Claude; rounds r1 3/9, r2 0/5 approve (adversary A2.1, A2.2 accepted by the deputy, user-sim outcome-5 items regraded to polish). In flight ~18:50-21:08. Follow-ups #58 (guard: api.roles error + record A2.1/A2.2), #59, #60; #26 and #13 stay open for their listed items.
+
+### S293: upkeep: the owner page after S290 (attitudes#58, #59, #60, #57, #26, #13) (builder Codex)
+
+Upkeep; exempt from the size rule. One PR, `Fixes #n` per issue it closes; an item left open gets a one-line reason in the PR body.
+- Guard first: #58 a failed `api.roles` call is shown as an error and never locks the page; write the deputy's accepted A2.1 and A2.2 into design/TECHNICAL.md section 10 next to R4.2.
+- #59 a file that is not a cassette says so in plain words (the review's red test).
+- #60 the S290 r2 polish (pin three lines with the review's tests, `displayError` details, #26's accounting).
+- #57 bump Playwright so the gate runs on ubuntu-latest again (main's template pins ubuntu-24.04 only for Playwright 1.56).
+- #26 and #13: each remaining item fixed or closed with why: focus after a busy button, the native file button, check.sh's `rm -rf ui-src/node_modules`, ids and hex, status after Approve, Withdraw, Enable role and Mark as demo.
+Outcomes: each issue's check holds on the real host and in the page tests; the gate runs on ubuntu-latest.
+Touches: attitudes only: `ui-src/`, `ui/` (rebuilt), `.github/workflows/` (the runner line only), `check.sh`, `design/TECHNICAL.md` 10, `tests/`, `factory/tasks/`. Interfaces: none changed.
+Digest: the owner page keeps focus on the same control through host changed events (keyed rows), reports each action's result (Enable/Disable role names the action taken), never locks on a failed api.roles, and shows plain errors for a non-cassette file. Builder Codex, reviewer Claude, 4 rounds (2/3, 2/4, 1/3, 0/0); deputy rulings: keyed rows, no event-time focus restore; accepted risks in TECHNICAL 10 (enable-role binds a name; a never-returning call); draft-edit reset and checkbox re-tick -> #63. Merged attitudes#62 (rebase e688db92) 2026-12-02 23:42, ~2.5 h in flight.
