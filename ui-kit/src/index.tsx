@@ -1,6 +1,8 @@
 /** Shared capability presentation components, owned by design/TECHNICAL.md section 6. */
 import { For, Show } from 'solid-js';
 import './tokens.css';
+import geistLicence from './fonts/Geist-OFL.txt?url';
+import spaceMonoLicence from './fonts/SpaceMono-OFL.txt?url';
 
 export type Lens = { voices: 'people' | 'agents' | 'both'; basis: 'opinion' | 'assessment' | 'both' };
 export type WorkItem = { subject: string; need: string; reason: string; priority: number };
@@ -34,4 +36,7 @@ export function AttitudeTable(props: { rows: AttitudeRow[] }) {
 }
 export function InsideView(props: { nodes: AggregateNode[] }) {
   return <section class="kit-inside" aria-label="Inside view"><h2>Inside view</h2><ul><For each={props.nodes}>{node => <li><strong>{node.label}</strong><Show when={node.reads.length}> ← {node.reads.join(', ')}</Show></li>}</For></ul></section>;
+}
+export function FontCredits() {
+  return <p class="kit-credits">Fonts: Geist (<a href={geistLicence}>SIL OFL</a>) and Space Mono (<a href={spaceMonoLicence}>SIL OFL</a>).</p>;
 }
