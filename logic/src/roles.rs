@@ -326,6 +326,21 @@ mod tests {
     #[test]
     fn s278_ac2_role_slugs_have_a_bounded_alphanumeric_start() {
         let mut data = json!({"declarations":{"local/rating":{"reads":["local/rating#rating.todo","local/rating#rating.item"],"writes":["local/rating#rating.todo","local/rating#rating.score"]}}});
+        let edge = "x".repeat(64);
+        assert_eq!(
+            declare(
+                &mut data,
+                "local/rating",
+                &edge,
+                &edge,
+                "local/rating#rating.todo",
+                "local/rating#rating.item",
+                "local/rating#rating.score",
+                "assessment",
+                "stated"
+            ),
+            Ok(())
+        );
         for bad in ["-rater".to_string(), "x".repeat(65)] {
             assert_eq!(
                 declare(

@@ -78,7 +78,7 @@ def main():
         # S273: a relayed judge verdict lands in the consumer's enabled judge role voice.
         assert mcp(preview, 'role-declare') is True
         demo_space = 's278-capability-demo'
-        assert mcp(preview, 'replay', {'space': demo_space, 'name': 'judge', 'item': subject}) == 'error:subject_missing'
+        assert mcp(preview, 'replay', {'space': demo_space, 'name': 'judge', 'item': subject}) == 'error:role_disabled'
         approve(preview, demo_space, [ITEM, SCORE, WORK], [ITEM, SCORE, WORK])
         own_item = mcp(preview, 'make-item', {'space': demo_space})
         assert own_item.startswith(ITEM + ':'), own_item
@@ -89,6 +89,7 @@ def main():
         assert mcp(preview, 'replay', {'space': demo_space, 'name': 'judge', 'item': foreign_item}) == 'error:item_not_owned'
         replayed = mcp(preview, 'replay', {'space': demo_space, 'name': 'judge', 'item': own_item})
         assert replayed.startswith('a:'), replayed
+        assert page(preview, 'api.claims', {'space': demo_space}) == []
         replay_rows = page(preview, 'api.current', {'space': demo_space, 'kinds': [SCORE], 'subjects': [own_item]})
         assert len(replay_rows) == 1 and replay_rows[0]['id'] == replayed and replay_rows[0]['prov']['source'] == 'recorded'
         assert mcp(preview, 'replay', {'space': demo_space, 'name': 'judge', 'item': own_item}).startswith('a:')

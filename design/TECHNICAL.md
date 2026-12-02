@@ -42,6 +42,8 @@ A subject is immutable. A changed title is a new attitude of kind
 `subject.title` by its author, so wording disagreements stay visible.
 
 R1.2 accepted risk: the single 4 MiB JSON state value limits growth and JSON number arrays expand byte values about 3–4 times; this is sufficient for ST1/ST2.
+Known limit: `api.get` loads that whole state value, so a consumer's fuel cost
+grows with the total store size even when it reads one subject (#35).
 
 ## 3. Attitudes
 
@@ -142,16 +144,19 @@ refused, and older claims beyond that horizon are inactive. Disabling a role rel
 a pre-redeclare session may finish under its saved declaration only while enabled.
 Withdrawal clears the capability's claims in that space; removal clears all its claims.
 
-Known limit R1.1: `run-role` starts its C5 session before saving the claim;
+Known limit R5.1: `run-role` starts its C5 session before saving the claim;
 a storage error can leave a session without a claim.
-Known limit R1.2: completion reads at most 256 transcript entries and uses
+Known limit R5.2: completion reads at most 256 transcript entries and uses
 the last agent message in them; a longer or multi-turn session may not use
 its final answer. Roles here start one tool-less input.
-Known limit R2.2: if the host clock steps backward by more than the TTL,
+Known limit R5.3: if the host clock steps backward by more than the TTL,
 another role can take an item while its prior claim is still live.
-Known limit R3.1: a changed re-declaration disables a role but retains its
+Known limit R5.4: a changed re-declaration disables a role but retains its
 claims. Those items can block people and other roles for up to the claim TTL
 (at most one hour), unless the owner disables the role.
+Known limit R5.5: capability replay ignores live claims, so it may seed an
+item another role has claimed in an otherwise empty demo space; the result
+remains labelled `recorded`.
 
 ## 6. Pages
 
@@ -192,11 +197,13 @@ claims. Those items can block people and other roles for up to the claim TTL
   role runs, and a recorded cassette of agent answers, so the demo also
   runs in a preview with no agent plan (`spec/FUNCTIONAL.md` F-MAKE-4).
   A capability's page calls `api.replay` for an item it made, using its own
-  enabled, declared role in a space with no live attitude. C1 checks the same
+  enabled, declared role in a space with no live attitude. Here, a live
+  attitude is a log entry that C1 did not stamp as `recorded` through role
+  replay, including drafts and retractions, regardless of a caller-supplied
+  source. C1 checks the same
   read and write grants as role completion, stamps `recorded`, and opens no
-  session. A live attitude is any log entry not stamped by role replay as
-  `recorded`; once one arrives, capability replay is refused. The owner may
-  also mark a space as a demo space before replay. The owner page then
+  session. Once a live attitude arrives, capability replay is refused.
+  Separately, the owner may mark a space as a demo space. The owner page then
   lets the participant pick the capability's shipped cassette file and enter
   the id of an item that capability made in the space. The page replays the
   cassette through C1, which accepts it only in that
@@ -218,7 +225,8 @@ claims. Those items can block people and other roles for up to the claim TTL
   may declare reads of any kind; approval still applies per identity and space
   (D001).
   R1.1 accepted risk under F-SAF-1: a later mod or update using the same
-  `local/<slug>` or `<publisher>/<slug>` identity inherits its existing approvals.
+  `local/<slug>` or `<publisher>/<slug>` identity inherits its existing approvals
+  and agent voice.
 - The attitudes page calls `owner.access(space)`, `owner.approve(space,
   identity, reads, writes)`, `owner.withdraw(space, identity)` and
   `owner.remove(identity)`. Removal deletes the declaration and its approvals
@@ -258,6 +266,9 @@ claims. Those items can block people and other roles for up to the claim TTL
   space. The space must hold no live attitude. The result is a role attitude
   with `recorded` provenance; no session opens. `owner.demo-space`,
   `owner.replay`, and `owner.enable-role` remain page-only owner calls.
+  Makers handle `live_attitudes_present`, `item_not_owned`, `subject_missing`,
+  `role_missing`, `role_disabled`, `not_declared`, `not_granted`,
+  `caller_not_mod`, and `value_too_large` as errors.
 - `basis` is stored as `opinion` or `assessment` and returned by `current`
   and `drafts`. A person's attitude defaults to `opinion` only when the page
   states it; capability and agent calls specify a basis explicitly.
@@ -283,13 +294,12 @@ cannot declare C1 kinds or receive C1 grants directly.
 
 A maker imports C1's `api` and `changes` interfaces. Its capability mod calls
 `draft` with its own `agent:<identity>` voice. On the attitudes page, the
-participant's confirmation creates a stated `self` attitude and retains the
-draft's provenance. The maker does not import `mods:attitudes/owner`; that
+participant's confirmation creates a stated `self` attitude, keeps the draft's
+capability and space, and sets `prov.source` to `agent-assisted:<draft id>`.
+The maker does not import `mods:attitudes/owner`; that
 interface is for the attitudes page and requires a separate grant.
 
-R3.1 accepted risk: a later mod under the same identity inherits existing
-approvals and its agent voice. R3.2 accepted risk: a participant can still
-confirm a draft after its capability's grant is withdrawn or its declaration
+R3.2 accepted risk: a participant can still confirm a draft after its capability's grant is withdrawn or its declaration
 is removed; `prov.capability` preserves its origin.
 
 An approval is authority for the immediate caller. In a chain such as triage
@@ -356,13 +366,15 @@ What sharing needs from watane, each a V7 ask:
 
 ## 10. Security boundaries
 
-Not protected R1.3: the owner may deliberately mark a space containing live
+Not protected R4.1: the owner may deliberately mark a space containing live
 attitudes as a demo. Its recorded and live attitudes then enter the same
 aggregates; the replay remains labelled `recorded`.
-Not protected R2.1: an owner-picked cassette can name another capability's role;
+Not protected R4.2: an owner-picked cassette can name another capability's role;
 the owner can replay it in a space they marked demo, using a file they chose.
 Capability replay is confined to its own created item and enabled role in a
 space without live attitudes.
+Not protected R4.3: owner-replayed `recorded` attitudes of any identity do not
+close the capability replay gate; they are not live under section 6.
 Not protected R3.1 (S273): attitudes does not verify the provider of a verdict
 relayed through `relay-role`, nor its request id. The relaying capability
 answers for both; the voice is in that capability's own namespace
@@ -371,5 +383,7 @@ in the space, and it can never be `self`.
 
 - **Caller grants (F-SAF-1).** `logic/src/access.rs`, `logic/src/history.rs`, `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/App.tsx`, and `ui/` hold the declaration, approval, read and write restrictions. A change to these files must retain per identity and per space enforcement.
 - **Demo replay gate (F-SHW-1).** `logic/src/lib.rs`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, and `tests/fixtures/consumer/` hold the capability's own-item, own-role, enabled-role, no-live-attitude checks and the `recorded` stamp. Owner replay is a separate page-only path.
+  Not protected R4.4: a granted capability learns whether other capabilities'
+  kinds have live attitudes in an approved space from `live_attitudes_present`.
 - **Voice and confirmation (F-AGT-1, F-AGT-2, F-AGT-3).** `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/value.ts`, `ui-src/src/App.tsx`, and `ui/` hold authenticated voice attribution and owner only confirmation.
 - **Aggregate ownership (F-AGG-4).** `logic/src/access.rs` and `wit/attitudes.wit` hold C1 declaration and per-space approval; `attitudes-agg/`, `scripts/copy-agg.py`, and `tests/fixtures/aggregate/logic/src/attitudes_agg/` hold deterministic evaluation and copy integrity. A capability may use only its approved C1 reads.

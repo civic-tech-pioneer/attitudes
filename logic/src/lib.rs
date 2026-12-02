@@ -116,6 +116,21 @@ fn capability_replay(
     item: &str,
     value: Vec<u8>,
 ) -> Result<String, String> {
+    let role = roles::enabled(data, identity, space, name)?.clone();
+    access::require(
+        data,
+        identity,
+        space,
+        &[owned(&role, "worklist")?, owned(&role, "item_kind")?],
+        false,
+    )?;
+    access::require(
+        data,
+        identity,
+        space,
+        &[owned(&role, "worklist")?, owned(&role, "output_kind")?],
+        true,
+    )?;
     if array(data, "logs")?
         .iter()
         .any(|entry| entry["space"] == space && !recorded_role_attitude(entry))
@@ -129,7 +144,6 @@ fn capability_replay(
     if subject["origin"]["capability"] != identity {
         return Err("item_not_owned".into());
     }
-    let role = roles::enabled(data, identity, space, name)?.clone();
     role_attitude(data, space, identity, name, item, &role, value, "recorded")
 }
 
@@ -995,6 +1009,8 @@ mod tests {
         assert!(!valid_claim_ttl(0));
         assert!(!valid_claim_ttl(MAX_CLAIM_TTL_MS + 1));
         assert!(!claim_active(&json!({"expires": u64::MAX}), 1_000));
+        assert!(claim_active(&json!({"expires": MAX_CLAIM_TTL_MS}), 0));
+        assert!(!claim_active(&json!({"expires": MAX_CLAIM_TTL_MS + 1}), 0));
     }
 
     #[test]
@@ -1054,9 +1070,25 @@ mod tests {
             "value":[1],"basis":"opinion","prov":{"capability":"page","space":"demo","source":"page"},
             "seq":4,"state":"stated"}));
         let probe = |data: &mut Data| {
-            capability_replay(data, "local/spy", "demo", "x", "local/spy#spy.item:1", vec![])
+            capability_replay(
+                data,
+                "local/spy",
+                "demo",
+                "x",
+                "local/spy#spy.item:1",
+                vec![],
+            )
         };
         assert_eq!(probe(&mut quiet), probe(&mut busy));
+        quiet["role_enabled"]["local/delib"]["demo"]["judge"] = json!(true);
+        busy["role_enabled"]["local/delib"]["demo"]["judge"] = json!(true);
+        quiet["approvals"]["local/delib"]["demo"]["reads"] = json!([]);
+        busy["approvals"]["local/delib"]["demo"]["reads"] = json!([]);
+        let denied = |data: &mut Data| {
+            capability_replay(data, "local/delib", "demo", "judge", CLAIM, vec![])
+        };
+        assert_eq!(denied(&mut quiet), Err("not_granted".into()));
+        assert_eq!(denied(&mut busy), Err("not_granted".into()));
     }
 
     #[test]
@@ -1077,6 +1109,18 @@ mod tests {
             &json!({"prov":{"capability":"local/delib","source":"recorded"},
             "voice":"agent:local/delib"})
         ));
+        assert!(!recorded_role_attitude(
+            &json!({"prov":{"capability":"local/delib","source":"relay:c8:1"},
+            "voice":"agent:local/delib/judge/careful"})
+        ));
+        data["logs"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"space":"elsewhere","prov":{"source":"live"}}));
+        assert_eq!(
+            capability_replay(&mut data, "local/delib", "demo", "judge", CLAIM, vec![8]),
+            Ok("a:7".into())
+        );
         data["logs"]
             .as_array_mut()
             .unwrap()
