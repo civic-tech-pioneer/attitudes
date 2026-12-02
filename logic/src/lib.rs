@@ -1045,6 +1045,21 @@ mod tests {
     const CLAIM: &str = "local/delib#delib.claim:1";
 
     #[test]
+    fn adv_s278_ungranted_replay_probes_live_attitudes() {
+        // local/spy has no declaration, no grant and no role in "demo".
+        let mut quiet = judge_store("stated");
+        let mut busy = judge_store("stated");
+        busy["logs"].as_array_mut().unwrap().push(json!({"id":"a:4","space":"demo",
+            "subject":CLAIM,"kind":"local/delib#delib.impression","author":"self","voice":"self",
+            "value":[1],"basis":"opinion","prov":{"capability":"page","space":"demo","source":"page"},
+            "seq":4,"state":"stated"}));
+        let probe = |data: &mut Data| {
+            capability_replay(data, "local/spy", "demo", "x", "local/spy#spy.item:1", vec![])
+        };
+        assert_eq!(probe(&mut quiet), probe(&mut busy));
+    }
+
+    #[test]
     fn s278_ac1_ac2_capability_replay_gate() {
         let mut data = judge_store("stated");
         data["subjects"][0]["origin"] = json!({"capability":"local/delib","space":"demo"});
