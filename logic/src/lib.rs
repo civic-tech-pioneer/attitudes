@@ -26,58 +26,89 @@ fn load() -> Result<Data, String> {
     }
 }
 
-// State keys encode UTF-8 bytes, so arbitrary subject ids and spaces cannot
-// collide with one another or with the fixed metadata key.
+// Keep every host key below 1024 bytes. Short names retain their exact
+// UTF-8 encoding; long names carry a fixed-size digest and a readable prefix.
 fn keyed(prefix: &str, value: &str) -> String {
-    use std::fmt::Write;
-    let mut key = String::from(prefix);
-    for byte in value.bytes() {
-        write!(&mut key, "{byte:02x}").expect("writing to String cannot fail");
+    let encoded: String = value.bytes().map(|byte| format!("{byte:02x}")).collect();
+    if prefix.len() + encoded.len() <= 1024 {
+        return format!("{prefix}{encoded}");
     }
-    key
+    // Two independent FNV-1a streams make a 128-bit suffix. The prefix also
+    // distinguishes names with different beginnings.
+    let mut first = 0xcbf29ce484222325_u64;
+    let mut second = 0x84222325cbf29ce4_u64;
+    for byte in value.bytes() {
+        first = (first ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+        second = (second ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+    }
+    format!("{prefix}{}{first:016x}{second:016x}", &encoded[..480])
 }
 
 fn decode_state(bytes: &[u8]) -> Result<Data, String> {
     serde_json::from_slice(bytes).map_err(|_| "corrupt_store".into())
 }
 
-fn read_access() -> Result<Data, String> {
-    match state::get("attitudes-v2-access") {
+fn load_with(get: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Data, String> {
+    match get("attitudes-v1") {
+        None => Ok(
+            json!({"next": 1, "subjects": [], "logs": [], "claims": [], "declarations": {}, "approvals": {}}),
+        ),
         Some(bytes) => decode_state(&bytes),
-        None => load(), // pre-slice homes use v1 until their first write
     }
 }
 
-fn read_subject(id: &str) -> Result<Option<Data>, String> {
-    if let Some(bytes) = state::get(&keyed("attitudes-v2-subject:", id)) {
+fn read_access_with(get: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Data, String> {
+    match get("attitudes-v2-access") {
+        Some(bytes) => decode_state(&bytes),
+        None => load_with(get), // pre-slice homes use v1 until their first write
+    }
+}
+
+fn read_access() -> Result<Data, String> {
+    read_access_with(&state::get)
+}
+
+fn read_subject_with(
+    get: &dyn Fn(&str) -> Option<Vec<u8>>,
+    id: &str,
+) -> Result<Option<Data>, String> {
+    if let Some(bytes) = get(&keyed("attitudes-v2-subject:", id)) {
         return decode_state(&bytes).map(Some);
     }
-    if state::get("attitudes-v2-access").is_some() {
+    if get("attitudes-v2-access").is_some() {
         return Ok(None);
     }
-    Ok(array(&load()?, "subjects")?
+    Ok(array(&load_with(get)?, "subjects")?
         .iter()
         .find(|s| s["id"] == id)
         .cloned())
 }
 
-fn read_space(space: &str) -> Result<Data, String> {
-    let Some(bytes) = state::get(&keyed("attitudes-v2-space:", space)) else {
-        if state::get("attitudes-v2-access").is_some() {
-            let mut data = read_access()?;
+fn read_subject(id: &str) -> Result<Option<Data>, String> {
+    read_subject_with(&state::get, id)
+}
+
+fn read_space_with(get: &dyn Fn(&str) -> Option<Vec<u8>>, space: &str) -> Result<Data, String> {
+    let Some(bytes) = get(&keyed("attitudes-v2-space:", space)) else {
+        if get("attitudes-v2-access").is_some() {
+            let mut data = read_access_with(get)?;
             data["subjects"] = json!([]);
             data["logs"] = json!([]);
             data["claims"] = json!([]);
             return Ok(data);
         }
-        return load();
+        return load_with(get);
     };
-    let mut data = read_access()?;
+    let mut data = read_access_with(get)?;
     let shard = decode_state(&bytes)?;
     for field in ["subjects", "logs", "claims"] {
         data[field] = shard[field].clone();
     }
     Ok(data)
+}
+
+fn read_space(space: &str) -> Result<Data, String> {
+    read_space_with(&state::get, space)
 }
 
 #[expect(
@@ -211,40 +242,57 @@ fn recorded_role_attitude(entry: &Data) -> bool {
             .is_some_and(|voice| voice.starts_with(&format!("agent:{identity}/")))
 }
 
-fn save(data: &Data) -> Result<(), String> {
-    let bytes = serde_json::to_vec(data).map_err(|_| "encode_error".to_string())?;
-    state::put("attitudes-v1", &bytes);
+fn shards(data: &Data) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut out = vec![(
+        "attitudes-v1".to_string(),
+        serde_json::to_vec(data).map_err(|_| "encode_error")?,
+    )];
     let mut access = data.clone();
     access["subjects"] = json!([]);
     access["logs"] = json!([]);
     access["claims"] = json!([]);
-    let access_bytes = serde_json::to_vec(&access).map_err(|_| "encode_error")?;
-    state::put("attitudes-v2-access", &access_bytes);
-    let mut spaces = std::collections::BTreeSet::new();
+    out.push((
+        "attitudes-v2-access".to_string(),
+        serde_json::to_vec(&access).map_err(|_| "encode_error")?,
+    ));
+    let mut spaces: std::collections::BTreeMap<String, Data> = std::collections::BTreeMap::new();
     for subject in array(data, "subjects")? {
         let id = str_field(subject, "id")?;
         let space = str_field(subject, "space")?;
-        spaces.insert(space.to_string());
-        state::put(
-            &keyed("attitudes-v2-subject:", id),
-            &serde_json::to_vec(subject).map_err(|_| "encode_error")?,
-        );
+        out.push((
+            keyed("attitudes-v2-subject:", id),
+            serde_json::to_vec(subject).map_err(|_| "encode_error")?,
+        ));
+        spaces
+            .entry(space.to_string())
+            .or_insert_with(|| json!({"subjects":[], "logs":[], "claims":[]}))["subjects"]
+            .as_array_mut()
+            .ok_or("corrupt_store")?
+            .push(subject.clone());
     }
     for field in ["logs", "claims"] {
         for entry in array(data, field)? {
-            spaces.insert(str_field(entry, "space")?.to_string());
+            let space = str_field(entry, "space")?;
+            spaces
+                .entry(space.to_string())
+                .or_insert_with(|| json!({"subjects":[], "logs":[], "claims":[]}))[field]
+                .as_array_mut()
+                .ok_or("corrupt_store")?
+                .push(entry.clone());
         }
     }
-    for space in spaces {
-        let shard = json!({
-            "subjects": array(data, "subjects")?.iter().filter(|e| e["space"] == space).collect::<Vec<_>>(),
-            "logs": array(data, "logs")?.iter().filter(|e| e["space"] == space).collect::<Vec<_>>(),
-            "claims": array(data, "claims")?.iter().filter(|e| e["space"] == space).collect::<Vec<_>>(),
-        });
-        state::put(
-            &keyed("attitudes-v2-space:", &space),
-            &serde_json::to_vec(&shard).map_err(|_| "encode_error")?,
-        );
+    for (space, shard) in spaces {
+        out.push((
+            keyed("attitudes-v2-space:", &space),
+            serde_json::to_vec(&shard).map_err(|_| "encode_error")?,
+        ));
+    }
+    Ok(out)
+}
+
+fn save(data: &Data) -> Result<(), String> {
+    for (key, bytes) in shards(data)? {
+        state::put(&key, &bytes);
     }
     Ok(())
 }
@@ -1070,9 +1118,29 @@ export!(Mod);
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
+
+    fn recording<'a>(
+        store: &'a BTreeMap<String, Vec<u8>>,
+        asked: &'a RefCell<Vec<String>>,
+    ) -> impl Fn(&str) -> Option<Vec<u8>> + 'a {
+        move |key| {
+            asked.borrow_mut().push(key.to_string());
+            store.get(key).cloned()
+        }
+    }
+
+    fn two_spaces() -> Data {
+        json!({"next":4,
+            "subjects":[{"id":"x:1","space":"a","kind":"k"},{"id":"x:2","space":"b","kind":"k"}],
+            "logs":[{"id":"a:3","space":"b","subject":"x:2","kind":"k","state":"stated"}],
+            "claims":[],"declarations":{},"approvals":{}})
+    }
 
     #[test]
-    fn s282_ac1_keys_do_not_alias_subjects_or_spaces() {
+    fn s282_keys_are_unambiguous_and_bounded() {
         assert_ne!(
             keyed("attitudes-v2-subject:", "a:b"),
             keyed("attitudes-v2-subject:", "a/b")
@@ -1082,8 +1150,141 @@ mod tests {
             keyed("attitudes-v2-space:", "a")
         );
         assert_eq!(keyed("attitudes-v2-space:", "é"), "attitudes-v2-space:c3a9");
+        assert!(keyed("attitudes-v2-space:", &"s".repeat(510)).len() <= 1024);
+        assert_ne!(
+            keyed("attitudes-v2-space:", &format!("{}a", "s".repeat(510))),
+            keyed("attitudes-v2-space:", &format!("{}b", "s".repeat(510)))
+        );
     }
-    use super::*;
+
+    #[test]
+    fn s282_ac1_subject_fetches_only_its_key_and_access() {
+        let store: BTreeMap<_, _> = shards(&two_spaces()).unwrap().into_iter().collect();
+        let asked = RefCell::new(Vec::new());
+        let subject = read_subject_with(&recording(&store, &asked), "x:1")
+            .unwrap()
+            .unwrap();
+        assert_eq!(subject["space"], "a");
+        assert_eq!(asked.into_inner(), [keyed("attitudes-v2-subject:", "x:1")]);
+    }
+
+    #[test]
+    fn s282_ac2_space_fetches_only_its_shard_and_access() {
+        let data = two_spaces();
+        let store: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
+        let asked = RefCell::new(Vec::new());
+        let read = read_space_with(&recording(&store, &asked), "a").unwrap();
+        assert_eq!(read["subjects"], json!([data["subjects"][0]]));
+        assert_eq!(read["logs"], json!([]));
+        assert_eq!(
+            asked.into_inner(),
+            [
+                keyed("attitudes-v2-space:", "a"),
+                "attitudes-v2-access".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn s282_ac3_v1_fallback_and_migration() {
+        let data = two_spaces();
+        let mut store = BTreeMap::from([(
+            "attitudes-v1".to_string(),
+            serde_json::to_vec(&data).unwrap(),
+        )]);
+        let asked = RefCell::new(Vec::new());
+        let get = recording(&store, &asked);
+        assert_eq!(
+            read_subject_with(&get, "x:2").unwrap().unwrap()["space"],
+            "b"
+        );
+        assert_eq!(read_space_with(&get, "b").unwrap()["logs"], data["logs"]);
+        assert!(asked.borrow().contains(&"attitudes-v1".to_string()));
+        drop(get);
+        store.extend(shards(&data).unwrap()); // first write migrates the read keys
+        let asked = RefCell::new(Vec::new());
+        let get = recording(&store, &asked);
+        assert_eq!(
+            read_subject_with(&get, "x:2").unwrap().unwrap()["space"],
+            "b"
+        );
+        assert_eq!(read_space_with(&get, "b").unwrap()["logs"], data["logs"]);
+        assert!(!asked.borrow().contains(&"attitudes-v1".to_string()));
+    }
+
+    #[test]
+    fn s282_ac1_unrelated_thousands_do_not_grow_read_bytes() {
+        let mut data = two_spaces();
+        let base: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
+        for space_number in 0..20 {
+            for item_number in 0..50 {
+                let space = format!("space-{space_number}");
+                let id = format!("item-{space_number}-{item_number}");
+                data["subjects"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({"id":id,"space":space,"kind":"k"}));
+                for attitude in 0..3 {
+                    data["logs"].as_array_mut().unwrap().push(json!({"id":format!("a:{space_number}:{item_number}:{attitude}"),"space":space,"subject":id,"kind":"k","state":"stated"}));
+                }
+            }
+        }
+        let full: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
+        let measure = |store: &BTreeMap<String, Vec<u8>>| {
+            let asked = RefCell::new(Vec::new());
+            let get = recording(store, &asked);
+            assert_eq!(
+                read_subject_with(&get, "x:1").unwrap().unwrap()["space"],
+                "a"
+            );
+            assert_eq!(
+                read_space_with(&get, "a").unwrap()["subjects"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                1
+            );
+            drop(get);
+            let keys = asked.into_inner();
+            assert_eq!(keys.len(), 3);
+            keys.iter()
+                .map(|key| store.get(key).map_or(0, Vec::len))
+                .sum::<usize>()
+        };
+        let before = measure(&base);
+        let after = measure(&full);
+        assert_eq!(
+            before, after,
+            "unrelated spaces changed read bytes: {before} to {after}"
+        );
+        assert!(full["attitudes-v1"].len() > base["attitudes-v1"].len() * 100);
+    }
+
+    #[test]
+    fn s282_ac3_pre_slice_long_space_can_save() {
+        let space = "s".repeat(510);
+        let data = json!({"next":2,"subjects":[{"id":"x:1","space":space,"kind":"k"}],"logs":[],"claims":[],"declarations":{},"approvals":{}});
+        let old = BTreeMap::from([(
+            "attitudes-v1".to_string(),
+            serde_json::to_vec(&data).unwrap(),
+        )]);
+        assert_eq!(
+            read_space_with(&|key| old.get(key).cloned(), &space).unwrap()["subjects"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        let new: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
+        assert!(new.keys().all(|key| key.len() <= 1024));
+        assert_eq!(
+            read_space_with(&|key| new.get(key).cloned(), &space).unwrap()["subjects"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+    }
 
     #[test]
     fn adv_s243_claim_survives_owner_remove() {

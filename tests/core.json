@@ -422,6 +422,33 @@
       "returns": {
         "err": "role_missing"
       }
+    },
+    {
+      "call": "api.subject",
+      "args": {"space":"other", "kind":"item", "title":"Other", "body":"", "refs":[]},
+      "returns": {"ok":"item:5"},
+      "emits": [{"event":"changes.changed", "args":{}}]
+    },
+    {
+      "call": "api.state",
+      "args": {"space":"other", "subject":"item:5", "kind":"rating.score", "value":[7], "basis":"opinion", "prov":{"source":"page"}, "voice":"self"},
+      "returns": {"ok":"a:6"},
+      "emits": [{"event":"changes.changed", "args":{}}]
+    },
+    {
+      "call": "api.draft",
+      "args": {"space":"other", "subject":"item:5", "kind":"rating.score", "value":[8], "basis":"opinion", "prov":{"source":"page"}, "voice":"self"},
+      "returns": {"err":"invalid_voice"}
+    },
+    {
+      "call": "api.current",
+      "args": {"space":"demo", "kinds":["rating.score"], "subjects":null},
+      "returns": {"ok":[]}
+    },
+    {
+      "call": "api.drafts",
+      "args": {"space":"demo"},
+      "returns": {"ok":[]}
     }
   ]
 }
