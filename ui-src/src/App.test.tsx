@@ -91,3 +91,33 @@ test('ac2 role controls enable and disable only in the loaded space', async () =
   ]);
   dispose();
 });
+
+test('s262 r1 F1.1 the page shows at most one primary action', async () => {
+  let drafts = [0, 1].map(n => ({ id: `d${n}`, space: 'default', subject: `s:${n}`, kind: 'rating.score', value: [n], basis: 'assessment', author: 'self', voice: 'agent:rater/test', prov: { capability: 'local/rater', source: 'test' } }));
+  window.watane = {
+    call: async name => {
+      if (name === 'api.drafts') return { ok: drafts };
+      if (name === 'owner.access') return { ok: [{ identity: 'local/rater', 'declared-reads': ['item'], 'declared-writes': [], 'approved-reads': [], 'approved-writes': [] }] };
+      if (name === 'api.roles') return { ok: [{ identity: 'local/rater', name: 'reviewer', profile: 'careful', worklist: 'pending', 'item-kind': 'item', 'output-kind': 'score', basis: 'assessment', mode: 'draft', enabled: false }] };
+      return { ok: null };
+    },
+    on: () => {},
+  };
+  const host = document.createElement('div');
+  document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.querySelectorAll('button').length).toBeGreaterThan(0));
+  await vi.waitFor(() => expect(button('Enable role')).toBeDefined());
+  await vi.waitFor(() => expect(host.querySelectorAll('article h2').length).toBe(2));
+  expect(button('Approve selected')).toBeDefined();
+  expect(button('Replay cassette')).toBeDefined();
+  const primaries = () => Array.from(host.querySelectorAll('button.pri'));
+  expect(primaries().length).toBe(1);
+  expect(primaries()[0]).toBe(host.querySelector('li article button'));
+  expect(primaries()[0].textContent).toBe('Confirm');
+  drafts = [];
+  button('Show drafts').click();
+  await vi.waitFor(() => expect(host.querySelector('li')).toBeNull());
+  expect(primaries().map(node => node.textContent)).toEqual(['Show drafts']);
+  dispose();
+});
