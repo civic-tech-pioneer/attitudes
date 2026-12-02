@@ -1,2 +1,0 @@
-cargo:rerun-if-changed=build.rs
-cargo:rustc-env=DEBUG_OUTPUT_DIR=/home/user/attitudes/tests/fixtures/consumer/logic/target/debug/build/wit-bindgen-rust-macro/25d5a5fbef111e8b/out

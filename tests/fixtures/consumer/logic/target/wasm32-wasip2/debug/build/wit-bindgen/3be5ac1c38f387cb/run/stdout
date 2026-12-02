@@ -1,2 +1,0 @@
-cargo:rustc-link-lib=static=wit_bindgen_cabi_wasip3_0_63_0
-cargo:rustc-link-search=native=/home/user/attitudes/tests/fixtures/consumer/logic/target/wasm32-wasip2/debug/build/wit-bindgen/3be5ac1c38f387cb/out

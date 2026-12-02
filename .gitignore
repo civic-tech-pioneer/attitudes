@@ -6,4 +6,5 @@ ui-src/node_modules/
 logic.wasm
 attitudes-agg/target/
 tests/fixtures/aggregate/logic/target/
+tests/fixtures/consumer/logic/target/
 __pycache__/
