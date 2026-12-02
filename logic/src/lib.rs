@@ -107,6 +107,42 @@ fn relay(
     )
 }
 
+/// A capability can seed its own item only while the space has no live log.
+fn capability_replay(
+    data: &mut Data,
+    identity: &str,
+    space: &str,
+    name: &str,
+    item: &str,
+    value: Vec<u8>,
+) -> Result<String, String> {
+    if array(data, "logs")?
+        .iter()
+        .any(|entry| entry["space"] == space && !recorded_role_attitude(entry))
+    {
+        return Err("live_attitudes_present".into());
+    }
+    let subject = array(data, "subjects")?
+        .iter()
+        .find(|subject| subject["id"] == item && subject["space"] == space)
+        .ok_or("subject_missing")?;
+    if subject["origin"]["capability"] != identity {
+        return Err("item_not_owned".into());
+    }
+    let role = roles::enabled(data, identity, space, name)?.clone();
+    role_attitude(data, space, identity, name, item, &role, value, "recorded")
+}
+
+fn recorded_role_attitude(entry: &Data) -> bool {
+    let Some(identity) = entry["prov"]["capability"].as_str() else {
+        return false;
+    };
+    entry["prov"]["source"] == "recorded"
+        && entry["voice"]
+            .as_str()
+            .is_some_and(|voice| voice.starts_with(&format!("agent:{identity}/")))
+}
+
 fn save(data: &Data) -> Result<(), String> {
     let bytes = serde_json::to_vec(data).map_err(|_| "encode_error".to_string())?;
     state::put("attitudes-v1", &bytes);
@@ -181,8 +217,12 @@ fn now_ms() -> Result<u64, String> {
     u64::try_from(elapsed.as_millis()).map_err(|_| "clock_error".into())
 }
 
+fn page_caller(who: &str, identity: &str) -> bool {
+    who == "page" && identity == "page"
+}
+
 fn validate_voice(who: &str, identity: &str, voice: &str, draft: bool) -> Result<String, String> {
-    if who == "page" && identity == "page" {
+    if page_caller(who, identity) {
         return if !draft && voice == "self" {
             Ok("self".into())
         } else {
@@ -298,6 +338,17 @@ fn visible(data: &Data, identity: &str, space: &str, entry: &Data) -> bool {
 }
 
 impl api::Guest for Mod {
+    fn replay(space: String, name: String, item: String, value: Vec<u8>) -> Result<String, String> {
+        let identity = caller::identity();
+        if identity == "page" {
+            return Err("caller_not_mod".into());
+        }
+        let mut data = load()?;
+        let id = capability_replay(&mut data, &identity, &space, &name, &item, value)?;
+        save(&data)?;
+        changes::changed();
+        Ok(id)
+    }
     fn declare_role(
         name: String,
         profile: String,
@@ -904,7 +955,7 @@ impl owner::Guest for Mod {
     }
 
     fn confirm(space: String, decisions: Vec<owner::DraftDecision>) -> Result<(), String> {
-        if caller::identity() != "page" {
+        if !page_caller(&caller::who(), &caller::identity()) {
             return Err("owner_only".into());
         }
         let mut data = load()?;
@@ -947,6 +998,13 @@ mod tests {
     }
 
     #[test]
+    fn ac2_page_caller_needs_matching_who_and_identity() {
+        assert!(page_caller("page", "page"));
+        assert!(!page_caller("mod:other", "page"));
+        assert!(!page_caller("page", "local/other"));
+    }
+
+    #[test]
     fn f1_2_in_flight_answer_uses_saved_draft_declaration() {
         let old = json!({"profile":"careful","worklist":"local/rating#rating.todo","item_kind":"local/rating#rating.item","output_kind":"local/rating#rating.score","basis":"assessment","mode":"draft"});
         let mut data = json!({"next":1,"subjects":[{"id":"local/rating#rating.item:1","space":"demo","kind":"local/rating#rating.item"}],"logs":[],"declarations":{"local/rating":{"reads":["local/rating#rating.todo","local/rating#rating.item"],"writes":["local/rating#rating.todo","local/rating#rating.score"]}},"approvals":{"local/rating":{"demo":{"reads":["local/rating#rating.todo","local/rating#rating.item"],"writes":["local/rating#rating.todo","local/rating#rating.score"]}}},"roles":{"local/rating":{"rater":{"profile":"other","mode":"stated","basis":"opinion"}}}});
@@ -985,6 +1043,55 @@ mod tests {
     }
 
     const CLAIM: &str = "local/delib#delib.claim:1";
+
+    #[test]
+    fn s278_ac1_ac2_capability_replay_gate() {
+        let mut data = judge_store("stated");
+        data["subjects"][0]["origin"] = json!({"capability":"local/delib","space":"demo"});
+        assert_eq!(
+            capability_replay(&mut data, "local/delib", "demo", "judge", CLAIM, vec![7]),
+            Ok("a:5".into())
+        );
+        assert_eq!(data["logs"][0]["prov"]["source"], "recorded");
+        assert_eq!(
+            capability_replay(&mut data, "local/delib", "demo", "judge", CLAIM, vec![8]),
+            Ok("a:6".into())
+        );
+        data["logs"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"space":"demo","prov":{"source":"live"}}));
+        assert_eq!(
+            capability_replay(&mut data, "local/delib", "demo", "judge", CLAIM, vec![9]),
+            Err("live_attitudes_present".into())
+        );
+    }
+
+    #[test]
+    fn s278_ac2_replay_refusals() {
+        let mut data = judge_store("stated");
+        data["subjects"][0]["origin"] = json!({"capability":"local/other","space":"demo"});
+        assert_eq!(
+            capability_replay(&mut data, "local/delib", "demo", "judge", CLAIM, vec![7]),
+            Err("item_not_owned".into())
+        );
+        data["subjects"][0]["origin"]["capability"] = json!("local/delib");
+        assert_eq!(
+            capability_replay(&mut data, "local/delib", "demo", "other", CLAIM, vec![7]),
+            Err("role_missing".into())
+        );
+        data["role_enabled"]["local/delib"]["demo"]["judge"] = json!(false);
+        assert_eq!(
+            capability_replay(&mut data, "local/delib", "demo", "judge", CLAIM, vec![7]),
+            Err("role_disabled".into())
+        );
+        data["role_enabled"]["local/delib"]["demo"]["judge"] = json!(true);
+        data["approvals"]["local/delib"]["demo"]["writes"] = json!([]);
+        assert_eq!(
+            capability_replay(&mut data, "local/delib", "demo", "judge", CLAIM, vec![7]),
+            Err("not_granted".into())
+        );
+    }
 
     #[test]
     fn s273_2_ac1_relay_states_in_judge_role_voice() {
@@ -1145,8 +1252,8 @@ mod tests {
     fn draft_data() -> Data {
         json!({"next": 2, "subjects": [], "claims": [], "logs": [{
             "id": "a:1", "space": "demo", "subject": "item:1", "kind": "rating.score",
-            "author": "self", "voice": "agent:rater/test", "value": [2], "basis": "assessment",
-            "prov": {"capability": "mod:rating", "source": "note:4"},
+            "author": "self", "voice": "agent:local/rating", "value": [2], "basis": "assessment",
+            "prov": {"capability": "local/rating", "source": "note:4"},
             "seq": 1, "state": "draft"
         }]})
     }

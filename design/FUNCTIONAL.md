@@ -76,7 +76,7 @@ Every capability's page meets these; each capability adds its own in its
 - **F-APP-3** The object's creator governs it from the page: its frame, who may add, which roles and judges run, which voices are muted.
 - **F-APP-4** A person states every kind the capability defines from the page, and retracts their own.
 - **F-APP-5** The page does nothing the interface cannot: whatever a person does there, another mod or an agent can do through the interface, except confirming drafts, which only the participant does.
-- **F-SHW-1** The page starts a demo in one click: seeded subjects and the capability's agent roles, in a space of its own that the participant can delete.
+- **F-SHW-1** The capability page starts a demo in one click: seeded subjects and the capability's agent roles, in a space of its own that the participant can delete. Its recorded cassette produces attitudes stamped `recorded` only while that space has no live attitude (an attitude not stamped `recorded`).
 - **F-SHW-2** The page updates live as attitudes arrive, and animates each change of an aggregate, so a viewer sees what moved it.
 - **F-SHW-3** Every number opens to the attitudes behind it, with author, voice, basis and provenance (F-AGG-3).
 - **F-SHW-4** The lens switch (people, agents, both; opinions, assessments, both) sits on every view, and switching animates the change.
