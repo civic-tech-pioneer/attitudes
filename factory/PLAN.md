@@ -17,6 +17,16 @@ Constraints: source of Drift is watane `dev/template/ui/drift.css` and `fonts/` 
 
 ## Sketched
 
+### S273: a capability shows every attitude behind its numbers, and states a judge's verdict in a judge voice (Initiative part: collective-stack / P14)
+Sketched 2026-12-02 ~03:15 UTC by Deputy Paper. Builder claude (rule 3: S271 claude, S272 codex), reviewer codex. spec-check: NOT YET RUN: run it on design/TECHNICAL.md 7 and 10 before dispatch. Small on purpose: it unblocks three consumers' known limits (rating#3, ranking#3 cuts; deliberation S269's interim).
+Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md, part P14 (copy the row verbatim here when dispatching), demands D14 (attitudes#29) and D15 (attitudes#36). D13 (attitudes#31) is NOT in this slice: it waits on the human (ledger Open questions).
+Outcomes (a user-sim checks each on the real programs, `watane-dev serve`):
+1. A capability reads every attitude behind its own kinds with its history: superseded, retracted and declined ones, in order, each marked which; the same read checks and omissions as `current` (an unreadable subject is left out, another capability's kinds are refused).
+2. A capability states an assessment it relayed from another capability (a C8 judge verdict) in a labelled judge role voice of its own ("judge (Jev) for Bo"), checked like a role completion (role declared by the caller and enabled in the space, output kind declared, item in the space); the relay's request id is in provenance; never `self`.
+3. C1 contract tests in the consumers' form (tests/core.json, conformance) cover cross-identity refusal, wrong-kind refusal, unreadable omission and role-disabled refusal; attitudes TECHNICAL 7 shows the additions and 10 records as not protected that attitudes does not verify a relayed verdict's provider (the voice is in the caller's own namespace).
+4. Stored attitudes from before the slice read unchanged; a migration note if storage changes.
+Touches: the store and interface (`logic/`, `wit/`, `tests/`, `attitudes-agg/` only if needed), design/TECHNICAL.md 7 and 10. Not `ui-kit/`, `ui-src/`, `ui/` (S262 in flight). Interface: C1 changes (additions only); rating, ranking, deliberation adopt it in their next slices.
+
 ### Routed from decompose (ledger watane-mods 9cbb21d, the human: "Yes, fix and route"), 2026-12-01
 - S236 merges only with `basis` (F-ATT-5) in `state`/`draft`, store and C1, and the caller-voice rule in TECHNICAL 7 (sent to the build team 09:42, before review r3). `changed` is bare on the branch.
 - Caller voice binds C1 to C4: the capability derives the voice from the host caller identity; `self` only from its own page; other mods and MCP agents state in their own agent voice or as a draft confirmed on the attitudes page; creator-only calls only from its own page. Into TECHNICAL of attitudes (S236), rating, ranking, deliberation, each with an adversary pass when built.
