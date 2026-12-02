@@ -9,7 +9,7 @@ const role = { identity: 'local/aggregate-probe', name: 'rater', profile: 'fixtu
 const item = `${kind}:1`;
 const cassette = { identity: role.identity, space: 'default', role: role.name, profile: role.profile, subject: { kind, title: 'Item' }, answer: [41] };
 let dispose: (() => void) | undefined;
-afterEach(() => { dispose?.(); dispose = undefined; document.body.replaceChildren(); });
+afterEach(() => { dispose?.(); dispose = undefined; document.body.replaceChildren(); localStorage.clear(); });
 
 async function setup() {
   const calls: string[] = [];
@@ -24,7 +24,7 @@ async function setup() {
   const button = (text: string) => Array.from(host.querySelectorAll('button')).find(b => b.textContent === text) as HTMLButtonElement;
   await vi.waitFor(() => expect(button('Mark as demo').disabled).toBe(false));
   button('Mark as demo').click();
-  await vi.waitFor(() => expect(button('Demo marked')).toBeDefined());
+  await vi.waitFor(() => expect(button('Unmark demo')).toBeDefined());
   const file = host.querySelector('#cassette') as HTMLInputElement;
   const subject = host.querySelector('#demo-item') as HTMLInputElement;
   const space = host.querySelector('#space') as HTMLInputElement;

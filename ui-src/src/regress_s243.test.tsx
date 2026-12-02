@@ -29,7 +29,7 @@ test('f1_1_owner_replays_selected_capability_file_for_loaded_demo_space', async 
   await vi.waitFor(() => expect(button('Mark as demo').disabled).toBe(false));
   expect(button('Replay cassette').disabled).toBe(true);
   button('Mark as demo').click();
-  await vi.waitFor(() => expect(button('Demo marked')).toBeDefined());
+  await vi.waitFor(() => expect(button('Unmark demo')).toBeDefined());
   const cassette = { identity: 'local/aggregate-probe', space: 'default', role: 'rater', profile: 'fixture-rater', subject: { kind: 'local/aggregate-probe#subject.item', title: 'Item' }, answer: [41] };
   const input = host.querySelector('#cassette') as HTMLInputElement;
   Object.defineProperty(input, 'files', { configurable: true, value: [{ text: async () => JSON.stringify(cassette) }] });

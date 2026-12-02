@@ -11,10 +11,34 @@ test('ac2 accepts edited bytes and rejects malformed values', () => {
   expect(parseValue('gg')).toBeNull();
 });
 
+test('s290 loads a nonempty space on Enter and reports approval', async () => {
+  const calls: string[] = [];
+  window.watane = { call: async name => {
+    calls.push(name);
+    if (name === 'api.drafts' || name === 'api.roles') return { ok: [] };
+    if (name === 'owner.access') return { ok: [{ identity: 'local/rater', 'declared-reads': [], 'declared-writes': [], 'approved-reads': [], 'approved-writes': [] }] };
+    return { ok: null };
+  }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(button('Approve selected')?.disabled).toBe(false));
+  const input = host.querySelector('#space') as HTMLInputElement;
+  input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true }));
+  button('Load space').click();
+  await vi.waitFor(() => expect(host.querySelector('[role="alert"]')?.textContent).toContain('space name'));
+  input.value = 'b'; input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  await vi.waitFor(() => expect(button('Approve selected').disabled).toBe(false));
+  button('Approve selected').click();
+  await vi.waitFor(() => expect(host.textContent).toContain('Approved access for local/rater in b.'));
+  expect(calls).toContain('owner.approve');
+  dispose();
+});
+
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 const button = (label: string) => Array.from(document.querySelectorAll('button')).find(node => node.textContent === label) as HTMLButtonElement;
 
-afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); });
+afterEach(() => { document.body.replaceChildren(); localStorage.clear(); vi.restoreAllMocks(); });
 
 test('ac2 owner review uses kit while actions stay bound to the loaded space', async () => {
   const calls: { name: string; args: unknown }[] = [];
@@ -35,7 +59,7 @@ test('ac2 owner review uses kit while actions stay bound to the loaded space', a
   expect(host.textContent).toContain('Basis');
   expect(host.textContent).toContain('assessment');
   expect(host.textContent).toContain('Agent voice');
-  expect(host.querySelector('table')).not.toBeNull();
+  expect(host.querySelector('table')).toBeNull();
   const input = document.querySelector('#space') as HTMLInputElement;
   input.value = 'b';
   input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -45,7 +69,7 @@ test('ac2 owner review uses kit while actions stay bound to the loaded space', a
     button(label).click();
   }
   expect(calls.every(call => !call.name.startsWith('owner.') || call.name === 'owner.access')).toBe(true);
-  button('Show drafts').click();
+  button('Load space').click();
   await vi.waitFor(() => expect(button('Approve selected').disabled).toBe(false));
   button('Approve selected').click();
   await vi.waitFor(() => expect(calls.some(call => call.name === 'owner.approve')).toBe(true));
@@ -79,7 +103,7 @@ test('ac2 role controls enable and disable only in the loaded space', async () =
   input.dispatchEvent(new Event('input', { bubbles: true }));
   await tick();
   expect(button('Enable role').disabled).toBe(true);
-  button('Show drafts').click();
+  button('Load space').click();
   await vi.waitFor(() => expect(button('Enable role').disabled).toBe(false));
   button('Enable role').click();
   await vi.waitFor(() => expect(button('Disable role')).toBeDefined());
@@ -116,8 +140,8 @@ test('s262 r1 F1.1 the page shows at most one primary action', async () => {
   expect(primaries()[0]).toBe(host.querySelector('li article button'));
   expect(primaries()[0].textContent).toBe('Confirm');
   drafts = [];
-  button('Show drafts').click();
+  button('Load space').click();
   await vi.waitFor(() => expect(host.querySelector('li')).toBeNull());
-  expect(primaries().map(node => node.textContent)).toEqual(['Show drafts']);
+  expect(primaries().map(node => node.textContent)).toEqual(['Load space']);
   dispose();
 });
