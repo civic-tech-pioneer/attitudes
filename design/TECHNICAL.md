@@ -380,6 +380,12 @@ Not protected R4.2: an owner-picked cassette can name another capability's role;
 the owner can replay it in a space they marked demo, using a file they chose.
 Capability replay is confined to its own created item and enabled role in a
 space without live attitudes.
+Not protected A2.1: space names with outer whitespace made before S290 are
+not reachable from the owner page after it trims names; Remove revokes their
+approvals in every space.
+Not protected A2.2: a capability could make `api.roles` fail and hide enabled
+roles on the owner page. The page reports the failure and keeps draft and access
+actions available; Withdraw and Remove still clear role enablement.
 Not protected R4.3: owner-replayed `recorded` attitudes of any identity do not
 close the capability replay gate; they are not live under section 6.
 Not protected R3.1 (S273): attitudes does not verify the provider of a verdict

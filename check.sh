@@ -19,11 +19,13 @@ if [ -f logic/Cargo.toml ]; then
   else echo "== cargo-deny not installed: skipped"; fi
 fi
 if [ -f wit/world.wit ]; then
-  rm -rf ui-src/node_modules  # watane-dev scans the whole mod and rejects npm executable symlinks
+  # Keep npm dependencies outside the mod while watane-dev scans it, then restore them.
+  NODE_MODULES_TEMP=$(mktemp -d)
+  if [ -d ui-src/node_modules ]; then mv ui-src/node_modules "$NODE_MODULES_TEMP/node_modules"; fi
   WATANE_HOME=$(mktemp -d); export WATANE_HOME  # never the real home
   AGENT_MOCK_TEMP=$(mktemp -d)
   [ ! -f .watane-dev.json ] || cp .watane-dev.json "$AGENT_MOCK_TEMP/old-config"
-  trap 'if [ -f "$AGENT_MOCK_TEMP/old-config" ]; then cp "$AGENT_MOCK_TEMP/old-config" .watane-dev.json; else rm -f .watane-dev.json; fi; rm -rf "$WATANE_HOME" "$AGENT_MOCK_TEMP"' EXIT
+  trap 'if [ -f "$AGENT_MOCK_TEMP/old-config" ]; then cp "$AGENT_MOCK_TEMP/old-config" .watane-dev.json; else rm -f .watane-dev.json; fi; if [ -d "$NODE_MODULES_TEMP/node_modules" ]; then mv "$NODE_MODULES_TEMP/node_modules" ui-src/node_modules; fi; rmdir "$NODE_MODULES_TEMP"; rm -rf "$WATANE_HOME" "$AGENT_MOCK_TEMP"' EXIT
   AGENT_MOCK_DIR=$(python3 tests/role_mock.py --prepare "$AGENT_MOCK_TEMP")
   export AGENT_MOCK_DIR
   step watane-dev doctor --json
@@ -38,6 +40,7 @@ if [ -f wit/world.wit ]; then
   step watane-dev test --json --dir tests/fixtures/aggregate
   step python3 tests/fixture_aggregate.py
   step python3 tests/role_mock.py
+  if [ -d "$NODE_MODULES_TEMP/node_modules" ]; then mv "$NODE_MODULES_TEMP/node_modules" ui-src/node_modules; fi
 fi
 if [ -f ui-src/package.json ]; then
   step python3 scripts/copy-ui-kit.py ui-src --check
