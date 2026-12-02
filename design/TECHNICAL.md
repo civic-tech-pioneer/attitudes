@@ -124,7 +124,14 @@ kind the capability may not read in that space refuses the run (`not_granted`)
 and starts no session. Completion reads that session's
 finished agent message through C5 and writes the answer in a labelled
 `agent:<identity>/<role>/<profile>` voice, with the role's basis and mode. A failed or
-unfinished session writes no attitude. The harness profile remains under the
+unfinished session writes no attitude. A capability that relays an assessment from
+another capability (a C8 judge verdict) calls `relay-role(space, name, item,
+value, request)` instead: the same checks as completion (the role declared by
+the caller and enabled in the space, its kinds approved, the item in the space
+and of the role's item kind), the same `agent:<identity>/<role>/<profile>` voice,
+basis and mode, and provenance source `relay:<request>`, where `request` is the
+relay's request id (1–256 bytes, no control or format characters). It takes
+and releases no claim and opens no session. The harness profile remains under the
 participant's separate harness approval; enabling a role in attitudes does
 not create that approval.
 
@@ -217,7 +224,9 @@ another role can take an item while its prior claim is still live.
   subject, kind, value, basis, prov, voice)`, `draft(space, subject, kind,
   value, basis, prov, voice)`, `retract(space, subject,
   kind, voice)`; `current(space, kinds, subjects?) -> list<attitude>`;
-  `drafts(space)`; `claim(space, worklist, item, ttl)`, `claims(space)`.
+  `drafts(space)`; `claim(space, worklist, item, ttl)`, `claims(space)`;
+  `history(space, kinds, subjects?)`; `relay-role(space, name, item, value,
+  request)` (section 5).
   Subject types and worklist names use canonical kind IDs too. `get(id)` resolves
   its stored space and kind before checking access. `current` and `drafts`
   omit entries whose subject's stored space or kind the caller may not read.
@@ -322,6 +331,11 @@ attitudes as a demo. Its recorded and live attitudes then enter the same
 aggregates; the replay remains labelled `recorded`.
 Not protected R2.1: an owner-picked cassette can name another capability's role;
 only the owner can replay it in a space they marked demo, using a file they chose.
+Not protected R3.1 (S273): attitudes does not verify the provider of a verdict
+relayed through `relay-role`, nor its request id. The relaying capability
+answers for both; the voice is in that capability's own namespace
+(`agent:<identity>/<role>/<profile>`), its role is one the participant enabled
+in the space, and it can never be `self`.
 
 - **Caller grants (F-SAF-1).** `logic/src/access.rs`, `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/App.tsx`, and `ui/` hold the declaration, approval, read and write restrictions. A change to these files must retain per identity and per space enforcement.
 - **Voice and confirmation (F-AGT-1, F-AGT-2, F-AGT-3).** `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/value.ts`, `ui-src/src/App.tsx`, and `ui/` hold authenticated voice attribution and owner only confirmation.

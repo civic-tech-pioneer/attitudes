@@ -75,6 +75,38 @@ fn role_attitude(
     Ok(id)
 }
 
+/// A verdict relayed from another capability, stated in the caller's own
+/// enabled role voice with the relay's request id in provenance (TECHNICAL 7).
+fn relay(
+    data: &mut Data,
+    identity: &str,
+    space: &str,
+    name: &str,
+    item: &str,
+    value: Vec<u8>,
+    request: &str,
+) -> Result<String, String> {
+    if request.is_empty()
+        || request.len() > 256
+        || request
+            .chars()
+            .any(|ch| ch.is_control() || access::format_character(ch))
+    {
+        return Err("invalid_request".into());
+    }
+    let role = roles::enabled(data, identity, space, name)?.clone();
+    role_attitude(
+        data,
+        space,
+        identity,
+        name,
+        item,
+        &role,
+        value,
+        &format!("relay:{request}"),
+    )
+}
+
 fn save(data: &Data) -> Result<(), String> {
     let bytes = serde_json::to_vec(data).map_err(|_| "encode_error".to_string())?;
     state::put("attitudes-v1", &bytes);
@@ -402,6 +434,28 @@ impl api::Guest for Mod {
         changes::changed();
         Ok(id)
     }
+    fn relay_role(
+        space: String,
+        name: String,
+        item: String,
+        value: Vec<u8>,
+        request: String,
+    ) -> Result<String, String> {
+        let mut data = load()?;
+        let id = relay(
+            &mut data,
+            &caller::identity(),
+            &space,
+            &name,
+            &item,
+            value,
+            &request,
+        )?;
+        save(&data)?;
+        changes::changed();
+        Ok(id)
+    }
+
     fn declare(reads: Vec<String>, writes: Vec<String>) -> Result<(), String> {
         let mut data = load()?;
         access::declare(&mut data, &caller::identity(), reads, writes)?;
@@ -911,6 +965,163 @@ mod tests {
         assert_eq!(data["logs"][0]["voice"], "agent:local/rating/rater/careful");
         assert_eq!(data["logs"][0]["basis"], "assessment");
         assert_eq!(data["logs"][0]["state"], "draft");
+    }
+
+    fn judge_store(mode: &str) -> Data {
+        let reads = json!(["local/delib#delib.todo", "local/delib#delib.claim"]);
+        let writes = json!(["local/delib#delib.todo", "local/delib#delib.impression"]);
+        json!({"next": 5, "logs": [], "claims": [],
+            "subjects": [
+                {"id": "local/delib#delib.claim:1", "space": "demo", "kind": "local/delib#delib.claim"},
+                {"id": "local/delib#delib.claim:2", "space": "elsewhere", "kind": "local/delib#delib.claim"},
+                {"id": "local/delib#delib.edge:3", "space": "demo", "kind": "local/delib#delib.edge"}
+            ],
+            "declarations": {"local/delib": {"reads": reads, "writes": writes}},
+            "approvals": {"local/delib": {"demo": {"reads": reads, "writes": writes}}},
+            "roles": {"local/delib": {"judge": {"profile": "jev", "worklist": "local/delib#delib.todo",
+                "item_kind": "local/delib#delib.claim", "output_kind": "local/delib#delib.impression",
+                "basis": "assessment", "mode": mode}}},
+            "role_enabled": {"local/delib": {"demo": {"judge": true}}}})
+    }
+
+    const CLAIM: &str = "local/delib#delib.claim:1";
+
+    #[test]
+    fn s273_2_ac1_relay_states_in_judge_role_voice() {
+        for mode in ["stated", "draft"] {
+            let mut data = judge_store(mode);
+            let id = relay(
+                &mut data,
+                "local/delib",
+                "demo",
+                "judge",
+                CLAIM,
+                vec![7],
+                "c8:req-7",
+            );
+            assert_eq!(id, Ok("a:5".into()));
+            let entry = &data["logs"][0];
+            assert_eq!(entry["voice"], "agent:local/delib/judge/jev");
+            assert_eq!(entry["kind"], "local/delib#delib.impression");
+            assert_eq!(entry["basis"], "assessment");
+            assert_eq!(entry["state"], mode);
+            assert_eq!(entry["author"], "self");
+            assert_eq!(entry["value"], json!([7]));
+            assert_eq!(
+                entry["prov"],
+                json!({"capability": "local/delib", "space": "demo", "source": "relay:c8:req-7"})
+            );
+        }
+    }
+
+    #[test]
+    fn s273_2_ac2_role_must_be_declared_by_caller_and_enabled() {
+        let mut data = judge_store("stated");
+        for (identity, space, name, error) in [
+            ("local/delib", "demo", "rater", "role_missing"),
+            ("local/other", "demo", "judge", "role_missing"),
+            ("page", "demo", "judge", "role_missing"),
+            ("local/delib", "elsewhere", "judge", "role_disabled"),
+        ] {
+            assert_eq!(
+                relay(&mut data, identity, space, name, CLAIM, vec![1], "r"),
+                Err(error.into())
+            );
+        }
+        roles::disable(&mut data, "local/delib", "demo", "judge");
+        assert_eq!(
+            relay(
+                &mut data,
+                "local/delib",
+                "demo",
+                "judge",
+                CLAIM,
+                vec![1],
+                "r"
+            ),
+            Err("role_disabled".into())
+        );
+        assert_eq!(data["logs"], json!([]));
+    }
+
+    #[test]
+    fn s273_2_ac3_item_grants_and_value_are_checked() {
+        let mut data = judge_store("stated");
+        for item in [
+            "local/delib#delib.claim:2",
+            "local/delib#delib.edge:3",
+            "local/delib#delib.claim:404",
+        ] {
+            assert_eq!(
+                relay(
+                    &mut data,
+                    "local/delib",
+                    "demo",
+                    "judge",
+                    item,
+                    vec![1],
+                    "r"
+                ),
+                Err("subject_missing".into())
+            );
+        }
+        assert_eq!(
+            relay(
+                &mut data,
+                "local/delib",
+                "demo",
+                "judge",
+                CLAIM,
+                vec![1; 4097],
+                "r"
+            ),
+            Err("value_too_large".into())
+        );
+        data["approvals"]["local/delib"]["demo"]["writes"] = json!(["local/delib#delib.todo"]);
+        assert_eq!(
+            relay(
+                &mut data,
+                "local/delib",
+                "demo",
+                "judge",
+                CLAIM,
+                vec![1],
+                "r"
+            ),
+            Err("not_granted".into())
+        );
+        assert_eq!(data["logs"], json!([]));
+    }
+
+    #[test]
+    fn s273_2_ac4_request_id_is_checked() {
+        let mut data = judge_store("stated");
+        let long = "r".repeat(257);
+        for request in ["", long.as_str(), "req\n7", "req\u{202e}7"] {
+            assert_eq!(
+                relay(
+                    &mut data,
+                    "local/delib",
+                    "demo",
+                    "judge",
+                    CLAIM,
+                    vec![1],
+                    request
+                ),
+                Err("invalid_request".into())
+            );
+        }
+        assert_eq!(data["logs"], json!([]));
+        relay(
+            &mut data,
+            "local/delib",
+            "demo",
+            "judge",
+            CLAIM,
+            vec![1],
+            &"r".repeat(256),
+        )
+        .unwrap();
     }
 
     fn draft_data() -> Data {
