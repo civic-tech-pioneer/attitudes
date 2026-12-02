@@ -4,24 +4,18 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## In flight
 
-### S262: the attitudes pages and kit in Drift, the house style (the human, 2026-12-01)
-
-Sketched 2026-12-01 by the attitudes Drift session (deputy role for this slice). Builder claude, reviewer codex. Smaller than the size rule: the human asked for Drift across the app and all mods now, and the kit is the look rating, ranking and deliberation copy. Protects *polish*. `deputy compares` against the Drift design page (https://claude.ai/artifact/KfVzrKiC8cWELAt39CW1zD) and system (https://claude.ai/artifact/RYuTQRvgF9VC58Z6zjaZ5w).
-Outcomes:
-1. Every view of the attitudes page (owner, access, demo replay, the kit's attitude table, lens, worklist, inside view, provenance) shows Drift in light and dark: aurora ground, glass cards with lit edge and glow, 12 px cards, 8 px controls, Geist text, Space Mono numbers and labels, one primary action per view. Light and dark screenshots of each view are in the PR.
-2. A contrast test (Vitest, beside the kit) checks every text/background and control-edge pair of the kit's tokens, the agent voice and split colours included, at WCAG 2.2 AA in both themes (text 4.5:1, edges 3:1), and fails when one drops.
-3. Voice marks keep their shape (round person, dashed square agent); focus is visible; targets are at least 32 px; reduced motion and reduced transparency fall back as Drift does; nothing draws the watane app's consent look.
-4. Fonts are Geist and Space Mono only, same-origin `@font-face` with their OFL texts, copied from watane `dev/template/ui/fonts/`; Inter and Space Grotesk files are gone; `ui/` is rebuilt (never hand-edited) and `./check.sh` is green.
-Touches: `ui-kit/src/` (tokens.css, fonts), `ui-src/src/` (styles.css, kit/), `ui/` (rebuilt). Interfaces: the kit's `--kit-*` token names stay (siblings copy the kit); none of logic or WIT.
-Constraints: source of Drift is watane `dev/template/ui/drift.css` and `fonts/` at PR #322 (merged before build). Map `--kit-*` onto Drift values rather than renaming. design/TECHNICAL 6 already says this (this plan PR). No CDN, no inline script.
-
 ## Sketched
 
-### Routed from decompose (ledger watane-mods 9cbb21d, the human: "Yes, fix and route"), 2026-12-01
-- S236 merges only with `basis` (F-ATT-5) in `state`/`draft`, store and C1, and the caller-voice rule in TECHNICAL 7 (sent to the build team 09:42, before review r3). `changed` is bare on the branch.
-- Caller voice binds C1 to C4: the capability derives the voice from the host caller identity; `self` only from its own page; other mods and MCP agents state in their own agent voice or as a draft confirmed on the attitudes page; creator-only calls only from its own page. Into TECHNICAL of attitudes (S236), rating, ranking, deliberation, each with an adversary pass when built.
-- Triage lens question (owner triage, TECHNICAL 2) settled before P5 is handed out: re-bridge per lens, or an app-derived value class voice lenses do not filter (an attitudes change).
-- Ready: P12 (agentic-harness mock harness mod, passes C5 conformance beside the kernel); P6 deliberation (ST6) once P1 and P11 are done; P11 watane ready; P4 ranking builds on P3 only.
+### S290: upkeep: replay grant guard, read cost, draft basis, page polish (attitudes#42, #35, #6, #43, #46, #25, #26, #13)
+
+Sketched 2026-12-02 ~19:10 UTC by Deputy Paper. Upkeep lane (attitudes has no slice in flight); exempt from the size rule. Builder codex (rule 3: S288 codex, S289 claude), reviewer claude.
+Outcomes (each issue's check; the PR body lists `Fixes #<n>`, or the team closes an issue already fixed on main with its commit; S282 may already have fixed #35):
+1. #42 (guard, first): a test fails when capability replay writes without the write grant.
+2. #35 (core): reading one subject costs fuel independent of how many spaces and attitudes the store holds (a test with a large store shows it), or the issue is closed with S282's commit.
+3. #6 (core): the confirm page shows each draft's basis (opinion or assessment).
+4. #43, #46, #25 (polish, tests and TECHNICAL 10 wording): one grant helper; the tests each issue names pin what it says.
+5. #26, #13 (polish, page): the items each issue lists, in Drift as S262 left it; `ui/` rebuilt, never hand-edited.
+Touches: `logic/` (replay, reads, the grant helper), `ui-src/`, `ui/` (rebuilt), `ui-kit/` only if #26 needs it, `tests/`, `design/TECHNICAL.md` 10. Interfaces: C1 unchanged (its names and semantics stay; consumers rating, ranking, deliberation and triage build against it). `deputy compares` the page changes against the Drift design.
 
 ## Done
 
