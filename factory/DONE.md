@@ -69,3 +69,16 @@ Touches: `logic/` (store), `tests/`, `attitudes-agg/` only if its reads change, 
 Constraints: no new capability calls; keep the host's state API as watane provides it (sharding over keys, not a new host feature). If the host makes this impossible, BLOCKED with the evidence.
 
 Digest: S282 merged 2026-12-02 12:44 UTC (attitudes#45, rebase 8ea030e0). C1 reads no longer grow with the whole store: get costs the same at any size, a space read pays only for its own space (v2 keyed shards beside v1, migrated on first write). Outcome 1 narrowed (A1.1: a space read still costs the whole space; #35 open for per-subject shards). Builder codex, reviewer claude; r1 2/5, r2 0/3 (deputy took the A2.1 fix), r3 1/1, r4 0/1 approve. Accepted A1.1, A1.3, A3.1, A4.1, A4.2; follow-ups #46. In flight 10:15-12:44 UTC (~2.5 h).
+
+### S290: upkeep: replay grant guard, read cost, draft basis, page polish (attitudes#42, #35, #6, #43, #46, #25, #26, #13)
+
+Sketched 2026-12-02 ~19:10 UTC by Deputy Paper. Upkeep lane (attitudes has no slice in flight); exempt from the size rule. Builder codex (rule 3: S288 codex, S289 claude), reviewer claude.
+Outcomes (each issue's check; the PR body lists `Fixes #<n>`, or the team closes an issue already fixed on main with its commit; S282 may already have fixed #35):
+1. #42 (guard, first): a test fails when capability replay writes without the write grant.
+2. #35 (core): reading one subject costs fuel independent of how many spaces and attitudes the store holds (a test with a large store shows it), or the issue is closed with S282's commit.
+3. #6 (core): the confirm page shows each draft's basis (opinion or assessment).
+4. #43, #46, #25 (polish, tests and TECHNICAL 10 wording): one grant helper; the tests each issue names pin what it says.
+5. #26, #13 (polish, page): the items each issue lists, in Drift as S262 left it; `ui/` rebuilt, never hand-edited.
+Touches: `logic/` (replay, reads, the grant helper), `ui-src/`, `ui/` (rebuilt), `ui-kit/` only if #26 needs it, `tests/`, `design/TECHNICAL.md` 10. Interfaces: C1 unchanged (its names and semantics stay; consumers rating, ranking, deliberation and triage build against it). `deputy compares` the page changes against the Drift design.
+
+Done 2026-12-02 21:08 (PR #56, squash c3c72776). Digest: an owner-page replay and a role attitude now check the capability's grants before reading; reads no longer pay for other spaces' attitude data; the owner page loads a space by name, explains refusals in plain words (not_granted: approve the needed kinds) and shows a draft's basis once. Builder Codex, reviewer Claude; rounds r1 3/9, r2 0/5 approve (adversary A2.1, A2.2 accepted by the deputy, user-sim outcome-5 items regraded to polish). In flight ~18:50-21:08. Follow-ups #58 (guard: api.roles error + record A2.1/A2.2), #59, #60; #26 and #13 stay open for their listed items.

@@ -6,16 +6,6 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
-### S290: upkeep: replay grant guard, read cost, draft basis, page polish (attitudes#42, #35, #6, #43, #46, #25, #26, #13)
-
-Sketched 2026-12-02 ~19:10 UTC by Deputy Paper. Upkeep lane (attitudes has no slice in flight); exempt from the size rule. Builder codex (rule 3: S288 codex, S289 claude), reviewer claude.
-Outcomes (each issue's check; the PR body lists `Fixes #<n>`, or the team closes an issue already fixed on main with its commit; S282 may already have fixed #35):
-1. #42 (guard, first): a test fails when capability replay writes without the write grant.
-2. #35 (core): reading one subject costs fuel independent of how many spaces and attitudes the store holds (a test with a large store shows it), or the issue is closed with S282's commit.
-3. #6 (core): the confirm page shows each draft's basis (opinion or assessment).
-4. #43, #46, #25 (polish, tests and TECHNICAL 10 wording): one grant helper; the tests each issue names pin what it says.
-5. #26, #13 (polish, page): the items each issue lists, in Drift as S262 left it; `ui/` rebuilt, never hand-edited.
-Touches: `logic/` (replay, reads, the grant helper), `ui-src/`, `ui/` (rebuilt), `ui-kit/` only if #26 needs it, `tests/`, `design/TECHNICAL.md` 10. Interfaces: C1 unchanged (its names and semantics stay; consumers rating, ranking, deliberation and triage build against it). `deputy compares` the page changes against the Drift design.
 
 ## Done
 
