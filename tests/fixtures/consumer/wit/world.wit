@@ -11,6 +11,10 @@ interface probe {
   voice-refusals: func(space: string, subject: string) -> list<string>;
   subject-leak: func(space: string) -> bool;
   leak-blocked: func(space: string) -> bool;
+  history-check: func(space: string) -> list<string>;
+  history-foreign: func(space: string) -> string;
+  role-declare: func() -> bool;
+  relay: func(space: string, item: string, request: string) -> string;
 }
 world attitudes-consumer {
   import mods:attitudes/api@0.1.0;
