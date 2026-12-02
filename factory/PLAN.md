@@ -33,6 +33,8 @@ Constraints: source of Drift is watane `dev/template/ui/drift.css` and `fonts/` 
 
 ## Human answers
 
+- **2026-12-02 ~07:50 CET, the human (relayed by the sync session): D13 (a).** "I don't see why not." A capability's own page may replay its one-click demo into a space with no live attitudes (stamped recorded, own declared roles and kinds only, no session): relax attitudes TECHNICAL 10 for that case. Ledger: collective-stack P15 (with P14, the next attitudes slice); rating, ranking and deliberation drop the D13 known limit once it lands.
+
 ## Waiting on the human
 
 ## Friction
