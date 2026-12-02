@@ -1057,6 +1057,11 @@ mod tests {
             capability_replay(&mut data, "local/delib", "demo", "judge", CLAIM, vec![8]),
             Ok("a:6".into())
         );
+        assert!(recorded_role_attitude(&data["logs"][0]));
+        assert!(!recorded_role_attitude(
+            &json!({"prov":{"capability":"local/delib","source":"recorded"},
+            "voice":"agent:local/delib"})
+        ));
         data["logs"]
             .as_array_mut()
             .unwrap()
