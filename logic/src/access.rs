@@ -116,11 +116,11 @@ pub fn require(
     }
     let operation = if write { "writes" } else { "reads" };
     let declared = list(&data["declarations"][identity][operation]).ok_or("not_declared")?;
+    if kinds.iter().any(|kind| !declared.contains(kind)) {
+        return Err("not_declared".into());
+    }
     let approved = list(&data["approvals"][identity][space][operation]).ok_or("not_granted")?;
-    if kinds
-        .iter()
-        .all(|kind| declared.contains(kind) && approved.contains(kind))
-    {
+    if kinds.iter().all(|kind| approved.contains(kind)) {
         Ok(())
     } else {
         Err("not_granted".into())
@@ -186,6 +186,34 @@ mod tests {
         assert_eq!(
             require(&data, "alice/rating", "s", &[RATING.into()], true),
             Err("not_granted".into())
+        );
+    }
+    #[test]
+    fn ac2_undeclared_kind_reports_not_declared_even_with_an_approval() {
+        let mut data = data();
+        declare(
+            &mut data,
+            "alice/rating",
+            vec![RATING.into()],
+            vec![RATING.into()],
+        )
+        .unwrap();
+        approve(
+            &mut data,
+            "alice/rating",
+            "s",
+            vec![RATING.into()],
+            vec![RATING.into()],
+        )
+        .unwrap();
+        let other = "alice/rating#rating.other".to_string();
+        assert_eq!(
+            require(&data, "alice/rating", "s", &[other.clone()], false),
+            Err("not_declared".into())
+        );
+        assert_eq!(
+            require(&data, "alice/rating", "s", &[RATING.into(), other], true),
+            Err("not_declared".into())
         );
     }
     #[test]

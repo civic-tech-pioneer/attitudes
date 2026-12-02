@@ -258,7 +258,7 @@ mod tests {
                 "local/ranking#pair",
                 "local/ranking#pair:6"
             ),
-            Err("not_granted".into())
+            Err("not_declared".into())
         );
     }
     #[test]
