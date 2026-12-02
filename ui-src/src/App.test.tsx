@@ -132,7 +132,7 @@ test('s262 r1 F1.1 the page shows at most one primary action', async () => {
   const dispose = render(() => <App />, host);
   await vi.waitFor(() => expect(host.querySelectorAll('button').length).toBeGreaterThan(0));
   await vi.waitFor(() => expect(button('Enable role')).toBeDefined());
-  await vi.waitFor(() => expect(host.querySelectorAll('article h2').length).toBe(2));
+  await vi.waitFor(() => expect(host.querySelectorAll('li article h3').length).toBe(2));
   expect(button('Approve selected')).toBeDefined();
   expect(button('Replay cassette')).toBeDefined();
   const primaries = () => Array.from(host.querySelectorAll('button.pri'));
@@ -143,5 +143,23 @@ test('s262 r1 F1.1 the page shows at most one primary action', async () => {
   button('Load space').click();
   await vi.waitFor(() => expect(host.querySelector('li')).toBeNull());
   expect(primaries().map(node => node.textContent)).toEqual(['Load space']);
+  dispose();
+});
+
+test('ac3_empty_edited_value_cannot_be_confirmed', async () => {
+  const calls: string[] = [];
+  window.watane = { call: async name => {
+    calls.push(name);
+    if (name === 'api.drafts') return { ok: [{ id: 'd1', space: 'default', subject: 's:1', kind: 'score', value: [1], basis: 'opinion', author: 'self', voice: '', prov: { capability: 'local/rater', source: 'test' } }] };
+    return { ok: [] };
+  }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(button('Confirm')?.disabled).toBe(false));
+  const value = host.querySelector('textarea') as HTMLTextAreaElement;
+  value.value = ''; value.dispatchEvent(new Event('input', { bubbles: true }));
+  button('Confirm').click();
+  await vi.waitFor(() => expect(host.querySelector('[role="alert"]')?.textContent).toMatch(/hex digits/i));
+  expect(calls).not.toContain('owner.confirm');
   dispose();
 });

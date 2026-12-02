@@ -119,3 +119,63 @@ test('regress_S290_foreign_role_kind_keeps_its_owner', async () => {
   await vi.waitFor(() => expect(host.textContent).toContain('local/other#subject.item'));
   dispose();
 });
+
+test('ac1_roles_returned_error_is_reported_without_locking_actions', async () => {
+  const { host, dispose } = mount(name => name === 'api.drafts' ? { ok: [draft] } : name === 'owner.access' ? { ok: access } : name === 'api.roles' ? { err: 'corrupt_store' } : { ok: [] });
+  await vi.waitFor(() => expect(button('Confirm')?.disabled).toBe(false));
+  expect(host.textContent).toMatch(/roles could not be loaded/i);
+  expect(button('Approve selected').disabled).toBe(false);
+  dispose();
+});
+
+test('ac1_roles_thrown_error_is_reported_without_locking_actions', async () => {
+  const { host, dispose } = mount(name => { if (name === 'api.roles') throw Error('internal'); return name === 'api.drafts' ? { ok: [draft] } : name === 'owner.access' ? { ok: access } : { ok: [] }; });
+  await vi.waitFor(() => expect(button('Confirm')?.disabled).toBe(false));
+  expect(host.textContent).toMatch(/roles could not be loaded/i);
+  dispose();
+});
+
+test('ac4_load_trim_updates_field_and_actions', async () => {
+  const { host, dispose } = mount(name => name === 'owner.access' ? { ok: access } : { ok: [] });
+  await vi.waitFor(() => expect(button('Approve selected')?.disabled).toBe(false));
+  const input = host.querySelector('#space') as HTMLInputElement;
+  input.value = ' b '; input.dispatchEvent(new Event('input', { bubbles: true }));
+  button('Load space').click();
+  await vi.waitFor(() => expect(button('Approve selected').disabled).toBe(false));
+  expect(input.value).toBe('b');
+  dispose();
+});
+
+test('ac4_error_clears_earlier_approval_status', async () => {
+  const { host, dispose } = mount(name => name === 'owner.access' ? { ok: access } : name === 'api.roles' ? { ok: [role] } : name === 'owner.enable-role' ? { err: 'not_granted' } : { ok: [] });
+  await vi.waitFor(() => expect(button('Approve selected')?.disabled).toBe(false));
+  button('Approve selected').click();
+  await vi.waitFor(() => expect(host.textContent).toContain('Approved access'));
+  button('Enable role').click();
+  await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
+  expect(host.textContent).not.toContain('Approved access for local/rater');
+  dispose();
+});
+
+test('ac4_space_input_clears_demo_mark_before_reload', async () => {
+  const { host, dispose } = mount(name => name === 'owner.access' ? { ok: access } : { ok: [] });
+  await vi.waitFor(() => expect(button('Mark as demo')?.disabled).toBe(false));
+  button('Mark as demo').click();
+  await vi.waitFor(() => expect(button('Unmark demo')).toBeDefined());
+  const input = host.querySelector('#space') as HTMLInputElement;
+  input.value = 'other'; input.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(button('Mark as demo')).toBeDefined();
+  dispose();
+});
+
+test('ac3_role_and_demo_actions_report_success_and_restore_focus', async () => {
+  const { host, dispose } = mount(name => name === 'owner.access' ? { ok: access } : name === 'api.roles' ? { ok: [role] } : { ok: [] });
+  await vi.waitFor(() => expect(button('Enable role')?.disabled).toBe(false));
+  const enable = button('Enable role'); enable.focus(); enable.click();
+  await vi.waitFor(() => expect(host.textContent).toContain('Enabled role judge in default.'));
+  expect(document.activeElement).toBe(enable);
+  const mark = button('Mark as demo'); mark.focus(); mark.click();
+  await vi.waitFor(() => expect(host.textContent).toContain('Marked default as a demo.'));
+  expect(document.activeElement).toBe(mark);
+  dispose();
+});

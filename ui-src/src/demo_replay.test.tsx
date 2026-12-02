@@ -43,7 +43,7 @@ test('valid replay reports its item', async () => {
   const { calls, host, replay } = await setup();
   await replay(cassette);
   expect(calls.filter(n => n === 'owner.replay')).toHaveLength(1);
-  expect(host.querySelector('[role="status"]')?.textContent).toContain(item);
+  expect(host.textContent).toContain(`Replayed ${item}.`);
 });
 
 test.each([
@@ -76,4 +76,17 @@ test('space change clears replay status', async () => {
   expect(host.textContent).toContain(`Replayed ${item}.`);
   space.value = 'other'; space.dispatchEvent(new Event('input', { bubbles: true }));
   expect(host.textContent).not.toContain('Replayed');
+});
+
+test('ac2_unreadable_cassette_error_is_plain', async () => {
+  const { host, button } = await setup();
+  const file = host.querySelector('#cassette') as HTMLInputElement;
+  Object.defineProperty(file, 'files', { configurable: true, value: [{ text: async () => '{not json' }] });
+  file.dispatchEvent(new Event('change', { bubbles: true }));
+  const subject = host.querySelector('#demo-item') as HTMLInputElement;
+  subject.value = item; subject.dispatchEvent(new Event('input', { bubbles: true }));
+  await vi.waitFor(() => expect(button('Replay cassette').disabled).toBe(false));
+  button('Replay cassette').click();
+  await vi.waitFor(() => expect(host.querySelector('[role="alert"]')?.textContent).toContain('This file is not a cassette.'));
+  expect(host.querySelector('[role="alert"]')?.textContent).not.toMatch(/JSON|position|property name/);
 });
