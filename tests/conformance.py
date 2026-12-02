@@ -55,11 +55,11 @@ def main():
     try:
         preview = start()
         subject = page(preview, 'api.subject', {'space': SPACE, 'kind': ITEM, 'title': 'refusal target', 'body': '', 'refs': []})
-        assert mcp(preview, 'refusal-codes', {'space': SPACE, 'subject': subject}) == ['not_declared'] * 9
+        assert mcp(preview, 'refusal-codes', {'space': SPACE, 'subject': subject}) == ['not_declared'] * 10
         assert mcp(preview, 'denied', {'space': SPACE}), 'undeclared calls must be refused'
         assert mcp(preview, 'denial-code', {'space': SPACE}) == 'not_declared'
         assert mcp(preview, 'declare'), 'consumer declaration failed'
-        assert mcp(preview, 'refusal-codes', {'space': SPACE, 'subject': subject}) == ['not_granted'] * 9
+        assert mcp(preview, 'refusal-codes', {'space': SPACE, 'subject': subject}) == ['not_granted'] * 10
         assert mcp(preview, 'denied', {'space': SPACE}), 'declaration granted access'
         assert mcp(preview, 'denial-code', {'space': SPACE}) == 'not_granted'
         rows = page(preview, 'owner.access', {'space': SPACE})
@@ -70,20 +70,35 @@ def main():
         assert mcp(preview, 'undeclared-kind', {'space': SPACE})
         assert mcp(preview, 'run'), 'real provider round trip failed'
         assert mcp(preview, 'changed-count') > before, 'changed event did not reach subscriber'
+        # S273: history of the consumer's own kind, in log order, each entry marked.
+        assert mcp(preview, 'history-check', {'space': SPACE}) == ['retracted', 'pending', 'retraction']
+        assert mcp(preview, 'history-foreign', {'space': SPACE}) == 'kind_not_owned'
+        # S273: a relayed judge verdict lands in the consumer's enabled judge role voice.
+        assert mcp(preview, 'role-declare') is True
+        assert mcp(preview, 'relay', {'space': SPACE, 'item': subject, 'request': 'c8:req-1'}) == 'error:role_disabled'
+        page(preview, 'owner.enable-role', {'space': SPACE, 'identity': IDENTITY, 'name': 'judge', 'enabled': True})
+        compare = page(preview, 'api.subject', {'space': SPACE, 'kind': COMPARE, 'title': 'wrong kind', 'body': '', 'refs': []})
+        assert mcp(preview, 'relay', {'space': SPACE, 'item': compare, 'request': 'c8:req-1'}) == 'error:subject_missing'
+        assert mcp(preview, 'relay', {'space': SPACE, 'item': subject, 'request': ''}) == 'error:invalid_request'
+        relayed = mcp(preview, 'relay', {'space': SPACE, 'item': subject, 'request': 'c8:req-1'})
+        assert relayed.startswith('a:'), relayed
+        rows = page(preview, 'api.current', {'space': SPACE, 'kinds': [SCORE], 'subjects': [subject]})
+        assert [(r['id'], r['voice'], r['basis'], r['state'], r['prov']['source'], r['prov']['capability']) for r in rows] == [
+            (relayed, 'agent:' + IDENTITY + '/judge/jev', 'assessment', 'stated', 'relay:c8:req-1', IDENTITY)], rows
         other = 'another-space'
         other_subject = page(preview, 'api.subject', {'space': other, 'kind': ITEM, 'title': 'cross space', 'body': '', 'refs': []})
-        assert mcp(preview, 'refusal-codes', {'space': other, 'subject': other_subject}) == ['not_granted'] * 9
+        assert mcp(preview, 'refusal-codes', {'space': other, 'subject': other_subject}) == ['not_granted'] * 10
         assert mcp(preview, 'denied', {'space': other}), 'cross-space calls were allowed'
         approve(preview, LEAK, [ITEM, SCORE], [ITEM, SCORE])
         assert mcp(preview, 'subject-leak', {'space': LEAK}), 'subject leak setup failed'
         approve(preview, LEAK, [SCORE], [ITEM, SCORE])
         assert mcp(preview, 'leak-blocked', {'space': LEAK}), 'adv_S236_subject_ref_leak'
         page(preview, 'owner.withdraw', {'space': SPACE, 'identity': IDENTITY})
-        assert mcp(preview, 'refusal-codes', {'space': SPACE, 'subject': subject}) == ['not_granted'] * 9
+        assert mcp(preview, 'refusal-codes', {'space': SPACE, 'subject': subject}) == ['not_granted'] * 10
         assert mcp(preview, 'denied', {'space': SPACE}), 'withdrawal did not apply to next call'
         page(preview, 'owner.remove', {'identity': IDENTITY})
-        assert mcp(preview, 'refusal-codes', {'space': SPACE, 'subject': subject}) == ['not_declared'] * 9
-        print('conformance: live attitudes provider, subject refs, access and leak checks passed')
+        assert mcp(preview, 'refusal-codes', {'space': SPACE, 'subject': subject}) == ['not_declared'] * 10
+        print('conformance: live attitudes provider, subject refs, access, leak, history and relay checks passed')
     finally:
         if preview is not None:
             subprocess.run(['watane-dev', 'serve', '--stop', '--dir', FIXTURE], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)

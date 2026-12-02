@@ -130,6 +130,13 @@ impl Guest for Consumer {
                 .err()
                 .unwrap_or_default(),
             api::claims(&space).err().unwrap_or_default(),
+            api::history(
+                &space,
+                &[SCORE.into()],
+                Some(std::slice::from_ref(&subject)),
+            )
+            .err()
+            .unwrap_or_default(),
         ]
     }
     fn denied(space: String) -> bool {
@@ -220,6 +227,25 @@ impl Guest for Consumer {
     fn leak_blocked(space: String) -> bool {
         matches!(api::current(&space, &[SCORE.into()], None), Ok(rows) if rows.is_empty())
             && matches!(api::drafts(&space), Ok(rows) if rows.is_empty())
+            && matches!(api::history(&space, &[SCORE.into()], None), Ok(rows) if rows.is_empty())
+    }
+    fn history_check(space: String) -> Vec<String> {
+        match api::history(&space, &[SCORE.into()], None) {
+            Ok(rows) => rows.into_iter().map(|row| row.status).collect(),
+            Err(code) => vec![format!("error:{code}")],
+        }
+    }
+    fn history_foreign(space: String) -> String {
+        api::history(&space, &["local/other#rating.score".into()], None)
+            .err()
+            .unwrap_or_default()
+    }
+    fn role_declare() -> bool {
+        api::declare_role("judge", "jev", WORK, ITEM, SCORE, "assessment", "stated").is_ok()
+    }
+    fn relay(space: String, item: String, request: String) -> String {
+        api::relay_role(&space, "judge", &item, &[7], &request)
+            .unwrap_or_else(|code| format!("error:{code}"))
     }
     fn subject_leak(space: String) -> bool {
         let Ok(item) = api::subject(&space, ITEM, "hidden subject", "", &[]) else {
