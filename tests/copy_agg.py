@@ -23,12 +23,13 @@ class CopyAggTest(unittest.TestCase):
             (consumer / 'mod.toml').write_text('name = "probe"\n')
             (consumer / 'logic/Cargo.toml').write_text('[package]\nname = "probe"\n')
             script = root / 'scripts/copy-agg.py'
-            create = run(script, 'HEAD', consumer, root)
+            head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+            create = run(script, head, consumer, root)
             self.assertEqual(create.returncode, 0, create.stderr)
-            self.assertEqual(run(script, 'HEAD', consumer, root, '--check').returncode, 0)
+            self.assertEqual(run(script, head, consumer, root, '--check').returncode, 0)
             target = consumer / 'logic/src/attitudes_agg/mod.rs'
             target.write_text(target.read_text() + '// drift\n')
-            self.assertEqual(run(script, 'HEAD', consumer, root, '--check').returncode, 1)
+            self.assertEqual(run(script, head, consumer, root, '--check').returncode, 1)
 
     def test_check_rejects_changed_copy(self):
         self._assert_drift_check(ROOT)
@@ -56,6 +57,16 @@ class CopyAggTest(unittest.TestCase):
             clone = pathlib.Path(temp) / 'plain-clone'
             subprocess.run(['git', 'clone', '-q', '--no-local', '--single-branch', str(root), str(clone)], check=True)
             self._assert_drift_check(clone)
+
+    def test_fallback_commit_rejects_header_injection(self):
+        with tempfile.TemporaryDirectory() as temp:
+            consumer = pathlib.Path(temp)
+            (consumer / 'logic').mkdir()
+            (consumer / 'mod.toml').write_text('name = "probe"\n')
+            (consumer / 'logic/Cargo.toml').write_text('[package]\nname = "probe"\n')
+            result = run(ROOT / 'scripts/copy-agg.py', 'missing\n// injected', consumer, ROOT, '--check')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('commit must be a Git object ID', result.stderr)
 
 
 if __name__ == '__main__':
