@@ -41,9 +41,9 @@ capability mods ── draft/state/read ──► attitudes (store, lenses, even
 A subject is immutable. A changed title is a new attitude of kind
 `subject.title` by its author, so wording disagreements stay visible.
 
-R1.2 accepted risk: the single 4 MiB JSON state value limits growth and JSON number arrays expand byte values about 3–4 times; this is sufficient for ST1/ST2.
-Known limit: `api.get` loads that whole state value, so a consumer's fuel cost
-grows with the total store size even when it reads one subject (#35).
+The store uses host state keys. `attitudes-v2-subject:<hex UTF-8 id>` holds one immutable subject; `attitudes-v2-space:<hex UTF-8 space>` holds that space's subjects, logs and claims; `attitudes-v2-access` holds grants, declarations, roles and the sequence counter. A read of one subject fetches its own key and access metadata, while a space read fetches its space key and access metadata. Hex encoding makes the keys unambiguous. Existing `attitudes-v1` homes remain readable until their first write creates the read keys. The v1 value remains the write source and is refreshed by each write.
+
+R1.2 accepted risk: the v1 JSON write source remains limited to 4 MiB and JSON number arrays expand byte values about 3–4 times. A write refreshes the read keys from this source, so its work still grows with the whole store. A later storage slice must remove this write limit.
 
 ## 3. Attitudes
 
