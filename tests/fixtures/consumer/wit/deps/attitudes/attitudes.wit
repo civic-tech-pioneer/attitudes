@@ -61,6 +61,7 @@ interface api {
   run-role: func(space: string, name: string, item: string, ttl: u64) -> result<string, string>;
   complete-role: func(space: string, name: string, item: string) -> result<string, string>;
   relay-role: func(space: string, name: string, item: string, value: list<u8>, request: string) -> result<string, string>;
+  replay: func(space: string, name: string, item: string, value: list<u8>) -> result<string, string>;
   declare: func(reads: list<string>, writes: list<string>) -> result<_, string>;
   subject: func(space: string, kind: string, title: string, body: string, refs: list<string>) -> result<string, string>;
   get: func(id: string) -> result<option<subject-record>, string>;

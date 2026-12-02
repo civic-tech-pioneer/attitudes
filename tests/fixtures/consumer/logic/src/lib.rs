@@ -247,6 +247,14 @@ impl Guest for Consumer {
         api::relay_role(&space, "judge", &item, &[7], &request)
             .unwrap_or_else(|code| format!("error:{code}"))
     }
+    fn replay(space: String, name: String, item: String) -> String {
+        api::replay(&space, &name, &item, &[8])
+            .unwrap_or_else(|code| format!("error:{code}"))
+    }
+    fn make_item(space: String) -> String {
+        api::subject(&space, ITEM, "demo item", "", &[])
+            .unwrap_or_else(|code| format!("error:{code}"))
+    }
     fn subject_leak(space: String) -> bool {
         let Ok(item) = api::subject(&space, ITEM, "hidden subject", "", &[]) else {
             return false;

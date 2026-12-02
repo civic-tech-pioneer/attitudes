@@ -208,7 +208,13 @@ mod tests {
         .unwrap();
         let other = "alice/rating#rating.other".to_string();
         assert_eq!(
-            require(&data, "alice/rating", "s", &[other.clone()], false),
+            require(
+                &data,
+                "alice/rating",
+                "s",
+                std::slice::from_ref(&other),
+                false
+            ),
             Err("not_declared".into())
         );
         assert_eq!(

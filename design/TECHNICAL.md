@@ -14,7 +14,8 @@ proposals until the mod is adopted; section 9 holds the open questions.
   reads. `scripts/copy-agg.py <commit> <consumer>` writes the copy;
   `--check` verifies it against that commit in CI, using the pinned Git blob
   when a squash merge has removed the pre-merge source commit. On that fallback,
-  content integrity holds but the header's commit is provenance text only.
+  the script compares the pinned source blob with the current tree; the header's
+  commit is provenance text only.
   Consumers pin a commit reachable from `main`; the blob fallback serves this
   repository's own pre-merge pin while its source blob remains in the tree.
   Watane mods cannot link
@@ -148,6 +149,9 @@ the last agent message in them; a longer or multi-turn session may not use
 its final answer. Roles here start one tool-less input.
 Known limit R2.2: if the host clock steps backward by more than the TTL,
 another role can take an item while its prior claim is still live.
+Known limit R3.1: a changed re-declaration disables a role but retains its
+claims. Those items can block people and other roles for up to the claim TTL
+(at most one hour), unless the owner disables the role.
 
 ## 6. Pages
 
@@ -187,7 +191,12 @@ another role can take an item while its prior claim is still live.
 - **Demo seed.** Each capability ships a seed: subjects, a short script of
   role runs, and a recorded cassette of agent answers, so the demo also
   runs in a preview with no agent plan (`spec/FUNCTIONAL.md` F-MAKE-4).
-  The owner marks a space as a demo space before replay. The owner page then
+  A capability's page calls `api.replay` for an item it made, using its own
+  enabled, declared role in a space with no live attitude. C1 checks the same
+  read and write grants as role completion, stamps `recorded`, and opens no
+  session. A live attitude is any log entry not stamped by role replay as
+  `recorded`; once one arrives, capability replay is refused. The owner may
+  also mark a space as a demo space before replay. The owner page then
   lets the participant pick the capability's shipped cassette file and enter
   the id of an item that capability made in the space. The page replays the
   cassette through C1, which accepts it only in that
@@ -243,6 +252,12 @@ another role can take an item while its prior claim is still live.
   (a draft; a confirmed draft's stated copy follows with source
   `agent-assisted:<draft id>`). Statuses are derived from the stored log, which
   this call did not change (S273: no migration).
+- `api.replay(space, name, item, value)` is the capability's cassette path.
+  It requires the authenticated caller's item origin, an enabled role declared
+  by that caller, its own declared kinds, and approved reads and writes in the
+  space. The space must hold no live attitude. The result is a role attitude
+  with `recorded` provenance; no session opens. `owner.demo-space`,
+  `owner.replay`, and `owner.enable-role` remain page-only owner calls.
 - `basis` is stored as `opinion` or `assessment` and returned by `current`
   and `drafts`. A person's attitude defaults to `opinion` only when the page
   states it; capability and agent calls specify a basis explicitly.
@@ -260,7 +275,22 @@ another role can take an item while its prior claim is still live.
 - Event `changed()` carries no space or kind: watane sends the same event values
   to every subscriber. Subscribers re-read through checked calls.
 
-An MCP agent reaches a capability through its own MCP toolset. The capability calls C1 with the authenticated host caller identity available to that call; it cannot substitute the MCP caller for the host caller or state as the participant. It may instead submit a draft for participant confirmation.
+An MCP agent reaches a capability through its own MCP toolset. The capability
+mod calls C1 with its authenticated host caller identity; it cannot substitute
+the MCP caller for the host caller or state as the participant. The capability
+mod may submit a draft for participant confirmation. An MCP agent identity
+cannot declare C1 kinds or receive C1 grants directly.
+
+A maker imports C1's `api` and `changes` interfaces. Its capability mod calls
+`draft` with its own `agent:<identity>` voice. On the attitudes page, the
+participant's confirmation creates a stated `self` attitude and retains the
+draft's provenance. The maker does not import `mods:attitudes/owner`; that
+interface is for the attitudes page and requires a separate grant.
+
+R3.1 accepted risk: a later mod under the same identity inherits existing
+approvals and its agent voice. R3.2 accepted risk: a participant can still
+confirm a draft after its capability's grant is withdrawn or its declaration
+is removed; `prov.capability` preserves its origin.
 
 An approval is authority for the immediate caller. In a chain such as triage
 calling rating, attitudes sees rating; rating polices its own callers.
@@ -330,7 +360,9 @@ Not protected R1.3: the owner may deliberately mark a space containing live
 attitudes as a demo. Its recorded and live attitudes then enter the same
 aggregates; the replay remains labelled `recorded`.
 Not protected R2.1: an owner-picked cassette can name another capability's role;
-only the owner can replay it in a space they marked demo, using a file they chose.
+the owner can replay it in a space they marked demo, using a file they chose.
+Capability replay is confined to its own created item and enabled role in a
+space without live attitudes.
 Not protected R3.1 (S273): attitudes does not verify the provider of a verdict
 relayed through `relay-role`, nor its request id. The relaying capability
 answers for both; the voice is in that capability's own namespace
@@ -338,5 +370,6 @@ answers for both; the voice is in that capability's own namespace
 in the space, and it can never be `self`.
 
 - **Caller grants (F-SAF-1).** `logic/src/access.rs`, `logic/src/history.rs`, `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/App.tsx`, and `ui/` hold the declaration, approval, read and write restrictions. A change to these files must retain per identity and per space enforcement.
+- **Demo replay gate (F-SHW-1).** `logic/src/lib.rs`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, and `tests/fixtures/consumer/` hold the capability's own-item, own-role, enabled-role, no-live-attitude checks and the `recorded` stamp. Owner replay is a separate page-only path.
 - **Voice and confirmation (F-AGT-1, F-AGT-2, F-AGT-3).** `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/value.ts`, `ui-src/src/App.tsx`, and `ui/` hold authenticated voice attribution and owner only confirmation.
 - **Aggregate ownership (F-AGG-4).** `logic/src/access.rs` and `wit/attitudes.wit` hold C1 declaration and per-space approval; `attitudes-agg/`, `scripts/copy-agg.py`, and `tests/fixtures/aggregate/logic/src/attitudes_agg/` hold deterministic evaluation and copy integrity. A capability may use only its approved C1 reads.

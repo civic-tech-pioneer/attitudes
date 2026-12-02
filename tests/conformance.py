@@ -77,6 +77,24 @@ def main():
         assert mcp(preview, 'history-foreign', {'space': SPACE}) == 'kind_not_owned'
         # S273: a relayed judge verdict lands in the consumer's enabled judge role voice.
         assert mcp(preview, 'role-declare') is True
+        demo_space = 's278-capability-demo'
+        assert mcp(preview, 'replay', {'space': demo_space, 'name': 'judge', 'item': subject}) == 'error:subject_missing'
+        approve(preview, demo_space, [ITEM, SCORE, WORK], [ITEM, SCORE, WORK])
+        own_item = mcp(preview, 'make-item', {'space': demo_space})
+        assert own_item.startswith(ITEM + ':'), own_item
+        assert mcp(preview, 'replay', {'space': demo_space, 'name': 'judge', 'item': own_item}) == 'error:role_disabled'
+        page(preview, 'owner.enable-role', {'space': demo_space, 'identity': IDENTITY, 'name': 'judge', 'enabled': True})
+        assert mcp(preview, 'replay', {'space': demo_space, 'name': 'other', 'item': own_item}) == 'error:role_missing'
+        foreign_item = page(preview, 'api.subject', {'space': demo_space, 'kind': ITEM, 'title': 'page item', 'body': '', 'refs': []})
+        assert mcp(preview, 'replay', {'space': demo_space, 'name': 'judge', 'item': foreign_item}) == 'error:item_not_owned'
+        replayed = mcp(preview, 'replay', {'space': demo_space, 'name': 'judge', 'item': own_item})
+        assert replayed.startswith('a:'), replayed
+        replay_rows = page(preview, 'api.current', {'space': demo_space, 'kinds': [SCORE], 'subjects': [own_item]})
+        assert len(replay_rows) == 1 and replay_rows[0]['id'] == replayed and replay_rows[0]['prov']['source'] == 'recorded'
+        assert mcp(preview, 'replay', {'space': demo_space, 'name': 'judge', 'item': own_item}).startswith('a:')
+        page(preview, 'api.state', {'space': demo_space, 'subject': own_item, 'kind': SCORE,
+                                   'value': [1], 'basis': 'opinion', 'prov': {'source': 'live'}, 'voice': 'self'})
+        assert mcp(preview, 'replay', {'space': demo_space, 'name': 'judge', 'item': own_item}) == 'error:live_attitudes_present'
         assert mcp(preview, 'relay', {'space': SPACE, 'item': subject, 'request': 'c8:req-1'}) == 'error:role_disabled'
         page(preview, 'owner.enable-role', {'space': SPACE, 'identity': IDENTITY, 'name': 'judge', 'enabled': True})
         compare = page(preview, 'api.subject', {'space': SPACE, 'kind': COMPARE, 'title': 'wrong kind', 'body': '', 'refs': []})

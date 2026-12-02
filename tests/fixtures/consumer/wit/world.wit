@@ -15,6 +15,8 @@ interface probe {
   history-foreign: func(space: string) -> string;
   role-declare: func() -> bool;
   relay: func(space: string, item: string, request: string) -> string;
+  replay: func(space: string, name: string, item: string) -> string;
+  make-item: func(space: string) -> string;
 }
 world attitudes-consumer {
   import mods:attitudes/api@0.1.0;
