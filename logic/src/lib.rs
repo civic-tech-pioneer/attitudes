@@ -18,12 +18,7 @@ type Data = Value;
 const MAX_CLAIM_TTL_MS: u64 = 3_600_000;
 
 fn load() -> Result<Data, String> {
-    match state::get("attitudes-v1") {
-        None => Ok(
-            json!({"next": 1, "subjects": [], "logs": [], "claims": [], "declarations": {}, "approvals": {}}),
-        ),
-        Some(bytes) => serde_json::from_slice(&bytes).map_err(|_| "corrupt_store".into()),
-    }
+    load_with(&state::get)
 }
 
 // Keep every host key below 1024 bytes. Short names retain their exact
@@ -31,7 +26,7 @@ fn load() -> Result<Data, String> {
 fn keyed(prefix: &str, value: &str) -> String {
     let encoded: String = value.bytes().map(|byte| format!("{byte:02x}")).collect();
     if prefix.len() + encoded.len() <= 1024 {
-        return format!("{prefix}{encoded}");
+        return format!("{prefix}h:{encoded}");
     }
     // Two independent FNV-1a streams make a 128-bit suffix. The prefix also
     // distinguishes names with different beginnings.
@@ -41,7 +36,7 @@ fn keyed(prefix: &str, value: &str) -> String {
         first = (first ^ u64::from(byte)).wrapping_mul(0x100000001b3);
         second = (second ^ u64::from(byte)).wrapping_mul(0x100000001b3);
     }
-    format!("{prefix}{}{first:016x}{second:016x}", &encoded[..480])
+    format!("{prefix}d:{}{first:016x}{second:016x}", &encoded[..480])
 }
 
 fn decode_state(bytes: &[u8]) -> Result<Data, String> {
@@ -73,7 +68,12 @@ fn read_subject_with(
     id: &str,
 ) -> Result<Option<Data>, String> {
     if let Some(bytes) = get(&keyed("attitudes-v2-subject:", id)) {
-        return decode_state(&bytes).map(Some);
+        let subject = decode_state(&bytes)?;
+        return if subject["id"] == id {
+            Ok(Some(subject))
+        } else {
+            Err("corrupt_store".into())
+        };
     }
     if get("attitudes-v2-access").is_some() {
         return Ok(None);
@@ -286,6 +286,10 @@ fn shards(data: &Data) -> Result<Vec<(String, Vec<u8>)>, String> {
             keyed("attitudes-v2-space:", &space),
             serde_json::to_vec(&shard).map_err(|_| "encode_error")?,
         ));
+    }
+    let mut keys = std::collections::BTreeSet::new();
+    if out.iter().any(|(key, _)| !keys.insert(key)) {
+        return Err("state_key_collision".into());
     }
     Ok(out)
 }
@@ -1149,7 +1153,10 @@ mod tests {
             keyed("attitudes-v2-subject:", "a"),
             keyed("attitudes-v2-space:", "a")
         );
-        assert_eq!(keyed("attitudes-v2-space:", "é"), "attitudes-v2-space:c3a9");
+        assert_eq!(
+            keyed("attitudes-v2-space:", "é"),
+            "attitudes-v2-space:h:c3a9"
+        );
         assert!(keyed("attitudes-v2-space:", &"s".repeat(510)).len() <= 1024);
         assert_ne!(
             keyed("attitudes-v2-space:", &format!("{}a", "s".repeat(510))),
@@ -1284,6 +1291,66 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    fn colliding_names() -> (String, String) {
+        let long = format!("{}1482", "s".repeat(510));
+        let mut short = "s".repeat(240).into_bytes();
+        short.extend([
+            0x3d, 0x04, 0x30, 0x69, 0x02, 0x27, 0x79, 0x6c, 0x6b, 0x04, 0x64, 0x6b, 0x75, 0x30,
+            0x28, 0x49,
+        ]);
+        (long, String::from_utf8(short).unwrap())
+    }
+
+    #[test]
+    fn adv_s282_short_space_aliases_long_space_key() {
+        let (long, short) = colliding_names();
+        let data = json!({"next":3,
+            "subjects":[{"id":"x:1","space":long,"kind":"k"},{"id":"x:2","space":short,"kind":"k"}],
+            "logs":[],"claims":[],"declarations":{},"approvals":{}});
+        let store: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
+        let in_long = read_space_with(&|key| store.get(key).cloned(), &long).unwrap();
+        let in_short = read_space_with(&|key| store.get(key).cloned(), &short).unwrap();
+        let mine = |read: &Data, space: &str| {
+            read["subjects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|s| s["space"] == space)
+                .count()
+        };
+        assert_eq!((mine(&in_long, &long), mine(&in_short, &short)), (1, 1));
+    }
+
+    #[test]
+    fn adv_s282_subject_read_returns_other_id() {
+        let (long, short) = colliding_names();
+        let data = json!({"next":3,
+            "subjects":[{"id":long,"space":"a","kind":"k"},{"id":short,"space":"b","kind":"k"}],
+            "logs":[],"claims":[],"declarations":{},"approvals":{}});
+        let store: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
+        let got = read_subject_with(&|key| store.get(key).cloned(), &long).unwrap();
+        assert_eq!(got.map(|s| s["id"].clone()), Some(json!(long)));
+    }
+
+    #[test]
+    fn s282_duplicate_state_key_is_refused() {
+        let mut data = two_spaces();
+        let duplicate = data["subjects"][0].clone();
+        data["subjects"].as_array_mut().unwrap().push(duplicate);
+        assert_eq!(shards(&data).unwrap_err(), "state_key_collision");
+    }
+
+    #[test]
+    fn s282_missing_subject_and_empty_space_skip_v1() {
+        let store: BTreeMap<_, _> = shards(&two_spaces()).unwrap().into_iter().collect();
+        let asked = RefCell::new(Vec::new());
+        let get = recording(&store, &asked);
+        assert_eq!(read_subject_with(&get, "x:9").unwrap(), None);
+        assert_eq!(read_space_with(&get, "c").unwrap()["subjects"], json!([]));
+        drop(get);
+        assert!(!asked.into_inner().contains(&"attitudes-v1".to_string()));
     }
 
     #[test]
