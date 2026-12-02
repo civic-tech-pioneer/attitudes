@@ -90,3 +90,18 @@ test('ac2_unreadable_cassette_error_is_plain', async () => {
   await vi.waitFor(() => expect(host.querySelector('[role="alert"]')?.textContent).toContain('This file is not a cassette.'));
   expect(host.querySelector('[role="alert"]')?.textContent).not.toMatch(/JSON|position|property name/);
 });
+
+test('failed_replay_restores_focus_to_replay_button', async () => {
+  const { host, button } = await setup();
+  const file = host.querySelector('#cassette') as HTMLInputElement;
+  Object.defineProperty(file, 'files', { configurable: true, value: [{ text: async () => '{not json' }] });
+  file.dispatchEvent(new Event('change', { bubbles: true }));
+  const subject = host.querySelector('#demo-item') as HTMLInputElement;
+  subject.value = item; subject.dispatchEvent(new Event('input', { bubbles: true }));
+  await vi.waitFor(() => expect(button('Replay cassette').disabled).toBe(false));
+  button('Replay cassette').focus();
+  document.body.tabIndex = -1; document.body.focus();
+  button('Replay cassette').click();
+  await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
+  await vi.waitFor(() => expect(document.activeElement).toBe(button('Replay cassette')));
+});
