@@ -60,10 +60,11 @@ test.each([
 });
 
 test('changing space clears demo mark', async () => {
-  const { calls, button, space } = await setup();
+  const { calls, button, replay, space } = await setup();
+  await replay(cassette);
   space.value = 'other'; space.dispatchEvent(new Event('input', { bubbles: true }));
   expect(button('Replay cassette').disabled).toBe(true);
-  expect(calls).not.toContain('owner.replay');
+  expect(calls).toContain('owner.replay');
   button('Load space').click();
   await vi.waitFor(() => expect(button('Mark as demo')).toBeDefined());
   expect(button('Replay cassette').disabled).toBe(true);

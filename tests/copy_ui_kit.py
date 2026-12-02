@@ -20,6 +20,7 @@ class CopyUiKitTest(unittest.TestCase):
             target.write_text(target.read_text() + '// drift\n')
             self.assertEqual(subprocess.run(command + ['--check'], cwd=ROOT).returncode, 1)
             target.write_text(target.read_text().removesuffix('// drift\n'))
+            self.assertEqual(subprocess.run(command + ['--check'], cwd=ROOT).returncode, 0)
             extra = destination / 'src/kit/extra.ts'
             extra.write_text('export {}')
             self.assertEqual(subprocess.run(command + ['--check'], cwd=ROOT).returncode, 1)

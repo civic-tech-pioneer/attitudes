@@ -1,7 +1,7 @@
 /* The attitudes owner page in Drift, the watane house style, owned by design/TECHNICAL.md section 6 ("Look: Drift").
    Only --kit-* tokens (ui-kit/src/tokens.css): aurora ground, glass cards with a lit top edge and a 15% glow, 12px cards,
    8px controls, Geist text, Space Mono labels and numbers, at most one .pri action per page (design/TECHNICAL.md 6:
-   one primary action per view): Confirm on the first pending draft, else Show drafts. Never the app's consent look. */
+   one primary action per view): Confirm on the first pending draft, else Load space. Never the app's consent look. */
 * { box-sizing: border-box; }
 html { background: var(--kit-paper); }
 body { margin: 0; color: var(--kit-ink); font: 15px/1.55 var(--kit-font-text); -webkit-font-smoothing: antialiased; }

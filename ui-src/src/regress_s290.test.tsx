@@ -50,3 +50,72 @@ test('regress_S290_roles_failure_still_allows_draft_actions', async () => {
   expect(button('Approve selected').disabled).toBe(false);
   dispose();
 });
+
+test('regress_S290_withdraw_reports_its_result', async () => {
+  const { host, dispose } = mount(name => name === 'owner.access' ? { ok: access } : { ok: [] });
+  await vi.waitFor(() => expect(button('Withdraw')?.disabled).toBe(false));
+  button('Withdraw').click();
+  await vi.waitFor(() => expect(host.textContent).toContain('Withdrew access for local/rater in default.'));
+  dispose();
+});
+
+test('regress_S290_demo_mark_survives_reload_and_can_be_unmarked', async () => {
+  const calls: unknown[] = [];
+  window.watane = { call: async (name, args) => {
+    if (name === 'owner.demo-space') calls.push(args);
+    if (name === 'api.drafts' || name === 'owner.access' || name === 'api.roles') return { ok: [] };
+    return { ok: null };
+  }, on: () => {} };
+  const first = document.createElement('div'); document.body.append(first);
+  const disposeFirst = render(() => <App />, first);
+  await vi.waitFor(() => expect(button('Mark as demo')?.disabled).toBe(false));
+  button('Mark as demo').click();
+  await vi.waitFor(() => expect(button('Unmark demo')).toBeDefined());
+  disposeFirst(); first.remove();
+  const second = document.createElement('div'); document.body.append(second);
+  const disposeSecond = render(() => <App />, second);
+  await vi.waitFor(() => expect(button('Unmark demo')).toBeDefined());
+  const input = second.querySelector('#space') as HTMLInputElement;
+  input.value = 'other'; input.dispatchEvent(new Event('input', { bubbles: true }));
+  button('Load space').click();
+  await vi.waitFor(() => expect(button('Mark as demo')).toBeDefined());
+  input.value = 'default'; input.dispatchEvent(new Event('input', { bubbles: true }));
+  button('Load space').click();
+  await vi.waitFor(() => expect(button('Unmark demo')).toBeDefined());
+  button('Unmark demo').click();
+  await vi.waitFor(() => expect(button('Mark as demo')).toBeDefined());
+  expect(calls).toEqual([{ space: 'default', enabled: true }, { space: 'default', enabled: false }]);
+  disposeSecond();
+});
+
+test.each([
+  ['not_demo_space', /Mark this space as a demo/],
+  ['unexpected_code', /unexpected code/],
+])('regress_S290_error_%s_is_readable', async (code, message) => {
+  const { host, dispose } = mount(name => name === 'owner.enable-role' ? { err: code } : name === 'api.roles' ? { ok: [role] } : name === 'owner.access' ? { ok: access } : { ok: [] });
+  await vi.waitFor(() => expect(button('Enable role')?.disabled).toBe(false));
+  button('Enable role').click();
+  await vi.waitFor(() => expect(host.querySelector('[role="alert"]')?.textContent).toMatch(message));
+  dispose();
+});
+
+test('regress_S290_space_name_is_trimmed_for_calls', async () => {
+  const spaces: string[] = [];
+  window.watane = { call: async (name, args) => { if (name === 'api.drafts') spaces.push((args as { space: string }).space); return { ok: [] }; }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(button('Load space')).toBeDefined());
+  const input = host.querySelector('#space') as HTMLInputElement;
+  input.value = ' b '; input.dispatchEvent(new Event('input', { bubbles: true }));
+  button('Load space').click();
+  await vi.waitFor(() => expect(spaces).toContain('b'));
+  expect(spaces).not.toContain(' b ');
+  dispose();
+});
+
+test('regress_S290_foreign_role_kind_keeps_its_owner', async () => {
+  const foreign = { ...role, 'item-kind': 'local/other#subject.item' };
+  const { host, dispose } = mount(name => name === 'api.roles' ? { ok: [foreign] } : name === 'owner.access' ? { ok: access } : { ok: [] });
+  await vi.waitFor(() => expect(host.textContent).toContain('local/other#subject.item'));
+  dispose();
+});

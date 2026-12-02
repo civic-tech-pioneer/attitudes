@@ -140,7 +140,7 @@ def main():
                     assert visual['pageWidth'] <= visual['viewportWidth'], visual
                     browser_page.locator('#space').fill(SPACE)
                     browser_page.get_by_role('button', name='Load space').click()
-                    browser_page.get_by_text('Show drafts to load this space before taking action.').wait_for(state='hidden')
+                    browser_page.get_by_text('Load space before taking action.').wait_for(state='hidden')
                     assert browser_page.locator('.kit-table-scroll table').count() == 0
                     loaded_width = browser_page.evaluate('''() => ({ page: document.documentElement.scrollWidth, viewport: innerWidth })''')
                     assert loaded_width['page'] <= loaded_width['viewport'], loaded_width

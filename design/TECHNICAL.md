@@ -43,7 +43,7 @@ A subject is immutable. A changed title is a new attitude of kind
 
 The store uses host state keys. `attitudes-v2-subject:<encoded id>` holds one immutable subject; `attitudes-v2-space:<encoded space>` holds that space's subjects, logs and claims; `attitudes-v2-access` holds grants, declarations, roles and the sequence counter. Short names use `h:` plus hex UTF-8 bytes; long names use `d:` plus a fixed-size digest and prefix, so the two forms cannot alias and every subject or space key, including its tag, is at most 1024 bytes. A write refuses duplicate keys, and a subject read verifies the stored id matches the requested id. A read of one subject fetches its own key, then access metadata when required; a space read fetches its space key and access metadata. Existing `attitudes-v1` homes remain readable until their first write creates the read keys. The v1 value remains the write source and is refreshed by each write.
 
-Known limit: a space read (`current`, `history`, `drafts`, `claims`) costs the whole space; per-subject log shards are a later slice. Reads do not pay for other spaces. A one-subject `get` reads only its subject shard in v2 homes; the first read in a v1 home still scans the v1 store.
+Known limit: a space read (`current`, `history`, `drafts`, `claims`) costs the whole space; per-subject log shards are a later slice. Reads do not pay for attitude data of other spaces, though access metadata still spans all spaces. A one-subject `get` reads only its subject shard in v2 homes; the first read in a v1 home still scans the v1 store.
 
 R1.2 accepted risk: the v1 JSON write source remains limited to 4 MiB and JSON number arrays expand byte values about 3–4 times. A write refreshes one key per subject, one per space, and the v1 and access keys, so its work still grows with the whole store. The v1 and v2 copies roughly double stored bytes (0.80 MB versus 1.72 MB for a 20-space measured home). A later storage slice must remove this write limit.
 
@@ -117,7 +117,7 @@ that role's enablement in every space; an in-flight session keeps the role
 declaration it started with. The attitudes page enables the role for one space; the
 ordinary C1 read and write grants still apply. The capability asks attitudes
 to run one enabled role on an item. Attitudes checks the item's stored space
-and kind and existing live claims, starts a tool-less
+and kind and existing active claims, starts a tool-less
 `mods:agent@0.1.0/sessions` session with one text block, the item's ask, and
 records the returned session with the claim. The ask is the compact JSON
 object `{"body","refs","title","type"}` (keys sorted): the item subject's stored
@@ -152,11 +152,11 @@ Known limit R5.2: completion reads at most 256 transcript entries and uses
 the last agent message in them; a longer or multi-turn session may not use
 its final answer. Roles here start one tool-less input.
 Known limit R5.3: if the host clock steps backward by more than the TTL,
-another role can take an item while its prior claim is still live.
+another role can take an item while its prior claim is still active.
 Known limit R5.4: a changed re-declaration disables a role but retains its
 claims. Those items can block people and other roles for up to the claim TTL
 (at most one hour), unless the owner disables the role.
-Known limit R5.5: capability replay ignores live claims, so it may seed an
+Known limit R5.5: capability replay ignores active claims, so it may seed an
 item another role has claimed in an otherwise empty demo space; the result
 remains labelled `recorded`.
 
@@ -210,7 +210,9 @@ remains labelled `recorded`.
   the id of an item that capability made in the space. The page replays the
   cassette through C1, which accepts it only in that
   space, checks the role and item, and stamps `recorded` provenance. Replay
-  never opens a harness session.
+  never opens a harness session. Known limit: the owner page shows the demo
+  mark this browser set; another browser or cleared storage may display a
+  different mark until the owner sets it there.
 - **Live.** Pages listen to `changed` and recompute; aggregates carry their
   previous value so the page can animate the difference.
 

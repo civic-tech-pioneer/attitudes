@@ -1218,6 +1218,10 @@ mod tests {
             json!([data["logs"][0]])
         );
         assert_eq!(
+            read_space_with(&get, "b").unwrap()["subjects"],
+            json!([data["subjects"][1]])
+        );
+        assert_eq!(
             read_space_with(&get, "b").unwrap()["claims"],
             json!([data["claims"][0]])
         );
@@ -1359,13 +1363,21 @@ mod tests {
     #[test]
     fn s282_space_read_omits_subjects_from_another_space() {
         let mut store: BTreeMap<_, _> = shards(&two_spaces()).unwrap().into_iter().collect();
-        let wrong = json!({"subjects":[{"id":"x:2","space":"b","kind":"k"}],"logs":[],"claims":[]});
+        let wrong = json!({"subjects":[{"id":"x:2","space":"b","kind":"k"}],"logs":[{"id":"a:3","space":"b"}],"claims":[{"space":"b","item":"x:2"}]});
         store.insert(
             keyed("attitudes-v2-space:", "a"),
             serde_json::to_vec(&wrong).unwrap(),
         );
         assert_eq!(
             read_space_with(&|key| store.get(key).cloned(), "a").unwrap()["subjects"],
+            json!([])
+        );
+        assert_eq!(
+            read_space_with(&|key| store.get(key).cloned(), "a").unwrap()["logs"],
+            json!([])
+        );
+        assert_eq!(
+            read_space_with(&|key| store.get(key).cloned(), "a").unwrap()["claims"],
             json!([])
         );
     }
@@ -1493,8 +1505,6 @@ mod tests {
             )
         };
         assert_eq!(probe(&mut quiet), probe(&mut busy));
-        quiet["role_enabled"]["local/delib"]["demo"]["judge"] = json!(true);
-        busy["role_enabled"]["local/delib"]["demo"]["judge"] = json!(true);
         quiet["approvals"]["local/delib"]["demo"]["reads"] = json!([]);
         busy["approvals"]["local/delib"]["demo"]["reads"] = json!([]);
         let denied = |data: &mut Data| {
