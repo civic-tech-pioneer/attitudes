@@ -17,20 +17,6 @@ Constraints: source of Drift is watane `dev/template/ui/drift.css` and `fonts/` 
 
 ## Sketched
 
-### S278: a capability runs its one-click demo from its own page (collective-stack P15), and attitudes C1 upkeep
-
-Initiative part: collective-stack / P15 (https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md), verbatim: "relax "only the owner replays" (attitudes TECHNICAL 10) for empty demo spaces: the capability that made the item may replay its recorded cassette into a space with no live attitudes, naming only its own declared roles and kinds, stamped recorded, opening no session; a space with live attitudes still needs the person on the attitudes page. With C1 contract tests the consumers run." Story ST1, ST2, ST6 (rating, ranking, deliberation drop the D13 known limit once it lands). Builds on P1, P14 (done, S273). Human answer D13 (a), 2026-12-02.
-Sketched 2026-12-02 by Deputy Scissors; spec-check 2f0d0e7 (6 findings, all on what this slice changes: folded in below). Builder codex, reviewer claude.
-Outcomes:
-1. From its own page, a capability (e.g. rating) replays the cassette of an item it made into a space that holds no live attitude (live: any attitude not stamped `recorded`), with no visit to the attitudes page; every replayed attitude is stamped `recorded`, in the capability's own declared roles and kinds only, and no session opens.
-2. The same call is refused when the space holds a live attitude, when the item is not the caller's, when a role or kind is not the caller's own declared one, or when the role is not enabled in that space; approved read and write grants still apply (spec-check finding 1: replay today checks grants but not enablement, `logic/src/lib.rs:818-841`).
-3. After a person or agent states a live attitude in such a space, capability replay into it is refused, and the owner path (demo mark on the attitudes page) is unchanged.
-4. C1 contract tests in the consumers' form (tests/core.json, conformance) cover each acceptance and refusal above; design/TECHNICAL.md 6, 7 and 10 say it: section 7 lists the owner calls (`owner.demo-space`, `owner.replay`, `owner.enable-role`) and the new capability call; section 10 gets a boundary bullet with its files for the demo gate and the `recorded` stamp, and R1.3/R2.1 are rewritten to the new rule; "live" has one meaning (findings 2, 4, 6); FUNCTIONAL names the demo space and `recorded` (finding 5).
-5. Upkeep, each issue's check, `Fixes #n` in the PR body: guard #14 (config `boundaries`); core #35 (api.get loads the whole store: fuel), #9, #7; polish/spec #12, #19, #20, #18, #10, #15, #27, #8, #11, #21, #22, #25 (logic-side tests only: its CSS test waits for S262). #29 and #36 look done by S273: close each with the commit that did it.
-Touches: `logic/`, `wit/`, `tests/` (not `tests/role_mock.py`), `attitudes-agg/` only if needed, `scripts/` (not `scripts/screens.py`), `design/`, `factory/config.toml`, docs. Not `ui-kit/`, `ui-src/`, `ui/` (S262, Drift, in flight). Left for after S262: #26, #13, #6 (page work).
-Interfaces: C1 gains one capability replay call (additions only); rating, ranking, deliberation adopt it in their next slices. Boundary: attitudes TECHNICAL 10 changes, so the adversary runs.
-Constraints: the human's words decide the scope; a space with live attitudes still needs the person. The capability page calling it is the consumers' work, not this slice's.
-
 ### Routed from decompose (ledger watane-mods 9cbb21d, the human: "Yes, fix and route"), 2026-12-01
 - S236 merges only with `basis` (F-ATT-5) in `state`/`draft`, store and C1, and the caller-voice rule in TECHNICAL 7 (sent to the build team 09:42, before review r3). `changed` is bare on the branch.
 - Caller voice binds C1 to C4: the capability derives the voice from the host caller identity; `self` only from its own page; other mods and MCP agents state in their own agent voice or as a draft confirmed on the attitudes page; creator-only calls only from its own page. Into TECHNICAL of attitudes (S236), rating, ranking, deliberation, each with an adversary pass when built.
