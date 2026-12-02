@@ -101,7 +101,7 @@ export default function App() {
       if ('err' in result) throw new Error(result.err);
       await refresh();
       setActionStatus(action === 'approve' ? `Approved access for ${identity} in ${target}.` : action === 'withdraw' ? `Withdrew access for ${identity} in ${target}.` : `Removed ${identity}.`);
-    } catch (reason) { reportError(reason); }
+    } catch (reason) { reportError(action === 'withdraw' && reason instanceof Error && reason.message === 'not_granted' ? 'Withdrawal was refused. Reload the space and try again.' : reason); }
     finally { setBusy(false); restoreFocus(button); }
   };
   const changeRole = async (role: Role, button: HTMLButtonElement) => {

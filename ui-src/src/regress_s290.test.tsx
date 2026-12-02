@@ -179,3 +179,13 @@ test('ac3_role_and_demo_actions_report_success_and_restore_focus', async () => {
   expect(document.activeElement).toBe(mark);
   dispose();
 });
+
+test('ac3_withdraw_refusal_does_not_ask_for_approval', async () => {
+  const { host, dispose } = mount(name => name === 'owner.access' ? { ok: access } : name === 'owner.withdraw' ? { err: 'not_granted' } : { ok: [] });
+  await vi.waitFor(() => expect(button('Withdraw')?.disabled).toBe(false));
+  button('Withdraw').click();
+  await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Withdrawal was refused');
+  expect(host.querySelector('[role="alert"]')?.textContent).not.toContain('Approve');
+  dispose();
+});
