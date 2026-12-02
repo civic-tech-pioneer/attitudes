@@ -68,3 +68,11 @@ test('changing space clears demo mark', async () => {
   await vi.waitFor(() => expect(button('Mark as demo')).toBeDefined());
   expect(button('Replay cassette').disabled).toBe(true);
 });
+
+test('space change clears replay status', async () => {
+  const { host, replay, space } = await setup();
+  await replay(cassette);
+  expect(host.textContent).toContain(`Replayed ${item}.`);
+  space.value = 'other'; space.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(host.textContent).not.toContain('Replayed');
+});
