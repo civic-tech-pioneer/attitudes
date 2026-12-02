@@ -225,3 +225,22 @@ test('focus_stays_on_access_button_after_approval_refresh', async () => {
   await vi.waitFor(() => expect(document.activeElement?.textContent).toBe('Approve selected'));
   dispose();
 });
+
+test('mark_demo_restores_focus_when_browser_blurs_disabled_button', async () => {
+  const { host, dispose } = mount(name => { if (name === 'owner.demo-space') { document.body.tabIndex = -1; document.body.focus(); } return name === 'owner.access' ? { ok: access } : { ok: [] }; });
+  await vi.waitFor(() => expect(button('Mark as demo')?.disabled).toBe(false));
+  const mark = button('Mark as demo'); mark.focus(); mark.click();
+  await vi.waitFor(() => expect(host.textContent).toContain('Marked default as a demo.'));
+  await vi.waitFor(() => expect(document.activeElement).toBe(mark));
+  dispose();
+});
+
+test('approve_selected_requires_at_least_one_checked_kind', async () => {
+  const { host, dispose } = mount(name => name === 'owner.access' ? { ok: access } : { ok: [] });
+  await vi.waitFor(() => expect(host.querySelector('input[type="checkbox"]')).not.toBeNull());
+  expect(button('Approve selected').disabled).toBe(true);
+  const checkbox = host.querySelector('input[type="checkbox"]') as HTMLInputElement;
+  checkbox.click();
+  expect(button('Approve selected').disabled).toBe(false);
+  dispose();
+});

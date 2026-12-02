@@ -40,3 +40,32 @@ test('regress_s293_mark_demo_button_not_disabled_by_changed_event', async () => 
   await markDemoWithHostEvent(200, true);
   expect(disabledAgain).toBe(false);
 });
+
+test('regress_s293_role_focus_survives_changed_during_busy', async () => {
+  let handler: (event: { type: string }) => void = () => {};
+  let enabled = false; let slowNext = false;
+  window.watane = {
+    call: async (name) => {
+      if (name === 'owner.enable-role') {
+        enabled = !enabled;
+        const sink = document.createElement('input'); document.body.append(sink); sink.focus(); sink.remove();
+        slowNext = true;
+        handler({ type: 'changed' });
+        return { ok: null };
+      }
+      if (name === 'api.drafts') { if (slowNext) { slowNext = false; await new Promise(r => setTimeout(r, 100)); } return { ok: [] }; }
+      if (name === 'owner.access') return { ok: [] };
+      if (name === 'api.roles') return { ok: [{ identity: 'local/p', name: 'rater', profile: 'r', worklist: 'local/p#rating.todo', 'item-kind': 'local/p#subject.item', 'output-kind': 'local/p#rating.score', basis: 'assessment', mode: 'stated', enabled }] };
+      return { ok: null };
+    },
+    on: (h) => { handler = h; },
+  };
+  const host = document.createElement('div'); document.body.append(host);
+  dispose = render(() => <App />, host);
+  const button = (text: string) => Array.from(host.querySelectorAll('button')).find(b => b.textContent === text) as HTMLButtonElement | undefined;
+  await vi.waitFor(() => expect(button('Enable role')?.disabled).toBe(false));
+  button('Enable role')!.focus(); button('Enable role')!.click();
+  await vi.waitFor(() => expect(button('Disable role')?.disabled).toBe(false));
+  await new Promise(r => setTimeout(r, 300));
+  expect(document.activeElement?.textContent).toBe('Disable role');
+});
