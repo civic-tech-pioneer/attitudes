@@ -54,6 +54,11 @@ export default function App() {
       const target = space().trim();
       if (!background) setActionStatus('');
       if (!target) { reportError('Enter a space name.'); return; }
+      if (!background && loadedSpace() && target !== loadedSpace()) {
+        setEdits({});
+        setEditSources({});
+        setChangedEdits({});
+      }
       setSpace(target);
       if (!background) setLoadedSpace(null);
       const result = await window.watane.call('api.drafts', { space: target });
