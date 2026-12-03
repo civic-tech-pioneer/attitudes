@@ -58,6 +58,8 @@ def main():
         preview = start()
         # F-SUB-1: the provider creates a typed, titled subject in the chosen space.
         subject = page(preview, 'api.subject', {'space': SPACE, 'kind': ITEM, 'title': 'refusal target', 'body': '', 'refs': []})
+        created = page(preview, 'api.get', {'id': subject})
+        assert created['kind'] == ITEM and created['title'] == 'refusal target'
         assert mcp(preview, 'refusal-codes', {'space': SPACE, 'subject': subject}) == ['not_declared'] * 10
         assert mcp(preview, 'denied', {'space': SPACE}), 'undeclared calls must be refused'
         assert mcp(preview, 'denial-code', {'space': SPACE}) == 'not_declared'
@@ -68,15 +70,16 @@ def main():
         rows = page(preview, 'owner.access', {'space': SPACE})
         assert len(rows) == 1 and rows[0]['identity'] == IDENTITY and not rows[0]['approved-reads']
         approve(preview, SPACE, [ITEM, COMPARE, SCORE, WORK], [ITEM, COMPARE, SCORE, WORK])
-        # F-ATT-5: a caller cannot supply a basis outside opinion and assessment.
+        # F-ATT-5: the provider rejects an unknown basis; the consumer also checks stored bases.
         assert mcp(preview, 'voice-refusals', {'space': SPACE, 'subject': subject}) == ['invalid_voice'] * 4 + ['invalid_basis']
         before = mcp(preview, 'changed-count')
         assert mcp(preview, 'undeclared-kind', {'space': SPACE})
-        # F-SUB-3, F-ATT-1, F-ATT-2, F-ATT-3: the consumer round trip checks refs, state, retraction, and provenance.
+        # F-SUB-3, F-ATT-1, F-ATT-2, F-ATT-3: consumer checks refs, replacement,
+        # retraction, and provenance including the supplied source.
         assert mcp(preview, 'run'), 'real provider round trip failed'
         assert mcp(preview, 'changed-count') > before, 'changed event did not reach subscriber'
         # S273: history of the consumer's own kind, in log order, each entry marked.
-        assert mcp(preview, 'history-check', {'space': SPACE}) == ['retracted', 'pending', 'retraction']
+        assert mcp(preview, 'history-check', {'space': SPACE}) == ['superseded', 'retracted', 'pending', 'retraction']
         assert mcp(preview, 'history-foreign', {'space': SPACE}) == 'kind_not_owned'
         # S273: a relayed judge verdict lands in the consumer's enabled judge role voice.
         assert mcp(preview, 'role-declare') is True

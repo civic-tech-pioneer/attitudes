@@ -224,7 +224,7 @@ mod tests {
     }
     #[test]
     fn f_saf_1_ac3_approval_is_exact_space_identity_and_operation() {
-        // F-SAF-1: this test asserts the required behavior.
+        // F-SAF-1: approval is scoped to an exact space, identity, and operation.
         let mut data = data();
         assert_eq!(
             declare(
