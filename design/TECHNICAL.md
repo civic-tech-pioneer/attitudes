@@ -401,6 +401,9 @@ roles on the owner page. The page reports the failure and keeps draft and access
 actions available; Withdraw and Remove still clear role enablement.
 Not covered: a host call that never returns leaves every owner action disabled
 until the page is reloaded.
+Not covered A3.1 (S304): a refresh response that arrives after a newer one can show stale
+drafts until the next change or Load. Nothing is lost or wrongly stored, and owner
+actions stay gated by the loaded space.
 Not protected R4.3: owner-replayed `recorded` attitudes of any identity do not
 close the capability replay gate; they are not live under section 6.
 Not protected R3.1 (S273): attitudes does not verify the provider of a verdict
