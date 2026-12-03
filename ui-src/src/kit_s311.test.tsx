@@ -130,6 +130,13 @@ test('ac1_F-SHW-6_long_node_ids_keep_full_hover_text', () => {
   dispose();
 });
 
+test('ac3_truncated_node_label_has_full_hover_text', () => {
+  const label = 'Weighted score with a long descriptive label';
+  const { host, dispose } = mount(() => <InsideView nodes={[{ id: 'weighted', label, reads: [] }]} />);
+  expect(host.querySelector('.kit-node-label')?.getAttribute('title')).toBe(label);
+  dispose();
+});
+
 test('ac2_long_node_note_has_full_hover_text', () => {
   const note = 'a very long note whose ending remains available on hover';
   const { host, dispose } = mount(() => <InsideView nodes={[{ id: 'notes', label: 'Notes', reads: [], note }]} />);

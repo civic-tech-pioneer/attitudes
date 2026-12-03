@@ -175,7 +175,7 @@ export function InsideView(props: { nodes: AggregateNode[]; selected?: string; o
     }
   }));
   const content = (node: AggregateNode) => <>
-    <span class="kit-node-label">{node.label}</span>
+    <span class="kit-node-label" title={node.label}>{node.label}</span>
     <Show when={node.value !== undefined}><AggregateValue label={node.label} value={node.value ?? 0} previous={node.previous} /></Show>
     <Show when={node.note}><small class="kit-node-note" title={node.note}>{node.note}</small></Show>
     <small class="kit-node-reads" title={node.reads.join(', ')}>{node.reads.length ? `reads ${node.reads.map(label).join(', ')}` : 'reads nothing'}</small>
