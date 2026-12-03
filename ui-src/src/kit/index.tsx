@@ -184,9 +184,9 @@ export function InsideView(props: { nodes: AggregateNode[]; selected?: string; o
     <div class="kit-graph" ref={graph}>
       <svg class="kit-edges" aria-hidden="true"><For each={edges()}>{edge => <path data-edge={edge} d={paths()[edge] ?? ''} classList={{ 'kit-edge-live': !!live()[edge] }} />}</For></svg>
       <For each={layers()}>{layer => <div class="kit-layer"><For each={layer}>{id => <Show when={byId().get(id)} fallback={
-        <span class="kit-input" data-node={id} ref={element => elements.set(id, element)}><span class="kit-input-mark" aria-hidden="true" /><span>{label(id)}</span></span>}>{node =>
-        <Show when={props.onSelect} fallback={<div class="kit-node" data-node={id} ref={element => elements.set(id, element)} classList={{ 'kit-node-pulse': !!pulsing()[id] }}>{content(node())}</div>}>
-          <button type="button" class="kit-node" data-node={id} ref={element => elements.set(id, element)} aria-pressed={props.selected === id} classList={{ 'kit-node-pulse': !!pulsing()[id] }} onClick={() => props.onSelect?.(id)}>{content(node())}</button>
+        <span class="kit-input" data-node={id} title={id} ref={element => elements.set(id, element)}><span class="kit-input-mark" aria-hidden="true" /><span>{label(id)}</span></span>}>{node =>
+        <Show when={props.onSelect} fallback={<div class="kit-node" data-node={id} title={id} ref={element => elements.set(id, element)} classList={{ 'kit-node-pulse': !!pulsing()[id] }}>{content(node())}</div>}>
+          <button type="button" class="kit-node" data-node={id} title={id} ref={element => elements.set(id, element)} aria-pressed={props.selected === id} classList={{ 'kit-node-pulse': !!pulsing()[id] }} onClick={() => props.onSelect?.(id)}>{content(node())}</button>
         </Show>}</Show>}</For></div>}</For>
       <div class="kit-dots" aria-hidden="true"><For each={dots()}>{dot => <span class="kit-dot" style={{ 'offset-path': `path('${paths()[dot.edge] ?? 'M 0 0'}')` }} ref={element => queueMicrotask(() => element.animate?.([{ offsetDistance: '0%', opacity: 0 }, { opacity: 1, offset: .15 }, { offsetDistance: '100%', opacity: 1 }], { duration: 900, easing: 'ease-in-out', fill: 'forwards' }))} />}</For></div>
     </div>
