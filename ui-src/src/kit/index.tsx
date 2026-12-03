@@ -56,14 +56,14 @@ export function Worklist(props: { items: WorkItem[]; onTake: (item: WorkItem) =>
 export function Provenance(props: { capability: string; source: string; voice?: string }) {
   return <details class="kit-provenance"><summary>Provenance</summary><p><Show when={props.voice}>{voice => <VoiceMark voice={voice()} />}</Show> <span>{props.capability}: {props.source}</span></p></details>;
 }
-export function AttitudeTable(props: { rows: AttitudeRow[]; sortable?: boolean }) {
+export function AttitudeTable(props: { rows: AttitudeRow[]; sortable?: boolean; subjectHeading?: string }) {
   const [order, setOrder] = createSignal<'none' | 'ascending' | 'descending'>('none');
   const rows = createMemo(() => {
     if (!props.sortable || order() === 'none') return props.rows;
     const sorted = [...props.rows].sort((a, b) => a.author.localeCompare(b.author) || a.voice.localeCompare(b.voice));
     return order() === 'ascending' ? sorted : sorted.reverse();
   });
-  return <div class="kit-table-scroll"><table><caption>Attitudes</caption><thead><tr><th>Subject</th>
+  return <div class="kit-table-scroll"><table><caption>Attitudes</caption><thead><tr><th>{props.subjectHeading ?? 'Subject'}</th>
     <th aria-sort={props.sortable ? order() : undefined}><Show when={props.sortable} fallback="Author and voice">
       <button type="button" class="kit-sort" onClick={() => setOrder(order() === 'ascending' ? 'descending' : 'ascending')}>Author and voice<span class="kit-sr">, sort by author</span><span aria-hidden="true">{order() === 'ascending' ? '↑' : order() === 'descending' ? '↓' : '↕'}</span></button>
     </Show></th><th>Basis</th><th>State</th><th>Provenance</th><th>History</th></tr></thead><tbody><For each={rows()}>{row => <tr><td>{row.subject}</td><td><AuthorVoice author={row.author} voice={row.voice} /></td><td>{row.basis}</td><td>{row.state}</td><td>{row.provenance}</td><td>{row.history ?? '—'}</td></tr>}</For></tbody></table></div>;

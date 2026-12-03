@@ -106,6 +106,15 @@ test('ac4_attitude_table_sorts_by_author_when_sortable', () => {
   plain.dispose();
 });
 
+test('ac1_F-ATT-4_table_uses_caller_subject_heading_and_default', () => {
+  const custom = mount(() => <AttitudeTable rows={rows} subjectHeading="Item" />);
+  expect(custom.host.querySelector('thead th')?.textContent).toBe('Item');
+  custom.dispose();
+  const standard = mount(() => <AttitudeTable rows={rows} />);
+  expect(standard.host.querySelector('thead th')?.textContent).toBe('Subject');
+  standard.dispose();
+});
+
 const nodes = [
   { id: 'votes', label: 'Votes', reads: ['rating/score'], value: 3 },
   { id: 'mean', label: 'Mean', reads: ['votes'], value: 4, previous: 2 },
