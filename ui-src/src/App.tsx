@@ -27,7 +27,8 @@ export default function App() {
   const invalidLinkedSpace = !!linkedSpace && /[\p{Cc}\p{Cf}]/u.test(linkedSpace);
   let linkedLoadPending = !!linkedSpace && !invalidLinkedSpace;
   let fallbackScrollPending = invalidLinkedSpace;
-  let refreshGeneration = 0;
+  let foregroundRefresh: Promise<void> | null = null;
+  let backgroundWaiting = false;
   const [space, setSpace] = createSignal(linkedSpace && !invalidLinkedSpace ? linkedSpace : 'default');
   const [linkNote, setLinkNote] = createSignal(invalidLinkedSpace ? 'Linked space could not be opened. Showing default instead.' : '');
   const [loadedSpace, setLoadedSpace] = createSignal<string | null>(null);
@@ -53,8 +54,12 @@ export default function App() {
   const [actionStatus, setActionStatus] = createSignal('');
   const reportError = (reason: unknown) => { setActionStatus(''); setError(displayError(reason)); };
 
-  const refresh = async (background = false) => {
-    const generation = ++refreshGeneration;
+  const refresh = (background = false): Promise<void> => {
+    if (background && foregroundRefresh) {
+      backgroundWaiting = true;
+      return foregroundRefresh;
+    }
+    const run = async () => {
     const target = space().trim();
     const openingLinked = linkedLoadPending && !background && target === linkedSpace;
     if (openingLinked) linkedLoadPending = false;
@@ -77,7 +82,6 @@ export default function App() {
       setSpace(target);
       if (!background) setLoadedSpace(null);
       const result = await window.watane.call('api.drafts', { space: target });
-      if (generation !== refreshGeneration) return;
       if ('err' in result) throw new Error(result.err);
       const incoming = result.ok as Draft[];
       const nextChanged = { ...changedEdits() };
@@ -93,34 +97,44 @@ export default function App() {
       });
       setDrafts(reconcile(nextDrafts, { key: 'id' }));
       const permissions = await window.watane.call('owner.access', { space: target });
-      if (generation !== refreshGeneration) return;
       if ('err' in permissions) throw new Error(permissions.err);
       const rows = permissions.ok as Access[];
       setAccess(reconcile(rows, { key: 'identity' }));
       setRolesError('');
       try {
         const availableRoles = await window.watane.call('api.roles', { space: target });
-        if (generation !== refreshGeneration) return;
         if ('err' in availableRoles) throw new Error(availableRoles.err);
         const rows = Array.isArray(availableRoles.ok) ? availableRoles.ok as Role[] : [];
         setRoles(reconcile(rows.map(row => ({ ...row, rowKey: JSON.stringify([row.identity, row.name, row.profile]) })), { key: 'rowKey' }));
-      } catch (reason) { if (generation !== refreshGeneration) return; setRoles(reconcile([])); setRolesError(`Agent roles could not be loaded: ${displayError(reason)}`); }
+      } catch (reason) { setRoles(reconcile([])); setRolesError(`Agent roles could not be loaded: ${displayError(reason)}`); }
       setSelected(Object.fromEntries(rows.map(row => [row.identity, { reads: row['approved-reads'], writes: row['approved-writes'] }])));
       setLoadedSpace(target);
       setDemoReady(localStorage.getItem(`attitudes-demo:${target}`) === 'true');
       setError('');
-      if (openingLinked) setLinkNote('');
+      if (!background && !fallbackScrollPending) setLinkNote('');
       if ((openingLinked || fallbackScrollPending) && window.location.hash === '#drafts') queueMicrotask(() => document.getElementById('drafts')?.scrollIntoView?.());
       fallbackScrollPending = false;
     } catch (reason) {
-      if (generation !== refreshGeneration) return;
       if (openingLinked && target !== 'default') {
         setLinkNote(`Space ${linkedSpace} could not be opened. Showing default instead.`);
         setSpace('default');
         fallbackScrollPending = true;
-        void refresh();
+        await refresh();
       } else reportError(reason);
     }
+    };
+    if (background) return run();
+    const pending = Promise.resolve().then(run);
+    foregroundRefresh = pending;
+    void pending.finally(() => {
+      if (foregroundRefresh !== pending) return;
+      foregroundRefresh = null;
+      if (backgroundWaiting) {
+        backgroundWaiting = false;
+        void refresh(true);
+      }
+    });
+    return pending;
   };
   const decide = async (id: string, action: 'confirm' | 'drop', button: HTMLButtonElement) => {
     const target = loadedSpace();

@@ -40,6 +40,20 @@ test('regress_s304_action_focus_survives_changed_event', async () => {
   HTMLElement.prototype.focus = focus; dispose();
 });
 
+test('regress_s304_missing_linked_space_with_changed_event_still_falls_back', async () => {
+  const later = <T,>(v: T, ms: number) => new Promise<T>(r => setTimeout(() => r(v), ms));
+  history.replaceState(null, '', '/?space=missing#drafts');
+  const spaces: string[] = []; let changed: (() => void) | undefined;
+  window.watane = { call: async (name, args) => { if (name === 'api.drafts') { const s = (args as { space: string }).space; spaces.push(s); return later(s === 'missing' ? { err: 'invalid_space' } : { ok: [] }, 20); } return { ok: [] }; }, on: h => { changed = () => h({ type: 'changed' }); } };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  setTimeout(() => changed!(), 5);
+  await new Promise(r => setTimeout(r, 150));
+  expect(spaces).toContain('default');
+  expect(host.textContent).toContain('Showing default instead');
+  dispose();
+});
+
 test('regress_s304_failing_linked_default_has_no_fallback_note', async () => {
   history.replaceState(null, '', '/?space=default#drafts');
   let loads = 0;
