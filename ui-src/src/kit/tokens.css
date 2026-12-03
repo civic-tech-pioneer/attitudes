@@ -102,7 +102,7 @@
   box-shadow: 0 0 0 1px var(--kit-control-border), inset 0 1px 0 var(--kit-sheen); }
 .kit-legend-panel { margin-top: 8px; color: var(--kit-ink); font-family: var(--kit-font-text); border: 1px solid transparent; border-radius: var(--kit-r); padding: 16px; max-width: 34rem;
   background: var(--kit-surface); box-shadow: inset 0 1px 0 var(--kit-sheen), 0 0 0 1px var(--kit-ring), var(--kit-glow); }
-.kit-legend-panel dl { margin: 0; display: grid; gap: 10px; }
+.kit-legend-panel dl { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .kit-legend-entry { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: 4px 12px; align-items: baseline; }
 .kit-legend-entry dt { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
 .kit-legend-entry dt .kit-voice-mark { margin-top: 0; }
