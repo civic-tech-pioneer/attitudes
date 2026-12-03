@@ -157,7 +157,7 @@ test('regress_s304_reloading_linked_space_reports_its_error', async () => {
   dispose();
 });
 
-test('ac1_confirm_keeps_shown_bytes_after_unrelated_change', async () => {
+test('F-AGT-2_ac1_confirm_keeps_shown_bytes_after_unrelated_change', async () => {
   let changed: (() => void) | undefined;
   let stored = draft([8]);
   let extra = false;
@@ -210,7 +210,7 @@ test.each(['default%E2%80%8B', 'default%00', 'default%E2%80%8E'])('regress_s304_
   dispose();
 });
 
-test('ac2 linked space opens its pending drafts', async () => {
+test('F-SHW-2_ac2 linked space opens its pending drafts', async () => {
   history.replaceState(null, '', '/?space=target#drafts');
   const spaces: string[] = [];
   window.watane = { call: async (name, args) => {

@@ -432,9 +432,7 @@ until the page is reloaded.
 Not covered A3.1 (S304): a refresh response that arrives after a newer one can show stale
 drafts until the next change or Load. Nothing is lost or wrongly stored, and owner
 actions stay gated by the loaded space.
-Not covered A3.2 (S308): if the linked space's `history` call throws after its drafts load,
-the page treats the link as unloadable: it notes that the space could not be opened and shows
-`default`. Nothing is stored; loading the space by name opens it.
+Not covered A3.2 (S308): if a linked space's `history` call throws after drafts load, the page notes the link could not be opened and shows `default`; nothing is stored, and loading the space by name still opens it.
 Not protected R4.3: owner-replayed `recorded` attitudes of any identity do not
 close the capability replay gate; they are not live under section 6.
 Not protected R3.1 (S273): attitudes does not verify the provider of a verdict
