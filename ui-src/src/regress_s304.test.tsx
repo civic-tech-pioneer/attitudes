@@ -7,6 +7,44 @@ import App from './App';
 const draft = (value: number[]) => ({ id: 'd1', space: 'target', subject: 's:1', kind: 'score', value, basis: 'opinion', author: 'self', voice: 'agent:rater', prov: { capability: 'rater', source: 'test' } });
 afterEach(() => { document.body.replaceChildren(); history.replaceState(null, '', '/'); });
 
+test('regress_s304_live_update_keeps_scroll', async () => {
+  history.replaceState(null, '', '/?space=default#drafts');
+  const scrolled = vi.fn(); Element.prototype.scrollIntoView = scrolled;
+  let changed: (() => void) | undefined;
+  window.watane = { call: async name => name === 'api.drafts' ? { ok: [draft([8])] } : { ok: [] }, on: handler => { changed = () => handler({ type: 'changed' }); } };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(scrolled).toHaveBeenCalledTimes(1));
+  changed!();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(scrolled).toHaveBeenCalledTimes(1);
+  dispose();
+});
+
+test('regress_s304_failing_linked_default_reports_once', async () => {
+  history.replaceState(null, '', '/?space=default#drafts');
+  let loads = 0;
+  window.watane = { call: () => { loads++; return loads > 200 ? new Promise(() => {}) : Promise.resolve({ err: 'invalid_space' }); }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await new Promise(resolve => setTimeout(resolve, 50));
+  dispose();
+  expect(loads).toBeLessThan(5);
+});
+test('regress_s304_reloading_linked_space_reports_its_error', async () => {
+  history.replaceState(null, '', '/?space=target');
+  let fail = false; const spaces: string[] = [];
+  window.watane = { call: async (name, args) => { if (name === 'api.drafts') { spaces.push((args as { space: string }).space); if (fail) return { err: 'invalid_space' }; } return { ok: [] }; }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(spaces).toEqual(['target']));
+  fail = true;
+  (Array.from(host.querySelectorAll('button')).find(b => b.textContent === 'Load space') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(host.querySelector('[role=alert]')?.textContent).toBe('Enter a valid space name.'));
+  expect(spaces).toEqual(['target', 'target']);
+  dispose();
+});
+
 test('regress_s293_draft_edit_survives_changed_event', async () => {
   let changed: (() => void) | undefined;
   let stored = draft([8]);
