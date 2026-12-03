@@ -19,6 +19,7 @@ const displayError = (reason: unknown) => {
 };
 const labelKind = (kind: string) => kind.includes('#') ? kind.split('#').at(-1) ?? kind : kind;
 const labelRoleKind = (kind: string, identity: string) => kind.startsWith(`${identity}#`) ? labelKind(kind) : kind;
+const roleName = (voice: string) => { const parts = voice.startsWith('agent:') ? voice.slice(6).split('/') : []; return parts.length >= 3 ? parts[parts.length - 2] : ''; };
 
 
 
@@ -29,6 +30,7 @@ export default function App() {
   let fallbackScrollPending = invalidLinkedSpace;
   let foregroundRefresh: Promise<void> | null = null;
   let backgroundWaiting = false;
+  let listSpace: string | null = null;
   const [space, setSpace] = createSignal(linkedSpace && !invalidLinkedSpace ? linkedSpace : 'default');
   const [linkNote, setLinkNote] = createSignal(invalidLinkedSpace ? 'Linked space could not be opened. Showing default instead.' : '');
   const [loadedSpace, setLoadedSpace] = createSignal<string | null>(null);
@@ -41,12 +43,23 @@ export default function App() {
     const current = key ? Array.from(document.querySelectorAll<HTMLButtonElement>('button[data-focus]')).find(row => row.dataset.focus === key) : null;
     (current ?? (button.isConnected ? button : document.querySelector<HTMLInputElement>('#space')))?.focus();
   });
+  const focusAfterDraft = (button: HTMLButtonElement, position: number) => queueMicrotask(() => {
+    if (button.isConnected) { button.focus(); return; }
+    const cards = Array.from(document.querySelectorAll<HTMLElement>('#draft-list > li'));
+    const card = cards[Math.min(position, cards.length - 1)];
+    (card?.querySelector<HTMLElement>('button:not([disabled])') ?? card?.querySelector<HTMLElement>('textarea') ?? document.getElementById('drafts'))?.focus();
+  });
   const [selected, setSelected] = createSignal<Record<string, { reads: string[]; writes: string[] }>>({});
   const [edits, setEdits] = createSignal<Record<string, string>>({});
   const [editSources, setEditSources] = createSignal<Record<string, string>>({});
   const [changedEdits, setChangedEdits] = createSignal<Record<string, string>>({});
   const [error, setError] = createSignal('');
   const [busy, setBusy] = createSignal(false);
+  const [pressed, setPressed] = createSignal('');
+  // The pressed button stays enabled (aria-disabled) so it keeps focus while its action runs; the others are disabled.
+  const start = (button: HTMLButtonElement) => { setPressed(button.dataset.focus ?? ''); setBusy(true); };
+  const blocked = (key: string, other: boolean) => busy() ? pressed() !== key : other;
+  const running = (key: string) => busy() && pressed() === key ? 'true' : undefined;
   const [demoReady, setDemoReady] = createSignal(false);
   const [cassetteFile, setCassetteFile] = createSignal<File | null>(null);
   const [demoItem, setDemoItem] = createSignal('');
@@ -84,6 +97,12 @@ export default function App() {
       const result = await window.watane.call('api.drafts', { space: target });
       if ('err' in result) throw new Error(result.err);
       const incoming = result.ok as Draft[];
+      if (listSpace !== target) {
+        // Edits belong to the space whose list is shown; typing during or after a failed Load of another space must not follow.
+        setEdits({});
+        setEditSources({});
+        setChangedEdits({});
+      }
       const nextChanged = { ...changedEdits() };
       for (const [id, source] of Object.entries(editSources())) {
         const row = incoming.find(draft => draft.id === id);
@@ -96,6 +115,7 @@ export default function App() {
         if (editSources()[draft.id] && !incoming.some(row => row.id === draft.id)) nextDrafts.splice(Math.min(index, nextDrafts.length), 0, draft);
       });
       setDrafts(reconcile(nextDrafts, { key: 'id' }));
+      listSpace = target;
       const permissions = await window.watane.call('owner.access', { space: target });
       if ('err' in permissions) throw new Error(permissions.err);
       const rows = permissions.ok as Access[];
@@ -112,6 +132,11 @@ export default function App() {
       setDemoReady(localStorage.getItem(`attitudes-demo:${target}`) === 'true');
       setError('');
       if (!background && !fallbackScrollPending) setLinkNote('');
+      if (openingLinked && incoming.length === 0) {
+        const kinds = [...new Set(rows.flatMap(row => [...row['declared-reads'], ...row['declared-writes']]))];
+        const past = kinds.length ? await window.watane.call('api.history', { space: target, kinds, subjects: null }) : { ok: [] };
+        if ('ok' in past && Array.isArray(past.ok) && past.ok.length === 0 && space() === target) setLinkNote(`Space ${target} has no drafts or attitudes yet. If you followed a link, check the space name in it.`);
+      }
       if ((openingLinked || fallbackScrollPending) && window.location.hash === '#drafts') queueMicrotask(() => document.getElementById('drafts')?.scrollIntoView?.());
       fallbackScrollPending = false;
     } catch (reason) {
@@ -137,23 +162,26 @@ export default function App() {
     return pending;
   };
   const decide = async (id: string, action: 'confirm' | 'drop', button: HTMLButtonElement) => {
+    if (busy()) return;
     const target = loadedSpace();
     if (!target || target !== space()) return;
+    const position = drafts.findIndex(draft => draft.id === id);
     if (action === 'confirm' && changedEdits()[id]) { reportError('This draft changed elsewhere. Load the space before confirming.'); return; }
     const edit = edits()[id];
     const value = edit === undefined ? null : parseValue(edit);
     if (action === 'confirm' && edit !== undefined && (value === null || value.length === 0)) { reportError('Enter bytes as two hex digits separated by spaces.'); return; }
-    setBusy(true);
+    start(button);
     try {
       const result = await window.watane.call('owner.confirm', { space: target, decisions: [{ id, action, value: action === 'confirm' ? value : null }] });
-      if ('err' in result) throw new Error(result.err);
+      const gone = action === 'drop' && 'err' in result && result.err === 'draft_missing';
+      if ('err' in result && !gone) throw new Error(result.err);
       setEdits(current => { const next = { ...current }; delete next[id]; return next; });
       setEditSources(current => { const next = { ...current }; delete next[id]; return next; });
       setChangedEdits(current => { const next = { ...current }; delete next[id]; return next; });
       await refresh();
-      setActionStatus(action === 'confirm' ? 'Draft confirmed.' : 'Draft dropped.');
+      setActionStatus(gone ? 'That draft was already handled elsewhere; it is no longer listed.' : action === 'confirm' ? 'Draft confirmed.' : 'Draft dropped.');
     } catch (reason) { reportError(reason); }
-    finally { setBusy(false); restoreFocus(button); }
+    finally { setBusy(false); focusAfterDraft(button, position); }
   };
   const toggle = (identity: string, operation: 'reads' | 'writes', kind: string) => {
     const current = selected()[identity] ?? { reads: [], writes: [] };
@@ -161,10 +189,11 @@ export default function App() {
     setSelected({ ...selected(), [identity]: { ...current, [operation]: values } });
   };
   const changeAccess = async (identity: string, action: 'approve' | 'withdraw' | 'remove', button: HTMLButtonElement) => {
+    if (busy()) return;
     const target = loadedSpace();
     if (!target || target !== space()) return;
     if (action === 'remove' && !window.confirm(`Remove ${identity}'s declaration and approvals in every space?`)) return;
-    setBusy(true);
+    start(button);
     try {
       const choices = selected()[identity] ?? { reads: [], writes: [] };
       const result = action === 'remove'
@@ -179,10 +208,11 @@ export default function App() {
     finally { setBusy(false); restoreFocus(button); }
   };
   const changeRole = async (role: Role, button: HTMLButtonElement) => {
+    if (busy()) return;
     const target = loadedSpace();
     if (!target || target !== space()) return;
     const enabling = !role.enabled;
-    setBusy(true);
+    start(button);
     try {
       const result = await window.watane.call('owner.enable-role', { space: target, identity: role.identity, name: role.name, enabled: enabling });
       if ('err' in result) throw new Error(result.err);
@@ -192,9 +222,10 @@ export default function App() {
     finally { setBusy(false); restoreFocus(button); }
   };
   const markDemo = async (button: HTMLButtonElement) => {
+    if (busy()) return;
     const target = loadedSpace();
     if (!target || target !== space()) return;
-    setBusy(true);
+    start(button);
     try {
       const enabled = !demoReady();
       const result = await window.watane.call('owner.demo-space', { space: target, enabled });
@@ -207,12 +238,13 @@ export default function App() {
     finally { setBusy(false); restoreFocus(button); }
   };
   const replayCassette = async (button: HTMLButtonElement) => {
+    if (busy()) return;
     const target = loadedSpace();
     const file = cassetteFile();
     const item = demoItem().trim();
     if (!target || target !== space() || !demoReady() || !file || !item) return;
     setReplayStatus('');
-    setBusy(true);
+    start(button);
     try {
       let cassette: Cassette;
       try { cassette = JSON.parse(await file.text()) as Cassette; }
@@ -242,27 +274,28 @@ export default function App() {
       <For each={access}>{row => <article><h3>{row.identity}</h3>
         <p class="eyebrow">Read kinds</p><For each={row['declared-reads']}>{kind => <label class="choice"><input type="checkbox" checked={(selected()[row.identity]?.reads ?? []).includes(kind)} onChange={() => toggle(row.identity, 'reads', kind)} />{kind}</label>}</For>
         <p class="eyebrow">Write kinds</p><For each={row['declared-writes']}>{kind => <label class="choice"><input type="checkbox" checked={(selected()[row.identity]?.writes ?? []).includes(kind)} onChange={() => toggle(row.identity, 'writes', kind)} />{kind}</label>}</For>
-        <div class="actions"><button disabled={busy() || loadedSpace() !== space() || ((selected()[row.identity]?.reads.length ?? 0) + (selected()[row.identity]?.writes.length ?? 0) === 0)} data-focus={`access:${row.identity}:approve`} onClick={(event) => void changeAccess(row.identity, 'approve', event.currentTarget)}>Approve selected</button><button disabled={busy() || loadedSpace() !== space()} data-focus={`access:${row.identity}:withdraw`} onClick={(event) => void changeAccess(row.identity, 'withdraw', event.currentTarget)}>Withdraw</button><button disabled={busy() || loadedSpace() !== space()} class="danger" data-focus={`access:${row.identity}:remove`} onClick={(event) => void changeAccess(row.identity, 'remove', event.currentTarget)}>Remove declaration</button></div>
+        <div class="actions"><button disabled={blocked(`access:${row.identity}:approve`, loadedSpace() !== space() || ((selected()[row.identity]?.reads.length ?? 0) + (selected()[row.identity]?.writes.length ?? 0) === 0))} aria-disabled={running(`access:${row.identity}:approve`)} data-focus={`access:${row.identity}:approve`} onClick={(event) => void changeAccess(row.identity, 'approve', event.currentTarget)}>Approve selected</button><button disabled={blocked(`access:${row.identity}:withdraw`, loadedSpace() !== space())} aria-disabled={running(`access:${row.identity}:withdraw`)} data-focus={`access:${row.identity}:withdraw`} onClick={(event) => void changeAccess(row.identity, 'withdraw', event.currentTarget)}>Withdraw</button><button disabled={blocked(`access:${row.identity}:remove`, loadedSpace() !== space())} aria-disabled={running(`access:${row.identity}:remove`)} class="danger" data-focus={`access:${row.identity}:remove`} onClick={(event) => void changeAccess(row.identity, 'remove', event.currentTarget)}>Remove declaration</button></div>
       </article>}</For>
     </section>
     <section aria-labelledby="roles-title"><h2 id="roles-title">Agent roles</h2><Show when={rolesError()}><p role="alert" class="error">{rolesError()}</p></Show><p>Enable a role for this space to allow it to take work and produce its stated or draft output.</p>
-      <For each={roles}>{role => <article><h3><VoiceMark voice={`agent:${role.identity}/${role.name}/${role.profile}`} /> {role.name}</h3><p><AuthorVoice author={role.identity} voice={`agent:${role.identity}/${role.name}/${role.profile}`} /></p><p>Worklist: {labelRoleKind(role.worklist, role.identity)} · {labelRoleKind(role['item-kind'], role.identity)} → {labelRoleKind(role['output-kind'], role.identity)} · {role.basis} · {role.mode}</p><button disabled={busy() || loadedSpace() !== space()} data-focus={`role:${role.identity}:${role.name}:${role.profile}`} onClick={(event) => void changeRole(role, event.currentTarget)}>{role.enabled ? 'Disable role' : 'Enable role'}</button></article>}</For>
+      <For each={roles}>{role => <article><h3><VoiceMark voice={`agent:${role.identity}/${role.name}/${role.profile}`} /> {role.name}</h3><p><AuthorVoice author={role.identity} voice={`agent:${role.identity}/${role.name}/${role.profile}`} /></p><p>Worklist: {labelRoleKind(role.worklist, role.identity)} · {labelRoleKind(role['item-kind'], role.identity)} → {labelRoleKind(role['output-kind'], role.identity)} · {role.basis} · {role.mode}</p><button disabled={blocked(`role:${role.identity}:${role.name}:${role.profile}`, loadedSpace() !== space())} aria-disabled={running(`role:${role.identity}:${role.name}:${role.profile}`)} data-focus={`role:${role.identity}:${role.name}:${role.profile}`} onClick={(event) => void changeRole(role, event.currentTarget)}>{role.enabled ? 'Disable role' : 'Enable role'}</button></article>}</For>
     </section>
     <section class="demo-card" aria-labelledby="demo-title"><h2 id="demo-title">Demo replay</h2><p>Use a separate space for demos: recorded answers enter its aggregates. Choose the cassette shipped by a capability and an item it created in this space.</p>
       <div class="demo-controls">
         <div class="demo-field"><label for="cassette">Capability cassette</label><input id="cassette" type="file" accept="application/json,.json" onChange={event => setCassetteFile(event.currentTarget.files?.[0] ?? null)} /></div>
         <div class="demo-field"><label for="demo-item">Item ID (for example, item-kind:1)</label><input id="demo-item" value={demoItem()} onInput={event => setDemoItem(event.currentTarget.value)} /></div>
       </div>
-      <div class="demo-actions"><button disabled={busy() || loadedSpace() !== space()} onClick={(event) => void markDemo(event.currentTarget)}>{demoReady() ? 'Unmark demo' : 'Mark as demo'}</button>
-        <button disabled={busy() || loadedSpace() !== space() || !demoReady() || !cassetteFile() || !demoItem().trim()} onClick={(event) => void replayCassette(event.currentTarget)}>Replay cassette</button></div>
+      <div class="demo-actions"><button disabled={blocked('demo:mark', loadedSpace() !== space())} aria-disabled={running('demo:mark')} data-focus="demo:mark" onClick={(event) => void markDemo(event.currentTarget)}>{demoReady() ? 'Unmark demo' : 'Mark as demo'}</button>
+        <button disabled={blocked('demo:replay', loadedSpace() !== space() || !demoReady() || !cassetteFile() || !demoItem().trim())} aria-disabled={running('demo:replay')} data-focus="demo:replay" onClick={(event) => void replayCassette(event.currentTarget)}>Replay cassette</button></div>
       <Show when={replayStatus()}><p role="status">{replayStatus()}</p></Show>
     </section>
-    <h2 id="drafts">Pending drafts</h2><Show when={drafts.length === 0}><p class="empty">No pending drafts in this space.</p></Show><ul><For each={drafts}>{(draft, index) => <li><article>
-      <p class="eyebrow">Agent-assisted proposal</p><AuthorVoice author={draft.author} voice={draft.voice} /><h3>{labelKind(draft.kind)}</h3>
+    <h2 id="drafts" tabindex="-1">Pending drafts</h2><Show when={drafts.length === 0}><p class="empty">No pending drafts in this space.</p></Show><ul id="draft-list"><For each={drafts}>{(draft, index) => <li><article>
+      <p class="eyebrow">Agent-assisted proposal</p><span class="kit-voice"><VoiceMark voice={draft.voice} decorative /><span><strong>{draft.author}</strong><small>{roleName(draft.voice) ? `Drafted by role ${roleName(draft.voice)}` : draft.voice.startsWith('agent:') ? 'Agent voice' : 'Person'}</small></span></span><h3>{labelKind(draft.kind)}</h3>
       <dl><dt>Subject</dt><dd><code>{draft.subject}</code></dd><dt>Basis</dt><dd>{draft.basis}</dd><dt>Source</dt><dd><Provenance capability={draft.prov.capability} source={draft.prov.source} voice={draft.voice} /></dd></dl>
+      <details class="kit-provenance"><summary>Technical details</summary><p>Voice <code>{draft.voice}</code></p></details>
       <label for={`value-${draft.id}`}>Value (hex bytes)</label><textarea id={`value-${draft.id}`} rows={2} value={edits()[draft.id] ?? displayValue(draft.value)} onInput={event => { setEdits({ ...edits(), [draft.id]: event.currentTarget.value }); if (!editSources()[draft.id]) setEditSources({ ...editSources(), [draft.id]: JSON.stringify(draft) }); }} />
       <Show when={changedEdits()[draft.id]}><p role="alert">{changedEdits()[draft.id]}</p></Show>
-      <div class="actions"><button disabled={busy() || loadedSpace() !== space() || !!changedEdits()[draft.id]} classList={{ pri: index() === 0 }} onClick={(event) => void decide(draft.id, 'confirm', event.currentTarget)}>Confirm</button><button disabled={busy() || loadedSpace() !== space()} onClick={(event) => void decide(draft.id, 'drop', event.currentTarget)}>Drop</button></div>
+      <div class="actions"><button disabled={blocked(`draft:${draft.id}:confirm`, loadedSpace() !== space() || !!changedEdits()[draft.id])} aria-disabled={running(`draft:${draft.id}:confirm`)} data-focus={`draft:${draft.id}:confirm`} classList={{ pri: index() === 0 }} onClick={(event) => void decide(draft.id, 'confirm', event.currentTarget)}>Confirm</button><button disabled={blocked(`draft:${draft.id}:drop`, loadedSpace() !== space())} aria-disabled={running(`draft:${draft.id}:drop`)} data-focus={`draft:${draft.id}:drop`} onClick={(event) => void decide(draft.id, 'drop', event.currentTarget)}>Drop</button></div>
     </article></li>}</For></ul>
     <FontCredits />
   </main>;
