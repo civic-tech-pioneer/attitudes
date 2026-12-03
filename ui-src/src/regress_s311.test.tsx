@@ -11,7 +11,7 @@ const at = (id: string, kind: string, voice: string, basis: string, author = voi
   ({ id, space: 'default', author, voice, subject: 'item:1', kind, value: [3], basis, prov: { capability: 'local/probe', source: `src-${id}` }, seq: 1, state: 'stated' });
 
 let listeners: ((event: { type: string }) => void)[] = [];
-const host = (current: () => Attitude[] | { err: string }, calls: string[] = []) => {
+const host = (current: () => Attitude[] | { err: string }, calls: string[] = [], get?: () => { err: string }) => {
   listeners = [];
   window.watane = {
     call: async (name, args) => {
@@ -19,6 +19,7 @@ const host = (current: () => Attitude[] | { err: string }, calls: string[] = [])
       if (name === 'api.drafts' || name === 'api.roles') return { ok: [] };
       if (name === 'owner.access') return { ok: [{ identity: 'local/probe', 'declared-reads': [SCORE, ORDER], 'declared-writes': [SCORE], 'approved-reads': [SCORE], 'approved-writes': [] }] };
       if (name === 'api.current') { const rows = current(); return Array.isArray(rows) ? { ok: rows } : rows; }
+      if (name === 'api.get' && get) return get();
       if (name === 'api.get') return { ok: { title: `Title of ${(args as { id: string }).id}` } };
       return { ok: null };
     },
@@ -48,6 +49,14 @@ test('ac1_ac2_inside_view_counts_kinds_capability_and_space_over_declared_kinds'
 
 test('ac1_a_failed_current_reports_in_place_and_leaves_actions_working', async () => {
   const { dispose } = host(() => ({ err: 'corrupt_store' }));
+  await vi.waitFor(() => expect(document.querySelector('.space-view [role="alert"]')?.textContent).toContain('Attitudes could not be loaded'));
+  expect(button('Approve selected').disabled).toBe(false);
+  expect(document.querySelector('main > [role="alert"]')).toBeNull();
+  dispose();
+});
+
+test('ac1_r1_a_failed_subject_read_reports_in_place_not_the_subject_id', async () => {
+  const { dispose } = host(() => [at('a1', SCORE, 'self', 'opinion')], [], () => ({ err: 'corrupt_store' }));
   await vi.waitFor(() => expect(document.querySelector('.space-view [role="alert"]')?.textContent).toContain('Attitudes could not be loaded'));
   expect(button('Approve selected').disabled).toBe(false);
   expect(document.querySelector('main > [role="alert"]')).toBeNull();
