@@ -121,6 +121,14 @@ const nodes = [
   { id: 'split', label: 'Split', reads: ['votes', 'mean'] },
 ];
 
+test('ac1_F-SHW-6_F-SHW-8_long_node_ids_keep_full_hover_text', () => {
+  const id = 'a-very-long-identifier-without-breaks-0123456789';
+  const { host, dispose } = mount(() => <InsideView nodes={[{ id, label: id, reads: [id + '-input'] }]} />);
+  expect(host.querySelector(`[data-node="${id}"]`)?.getAttribute('title')).toBe(id);
+  expect(host.querySelector(`[data-node="${id}-input"]`)?.getAttribute('title')).toBe(`${id}-input`);
+  dispose();
+});
+
 test('ac5_inside_view_draws_layers_edges_and_selects_by_keyboard', () => {
   reduceMotion(true);
   const picked: string[] = [];
