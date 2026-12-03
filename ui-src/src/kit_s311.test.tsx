@@ -23,7 +23,7 @@ const shown = (host: HTMLElement) => host.querySelector('.kit-value-number')?.te
 
 afterEach(() => { document.body.replaceChildren(); reduceMotion(false); vi.useRealTimers(); });
 
-test('ac1_aggregate_value_glides_from_previous_and_names_the_final_value', async () => {
+test('F-SHW-2_ac1_aggregate_value_glides_from_previous_and_names_the_final_value', async () => {
   reduceMotion(false);
   const [value, setValue] = createSignal(7);
   const { host, dispose } = mount(() => <AggregateValue label="Mean" value={value()} previous={3} />);
@@ -45,7 +45,7 @@ test('ac1_aggregate_value_jumps_under_reduced_motion', () => {
   dispose();
 });
 
-test('ac2_aggregate_value_opens_the_attitudes_behind_it', () => {
+test('F-SHW-3_F-AGG-3_ac2_aggregate_value_opens_the_attitudes_behind_it', () => {
   const { host, dispose } = mount(() => <><AggregateValue label="Mean" value={2} rows={rows} /><AggregateValue label="Bare" value={4} /></>);
   const buttons = host.querySelectorAll('button');
   expect(buttons).toHaveLength(1);
@@ -63,7 +63,7 @@ test('ac2_aggregate_value_opens_the_attitudes_behind_it', () => {
   dispose();
 });
 
-test('ac3_legend_explains_marks_and_closes_by_escape', () => {
+test('F-SHW-7_ac3_legend_explains_marks_and_closes_by_escape', () => {
   const { host, dispose } = mount(() => <Legend entries={[{ term: 'Pro', meaning: 'Supports its target claim.' }]} />);
   const toggle = host.querySelector('button') as HTMLButtonElement;
   expect(toggle.textContent).toBe('How to read this');
@@ -86,7 +86,7 @@ test('ac3_legend_explains_marks_and_closes_by_escape', () => {
   twice.dispose();
 });
 
-test('ac4_attitude_table_sorts_by_author_when_sortable', () => {
+test('F-ATT-4_ac4_attitude_table_sorts_by_author_when_sortable', () => {
   const authors = (host: HTMLElement) => Array.from(host.querySelectorAll('tbody tr td:nth-child(2) strong')).map(cell => cell.textContent);
   const { host, dispose } = mount(() => <AttitudeTable rows={rows} sortable />);
   expect(authors(host)).toEqual(['Bo', 'Ada', 'Cy']);
@@ -129,7 +129,7 @@ test('ac1_F-SHW-6_F-SHW-8_long_node_ids_keep_full_hover_text', () => {
   dispose();
 });
 
-test('ac5_inside_view_draws_layers_edges_and_selects_by_keyboard', () => {
+test('F-SHW-6_F-SHW-8_ac5_inside_view_draws_layers_edges_and_selects_by_keyboard', () => {
   reduceMotion(true);
   const picked: string[] = [];
   const [selected, setSelected] = createSignal<string>();

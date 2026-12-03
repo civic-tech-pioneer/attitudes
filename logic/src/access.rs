@@ -223,7 +223,8 @@ mod tests {
         );
     }
     #[test]
-    fn ac3_approval_is_exact_space_identity_and_operation() {
+    fn f_saf_1_ac3_approval_is_exact_space_identity_and_operation() {
+        // F-SAF-1: this test asserts the required behavior.
         let mut data = data();
         assert_eq!(
             declare(

@@ -63,7 +63,7 @@ test('ac1_r1_a_failed_subject_read_reports_in_place_not_the_subject_id', async (
   dispose();
 });
 
-test('ac3_ac6_lens_changes_counts_and_the_sortable_list', async () => {
+test('F-AGG-2_F-SHW-4_ac3_ac6_lens_changes_counts_and_the_sortable_list', async () => {
   const { dispose } = host(() => [at('a1', SCORE, 'self', 'opinion', 'Zed'), at('a2', SCORE, 'agent:local/probe/rater/x', 'assessment', 'Amy')]);
   await vi.waitFor(() => expect(value('space')).toBe('Space: 2'));
   const list = () => Array.from(document.querySelectorAll('.space-view > .kit-table-scroll tbody tr td:nth-child(2) strong')).map(cell => cell.textContent);
