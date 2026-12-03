@@ -120,6 +120,27 @@ def main():
                     browser_page = browser.new_page()
                     owner_url = next(p['url'] for p in preview['pages'] if urlparse(p['url']).hostname.split('.')[0] == 'attitudes')
                     browser_page.goto(owner_url)
+                    # S311 r2 D2.1: the opened legend reads as mark, name and meaning on normal lines above 480 px.
+                    browser_page.get_by_role('button', name='How to read this').click()
+                    for scheme in ('light', 'dark'):
+                        browser_page.emulate_media(color_scheme=scheme)
+                        for width in (1280, 768):
+                            browser_page.set_viewport_size({'width': width, 'height': 800})
+                            legend = browser_page.evaluate('''() => {
+                              const panel = document.querySelector('.kit-legend-panel');
+                              const entries = Array.from(panel.querySelectorAll('.kit-legend-entry'));
+                              const box = element => { const b = element.getBoundingClientRect(); return [b.top, b.bottom, b.width]; };
+                              return { panel: box(panel), entries: entries.map(box),
+                                meanings: entries.map(entry => box(entry.querySelector('dd'))[2]),
+                                lines: entries.map(entry => box(entry.querySelector('dd'))[1] - box(entry.querySelector('dd'))[0]) };
+                            }''')
+                            assert len(legend['entries']) >= 4, legend
+                            assert min(legend['meanings']) >= 200, (scheme, width, legend)
+                            assert max(legend['lines']) <= 80, (scheme, width, legend)
+                            assert all(below[0] >= above[1] - 1 for above, below in zip(legend['entries'], legend['entries'][1:])), (scheme, width, legend)
+                            assert legend['panel'][1] - legend['panel'][0] <= 120 * len(legend['entries']), (scheme, width, legend)
+                    browser_page.emulate_media(color_scheme='light')
+                    browser_page.get_by_role('button', name='How to read this').click()
                     browser_page.set_viewport_size({'width': 375, 'height': 800})
                     visual = browser_page.evaluate('''() => {
                       const button = getComputedStyle(document.querySelector('button:not(.pri)'));
