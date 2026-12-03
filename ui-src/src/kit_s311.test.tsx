@@ -126,6 +126,14 @@ test('ac1_F-SHW-6_long_node_ids_keep_full_hover_text', () => {
   const { host, dispose } = mount(() => <InsideView nodes={[{ id, label: id, reads: [id + '-input'] }]} />);
   expect(host.querySelector(`[data-node="${id}"]`)?.getAttribute('title')).toBe(id);
   expect(host.querySelector(`[data-node="${id}-input"]`)?.getAttribute('title')).toBe(`${id}-input`);
+  expect(host.querySelector('.kit-node-reads')?.getAttribute('title')).toBe(id + '-input');
+  dispose();
+});
+
+test('ac2_long_node_note_has_full_hover_text', () => {
+  const note = 'a very long note whose ending remains available on hover';
+  const { host, dispose } = mount(() => <InsideView nodes={[{ id: 'notes', label: 'Notes', reads: [], note }]} />);
+  expect(host.querySelector('.kit-node-note')?.getAttribute('title')).toBe(note);
   dispose();
 });
 
