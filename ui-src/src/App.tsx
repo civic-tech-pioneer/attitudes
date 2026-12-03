@@ -24,8 +24,12 @@ const labelRoleKind = (kind: string, identity: string) => kind.startsWith(`${ide
 
 export default function App() {
   const linkedSpace = new URLSearchParams(window.location.search).get('space')?.trim();
-  const [space, setSpace] = createSignal(linkedSpace || 'default');
-  const [linkNote, setLinkNote] = createSignal('');
+  const invalidLinkedSpace = !!linkedSpace && /[\p{Cc}\p{Cf}]/u.test(linkedSpace);
+  let linkedLoadPending = !!linkedSpace && !invalidLinkedSpace;
+  let fallbackScrollPending = invalidLinkedSpace;
+  let refreshGeneration = 0;
+  const [space, setSpace] = createSignal(linkedSpace && !invalidLinkedSpace ? linkedSpace : 'default');
+  const [linkNote, setLinkNote] = createSignal(invalidLinkedSpace ? 'Linked space could not be opened. Showing default instead.' : '');
   const [loadedSpace, setLoadedSpace] = createSignal<string | null>(null);
   const [drafts, setDrafts] = createStore<Draft[]>([]);
   const [access, setAccess] = createStore<Access[]>([]);
@@ -50,10 +54,21 @@ export default function App() {
   const reportError = (reason: unknown) => { setActionStatus(''); setError(displayError(reason)); };
 
   const refresh = async (background = false) => {
+    const generation = ++refreshGeneration;
+    const target = space().trim();
+    const openingLinked = linkedLoadPending && !background && target === linkedSpace;
+    if (openingLinked) linkedLoadPending = false;
     try {
-      const target = space().trim();
       if (!background) setActionStatus('');
       if (!target) { reportError('Enter a space name.'); return; }
+      if (!background && target === loadedSpace()) {
+        const flagged = Object.keys(changedEdits());
+        if (flagged.length) {
+          setEdits(current => Object.fromEntries(Object.entries(current).filter(([id]) => !flagged.includes(id))));
+          setEditSources(current => Object.fromEntries(Object.entries(current).filter(([id]) => !flagged.includes(id))));
+          setChangedEdits({});
+        }
+      }
       if (!background && loadedSpace() && target !== loadedSpace()) {
         setEdits({});
         setEditSources({});
@@ -62,6 +77,7 @@ export default function App() {
       setSpace(target);
       if (!background) setLoadedSpace(null);
       const result = await window.watane.call('api.drafts', { space: target });
+      if (generation !== refreshGeneration) return;
       if ('err' in result) throw new Error(result.err);
       const incoming = result.ok as Draft[];
       const nextChanged = { ...changedEdits() };
@@ -71,29 +87,37 @@ export default function App() {
         else if (JSON.stringify(row) !== source) nextChanged[id] = 'This draft changed elsewhere. Review it before confirming.';
       }
       setChangedEdits(nextChanged);
-      const missingEdits = drafts.filter(draft => editSources()[draft.id] && !incoming.some(row => row.id === draft.id));
-      setDrafts(reconcile([...incoming, ...missingEdits], { key: 'id' }));
+      const nextDrafts = [...incoming];
+      drafts.forEach((draft, index) => {
+        if (editSources()[draft.id] && !incoming.some(row => row.id === draft.id)) nextDrafts.splice(Math.min(index, nextDrafts.length), 0, draft);
+      });
+      setDrafts(reconcile(nextDrafts, { key: 'id' }));
       const permissions = await window.watane.call('owner.access', { space: target });
+      if (generation !== refreshGeneration) return;
       if ('err' in permissions) throw new Error(permissions.err);
       const rows = permissions.ok as Access[];
       setAccess(reconcile(rows, { key: 'identity' }));
       setRolesError('');
       try {
         const availableRoles = await window.watane.call('api.roles', { space: target });
+        if (generation !== refreshGeneration) return;
         if ('err' in availableRoles) throw new Error(availableRoles.err);
         const rows = Array.isArray(availableRoles.ok) ? availableRoles.ok as Role[] : [];
         setRoles(reconcile(rows.map(row => ({ ...row, rowKey: JSON.stringify([row.identity, row.name, row.profile]) })), { key: 'rowKey' }));
-      } catch (reason) { setRoles(reconcile([])); setRolesError(`Agent roles could not be loaded: ${displayError(reason)}`); }
+      } catch (reason) { if (generation !== refreshGeneration) return; setRoles(reconcile([])); setRolesError(`Agent roles could not be loaded: ${displayError(reason)}`); }
       setSelected(Object.fromEntries(rows.map(row => [row.identity, { reads: row['approved-reads'], writes: row['approved-writes'] }])));
       setLoadedSpace(target);
       setDemoReady(localStorage.getItem(`attitudes-demo:${target}`) === 'true');
       setError('');
-      if (linkedSpace && target === linkedSpace) setLinkNote('');
-      if (window.location.hash === '#drafts') queueMicrotask(() => document.getElementById('drafts')?.scrollIntoView?.());
+      if (openingLinked) setLinkNote('');
+      if ((openingLinked || fallbackScrollPending) && window.location.hash === '#drafts') queueMicrotask(() => document.getElementById('drafts')?.scrollIntoView?.());
+      fallbackScrollPending = false;
     } catch (reason) {
-      if (linkedSpace && space() === linkedSpace) {
+      if (generation !== refreshGeneration) return;
+      if (openingLinked && target !== 'default') {
         setLinkNote(`Space ${linkedSpace} could not be opened. Showing default instead.`);
         setSpace('default');
+        fallbackScrollPending = true;
         void refresh();
       } else reportError(reason);
     }
@@ -101,7 +125,7 @@ export default function App() {
   const decide = async (id: string, action: 'confirm' | 'drop', button: HTMLButtonElement) => {
     const target = loadedSpace();
     if (!target || target !== space()) return;
-    if (changedEdits()[id]) { reportError('This draft changed elsewhere. Reload the space before confirming.'); return; }
+    if (action === 'confirm' && changedEdits()[id]) { reportError('This draft changed elsewhere. Load the space before confirming.'); return; }
     const edit = edits()[id];
     const value = edit === undefined ? null : parseValue(edit);
     if (action === 'confirm' && edit !== undefined && (value === null || value.length === 0)) { reportError('Enter bytes as two hex digits separated by spaces.'); return; }
