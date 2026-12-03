@@ -23,7 +23,9 @@ const labelRoleKind = (kind: string, identity: string) => kind.startsWith(`${ide
 
 
 export default function App() {
-  const [space, setSpace] = createSignal('default');
+  const linkedSpace = new URLSearchParams(window.location.search).get('space')?.trim();
+  const [space, setSpace] = createSignal(linkedSpace || 'default');
+  const [linkNote, setLinkNote] = createSignal('');
   const [loadedSpace, setLoadedSpace] = createSignal<string | null>(null);
   const [drafts, setDrafts] = createStore<Draft[]>([]);
   const [access, setAccess] = createStore<Access[]>([]);
@@ -36,6 +38,8 @@ export default function App() {
   });
   const [selected, setSelected] = createSignal<Record<string, { reads: string[]; writes: string[] }>>({});
   const [edits, setEdits] = createSignal<Record<string, string>>({});
+  const [editSources, setEditSources] = createSignal<Record<string, string>>({});
+  const [changedEdits, setChangedEdits] = createSignal<Record<string, string>>({});
   const [error, setError] = createSignal('');
   const [busy, setBusy] = createSignal(false);
   const [demoReady, setDemoReady] = createSignal(false);
@@ -54,7 +58,16 @@ export default function App() {
       if (!background) setLoadedSpace(null);
       const result = await window.watane.call('api.drafts', { space: target });
       if ('err' in result) throw new Error(result.err);
-      setDrafts(reconcile(result.ok as Draft[], { key: 'id' }));
+      const incoming = result.ok as Draft[];
+      const nextChanged = { ...changedEdits() };
+      for (const [id, source] of Object.entries(editSources())) {
+        const row = incoming.find(draft => draft.id === id);
+        if (!row) nextChanged[id] = 'This draft was handled elsewhere. Your edit remains here; reload to review current drafts.';
+        else if (JSON.stringify(row) !== source) nextChanged[id] = 'This draft changed elsewhere. Review it before confirming.';
+      }
+      setChangedEdits(nextChanged);
+      const missingEdits = drafts.filter(draft => editSources()[draft.id] && !incoming.some(row => row.id === draft.id));
+      setDrafts(reconcile([...incoming, ...missingEdits], { key: 'id' }));
       const permissions = await window.watane.call('owner.access', { space: target });
       if ('err' in permissions) throw new Error(permissions.err);
       const rows = permissions.ok as Access[];
@@ -70,11 +83,20 @@ export default function App() {
       setLoadedSpace(target);
       setDemoReady(localStorage.getItem(`attitudes-demo:${target}`) === 'true');
       setError('');
-    } catch (reason) { reportError(reason); }
+      if (linkedSpace && target === linkedSpace) setLinkNote('');
+      if (window.location.hash === '#drafts') queueMicrotask(() => document.getElementById('drafts')?.scrollIntoView?.());
+    } catch (reason) {
+      if (linkedSpace && space() === linkedSpace) {
+        setLinkNote(`Space ${linkedSpace} could not be opened. Showing default instead.`);
+        setSpace('default');
+        void refresh();
+      } else reportError(reason);
+    }
   };
   const decide = async (id: string, action: 'confirm' | 'drop', button: HTMLButtonElement) => {
     const target = loadedSpace();
     if (!target || target !== space()) return;
+    if (changedEdits()[id]) { reportError('This draft changed elsewhere. Reload the space before confirming.'); return; }
     const edit = edits()[id];
     const value = edit === undefined ? null : parseValue(edit);
     if (action === 'confirm' && edit !== undefined && (value === null || value.length === 0)) { reportError('Enter bytes as two hex digits separated by spaces.'); return; }
@@ -82,6 +104,9 @@ export default function App() {
     try {
       const result = await window.watane.call('owner.confirm', { space: target, decisions: [{ id, action, value: action === 'confirm' ? value : null }] });
       if ('err' in result) throw new Error(result.err);
+      setEdits(current => { const next = { ...current }; delete next[id]; return next; });
+      setEditSources(current => { const next = { ...current }; delete next[id]; return next; });
+      setChangedEdits(current => { const next = { ...current }; delete next[id]; return next; });
       await refresh();
       setActionStatus(action === 'confirm' ? 'Draft confirmed.' : 'Draft dropped.');
     } catch (reason) { reportError(reason); }
@@ -166,6 +191,7 @@ export default function App() {
   return <main>
     <header><p class="eyebrow">Attitudes / owner review</p><h1>Attitudes</h1><p>Agent proposals count as yours only after you confirm them.</p></header>
     <section class="controls"><label for="space">Space</label><input id="space" value={space()} onInput={event => { setSpace(event.currentTarget.value); setDemoReady(false); setReplayStatus(''); setActionStatus(''); }} onKeyDown={event => { if (event.key === 'Enter') void refresh(); }} /><button classList={{ pri: drafts.length === 0 }} onClick={() => void refresh()}>Load space</button></section>
+    <Show when={linkNote()}><p role="status">{linkNote()}</p></Show>
     <Show when={loadedSpace() !== space()}><p role="status">Load space before taking action.</p></Show>
     <Show when={error()}><p role="alert" class="error">{error()}</p></Show>
     <Show when={actionStatus()}><p role="status">{actionStatus()}</p></Show>
@@ -188,11 +214,12 @@ export default function App() {
         <button disabled={busy() || loadedSpace() !== space() || !demoReady() || !cassetteFile() || !demoItem().trim()} onClick={(event) => void replayCassette(event.currentTarget)}>Replay cassette</button></div>
       <Show when={replayStatus()}><p role="status">{replayStatus()}</p></Show>
     </section>
-    <h2>Pending drafts</h2><Show when={drafts.length === 0}><p class="empty">No pending drafts in this space.</p></Show><ul><For each={drafts}>{(draft, index) => <li><article>
+    <h2 id="drafts">Pending drafts</h2><Show when={drafts.length === 0}><p class="empty">No pending drafts in this space.</p></Show><ul><For each={drafts}>{(draft, index) => <li><article>
       <p class="eyebrow">Agent-assisted proposal</p><AuthorVoice author={draft.author} voice={draft.voice} /><h3>{labelKind(draft.kind)}</h3>
       <dl><dt>Subject</dt><dd><code>{draft.subject}</code></dd><dt>Basis</dt><dd>{draft.basis}</dd><dt>Source</dt><dd><Provenance capability={draft.prov.capability} source={draft.prov.source} voice={draft.voice} /></dd></dl>
-      <label for={`value-${draft.id}`}>Value (hex bytes)</label><textarea id={`value-${draft.id}`} rows={2} value={displayValue(draft.value)} onInput={event => setEdits({ ...edits(), [draft.id]: event.currentTarget.value })} />
-      <div class="actions"><button disabled={busy() || loadedSpace() !== space()} classList={{ pri: index() === 0 }} onClick={(event) => void decide(draft.id, 'confirm', event.currentTarget)}>Confirm</button><button disabled={busy() || loadedSpace() !== space()} onClick={(event) => void decide(draft.id, 'drop', event.currentTarget)}>Drop</button></div>
+      <label for={`value-${draft.id}`}>Value (hex bytes)</label><textarea id={`value-${draft.id}`} rows={2} value={edits()[draft.id] ?? displayValue(draft.value)} onInput={event => { setEdits({ ...edits(), [draft.id]: event.currentTarget.value }); if (!editSources()[draft.id]) setEditSources({ ...editSources(), [draft.id]: JSON.stringify(draft) }); }} />
+      <Show when={changedEdits()[draft.id]}><p role="alert">{changedEdits()[draft.id]}</p></Show>
+      <div class="actions"><button disabled={busy() || loadedSpace() !== space() || !!changedEdits()[draft.id]} classList={{ pri: index() === 0 }} onClick={(event) => void decide(draft.id, 'confirm', event.currentTarget)}>Confirm</button><button disabled={busy() || loadedSpace() !== space()} onClick={(event) => void decide(draft.id, 'drop', event.currentTarget)}>Drop</button></div>
     </article></li>}</For></ul>
     <FontCredits />
   </main>;

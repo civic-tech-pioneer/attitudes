@@ -215,6 +215,14 @@ remains labelled `recorded`.
   different mark until the owner sets it there.
 - **Live.** Pages listen to `changed` and recompute; aggregates carry their
   previous value so the page can animate the difference.
+  The owner page keeps a local edit by draft id during refresh. It compares the
+  incoming draft with the snapshot taken when editing began; if the stored draft
+  changed, it flags the edit and disables confirmation until the owner reloads.
+  `owner.confirm` receives the bytes shown in the edit box.
+  Realises: F-AGT-2, F-AGT-3, F-SHW-2.
+  The page reads `?space=` on entry and scrolls to `#drafts` after loading.
+  If that space cannot be loaded, it explains the fallback and loads `default`.
+  Realises: F-AGT-3, F-SHW-2.
 
 ## 7. The interface
 
