@@ -221,7 +221,7 @@ remains labelled `recorded`.
   `owner.confirm` receives the bytes shown in the edit box.
   Realises: F-AGT-2, F-AGT-3, F-SHW-2.
   The page reads `?space=` on entry and scrolls to `#drafts` once, after its first successful load.
-  A linked space containing invisible, zero-width or control characters is rejected before loading;
+  A linked space containing Unicode control (Cc) or format (Cf) characters is rejected before loading;
   a space the owner types themselves is unaffected. If the linked space cannot be loaded,
   the page explains the fallback and loads `default` once. Later load failures report an error.
   Realises: F-AGT-3, F-SHW-2.
@@ -393,6 +393,9 @@ space without live attitudes.
 Not protected A2.1: space names with outer whitespace made before S290 are
 not reachable from the owner page after it trims names; Remove revokes their
 approvals in every space.
+Not protected R2.1 (S304): linked names with other default-ignorable fillers
+and lookalikes, including U+3164, U+FFA0, U+115F, U+2800, U+034F, U+FE0F,
+inner U+2028 and homoglyphs, can open a different space that looks similar.
 Not protected A2.2: a capability could make `api.roles` fail and hide enabled
 roles on the owner page. The page reports the failure and keeps draft and access
 actions available; Withdraw and Remove still clear role enablement.
