@@ -162,6 +162,18 @@ def main():
                     browser_page.keyboard.press('Enter')
                     browser_page.locator('.node-detail tbody tr').first.wait_for()
                     assert browser_page.locator('.node-detail tbody tr').count() == 1
+                    assert score_node.get_attribute('aria-pressed') == 'true'
+                    # S311-1 ac5: Space selects too, and at 375 px the layers stack vertically.
+                    space_node = browser_page.locator('button[data-node="space"]')
+                    space_node.focus()
+                    browser_page.keyboard.press('Space')
+                    browser_page.wait_for_function('document.querySelector(\'button[data-node="space"]\').getAttribute("aria-pressed") === "true"')
+                    assert score_node.get_attribute('aria-pressed') == 'false'
+                    layers = browser_page.evaluate('''() => Array.from(document.querySelectorAll('.space-view .kit-layer'))
+                      .map(layer => { const box = layer.getBoundingClientRect(); return [box.top, box.bottom, box.left, box.right]; })''')
+                    assert len(layers) >= 2, layers
+                    assert all(below[0] >= above[1] - 1 for above, below in zip(layers, layers[1:])), layers
+                    assert all(layer[2] >= 0 and layer[3] <= 375 for layer in layers), layers
                     narrow = browser_page.evaluate('() => ({ page: document.documentElement.scrollWidth, viewport: innerWidth })')
                     assert narrow['page'] <= narrow['viewport'], narrow
                     # S293: role rows keep the same DOM control through an action and its host changed event.
