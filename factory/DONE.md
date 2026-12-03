@@ -119,3 +119,25 @@ Outcomes (user-sim, on the real programs):
 Touches: `ui-src/`, `ui/` (built), `design/TECHNICAL.md` 10, `tests/`, `factory/tasks/`. Interfaces: none (C1 unchanged).
 Constraints: no edits outside attitudes; the S304 refresh rule holds (a background refresh waits for the foreground one; no new refresh state). `deputy compares`: the drafts card (header, focus after Confirm) in light and dark at 1280 and 375 px against Drift.
 Merged 2026-12-03 PR #74. The Drafts card keeps focus on Confirm and role toggles, drops stale cards, notes an empty or missing linked space, and keeps the raw voice id behind Technical details. Builder claude, reviewer codex (GPT-6 Sol); r1 0/0 approve, with user-sim rerun on the static ui/ build (the first try could not reach Vite). Deputy compare PASS (Drift kept, light and dark, 1280 and 375 px). Risk -> #75. Upkeep. ~1.2 h in flight.
+
+### S311: the attitudes kit and inside view at parity with the design comparison (builder claude)
+
+Sketched 2026-12-03 06:50 UTC by Deputy Rock. Parity lane: the collective-stack stories ST1 to ST4 and ST6 are done; ST5 and later wait on the human. This slice also feeds the other capabilities: ranking, triage and deliberation wait for the kit value component (#51) to make their numbers glide. Builder claude (rule 3: S309 codex, S310 codex), reviewer codex. spec-check was not rerun: the design last changed in S308 (d08b66b), whose review read it against the code, and this slice adds no rule. It builds F-SHW-2, F-SHW-3, F-SHW-4, F-SHW-6, F-SHW-7, F-SHW-8, F-ATT-4 and F-AGG-3.
+
+Story: Alice opens her space's inside view on the attitudes page. The aggregates appear as a graph, which aggregate reads which, and an arriving attitude visibly flows into its node while the value glides. She selects a node and sees its value under her lens and every attitude behind it. She lists every stated attitude in the space, sorted by author. A legend tells her what the person and agent marks mean. Capability pages get the same value component and legend from the kit. From the feature-by-feature comparison with ComputeNet's inspector demo (2026-12-02): issues #47 to #52.
+
+Outcomes (a user-sim checks each on the real programs: attitudes and a fixture capability with two aggregates, one reading the other, on the agentic-harness mock):
+1. A kit `AggregateValue` shows a number, tweens from the previous value (none under reduced motion), and opens the attitudes behind it (#51; F-SHW-2, F-SHW-3).
+2. A kit `Legend` disclosure, closable by keyboard, explains the person and agent marks, opinion and assessment, and draft and stated. A capability can add its own entries (#52; F-SHW-7).
+3. The inside view draws the aggregates as nodes and their reads as edges. It is usable by keyboard and at phone width, and is ready for a capability page to embed (#47; F-SHW-6, F-SHW-8). An arriving attitude visibly enters its node and the node's value animates, with no motion under reduced motion (#48).
+4. Selecting a node shows its value under the current lens and the attitudes behind it in the kit's attitude table (#49; F-AGG-3). The attitudes page lists every stated attitude in the space in `AttitudeTable`, sortable by author, with the lens applied (#50; F-ATT-4, F-SHW-4).
+5. Upkeep: the accepted risks of S304 and S308 are recorded in design/TECHNICAL.md section 10 (#71, #75).
+
+Touches: attitudes only: `ui-src/` (the page and `ui-src/src/kit/`), `ui/` (rebuilt), `tests/`, the design/TECHNICAL lines that record these parts as missing, and `factory/tasks/`. Interfaces: the kit gains two components (`AggregateValue`, `Legend`) and an embeddable inside view. Capabilities copy the kit, so these are additions only: no existing kit component changes its props. C1 and the WIT are unchanged. No other attitudes slice is in flight.
+Constraints:
+- Leaves out #53 (the sparkline needs a FUNCTIONAL rule).
+- The graph needs no new dependency, or only one that the attitudes TECHNICAL allowlist already names. Hand-made SVG is fine.
+- On a phone, a row and its opened detail each take their own full-width line (the S301 r5 lesson).
+- `deputy compares`: the inside view, a selected node and the legend, light and dark, at 1280 and 375 px, against ComputeNet's inspector demo (screenshots on the PR). Mac-only: none.
+
+Done 2026-12-03 (PR #78, 28bbf322): the kit and inside view at parity with the design comparison; the legend reads at desktop widths, a failed read shows an error while owner actions stay. Builder Claude, reviewer Codex, 3 rounds (1/0, 0/0 + deputy compare D2.1, 1/0 test-only). Follow-up #81.
