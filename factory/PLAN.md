@@ -4,18 +4,19 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## In flight
 
+### S308: attitudes upkeep, the S304 follow-ups (#67 to #72)
+
+Sketched 2026-12-03 05:30 UTC by Deputy Scissors. Upkeep lane, exempt from the size rule (no story is ready on the ledger). Builder claude (rule 3: S306 and S307 are Codex), reviewer codex. spec-check: not rerun (one TECHNICAL 10 line, no rule changes).
+Issues, docs and correctness first: #71 (record the accepted stale-refresh race in design/TECHNICAL.md 10 beside "a host call that never returns"), #70 (a card from the old space stays after a Load of another space; after each Confirm focus jumps to the top: focus the next draft or the drafts heading), #67 (Drop on a card flagged "handled elsewhere" clears the stale card), #68 (focus stays on the button while Confirm or a role toggle runs: aria-disabled with a handler guard), #69 (a linked space with no drafts and no history says so in a note), #72 (the draft header shows the role's name; the voice id goes behind Technical details).
+Outcomes (user-sim, on the real programs):
+1. Confirming three drafts one after another never sends the page back to the top, and keyboard focus is never on the page body while an action runs (#70, #68).
+2. Loading another space, or dropping a card flagged "handled elsewhere", leaves no card from before in the list (#70, #67).
+3. A mistyped `?space=` link shows a note that the space has nothing in it (#69); the draft header names the role, with the voice id under Technical details (#72).
+4. TECHNICAL 10 holds the A3.1 line (#71). The PR body lists `Fixes #n` per issue closed.
+Touches: `ui-src/`, `ui/` (built), `design/TECHNICAL.md` 10, `tests/`, `factory/tasks/`. Interfaces: none (C1 unchanged).
+Constraints: no edits outside attitudes; the S304 refresh rule holds (a background refresh waits for the foreground one; no new refresh state). `deputy compares`: the drafts card (header, focus after Confirm) in light and dark at 1280 and 375 px against Drift.
+
 ## Sketched
-
-### S304: upkeep: drafts survive live refresh; rating's link opens the right space (attitudes#63, #64, #26) (builder Codex)
-
-Upkeep; exempt from the size rule. One PR, `Fixes #n` per issue it closes; an item left open gets a one-line reason in the PR body. spec-check e688db9 (Sonnet, no Codex confirm; local report): no conflict above medium; findings 1 and 2 are settled by the decisions below, written into the specs in this slice.
-- Core first, #63 (F-AGT-2): a host `changed` event never changes a draft value the owner is editing, and Confirm stores exactly what the page shows. The review's red test `regress_s293_draft_edit_survives_changed_event` goes in first. If the draft itself changed underneath (declined, confirmed or replaced elsewhere), the page says so beside the edit instead of silently swapping it.
-- #64: the page opens on the space `?space=<space>` names (when the owner has it) and, with `#drafts`, on its pending drafts; an unknown space falls back to the default with a plain note. Rating's link (rating TECHNICAL 7 N6) then lands where it promises.
-- #26: each remaining item fixed or closed with why.
-- Write the two new rules into design/FUNCTIONAL.md (next to F-AGT-3 and F-SHW-2) and the TECHNICAL lines that realise them (6 Live, the page section), with `Realises:` lines for F-AGT-2, F-AGT-3 and F-SHW-2 (spec-check finding 4).
-Outcomes (user-sim, real host): (1) the owner types into a draft's value, an agent's attitude arrives, the typed value stays and Confirm stores it; (2) rating's "confirm drafts" link opens attitudes on that space with the drafts in view; (3) #26's items each hold or are closed with why.
-Touches: attitudes only: `ui-src/`, `ui/` (rebuilt), `design/FUNCTIONAL.md`, `design/TECHNICAL.md`, `tests/`, `factory/tasks/`. Interfaces: none changed (the URL form is rating's link, already shipped).
-`deputy compares`: the drafts card during an edit and after a refresh, at 1280 and 375 px, light and dark, against the showcase canvas.
 
 ## Done
 
