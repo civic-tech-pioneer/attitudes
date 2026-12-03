@@ -91,8 +91,10 @@ export default function App() {
       const known = { ...(attitudesSpace === target ? titles() : {}) };
       for (const subject of new Set(incoming.map(row => row.subject))) {
         if (known[subject] !== undefined) continue;
-        const found = await window.watane.call('api.get', { id: subject }).catch(() => null);
-        const title = found && 'ok' in found && found.ok && typeof (found.ok as { title?: unknown }).title === 'string' ? (found.ok as { title: string }).title : '';
+        // A failed read is reported (catch below); only a subject without a stored title shows its id.
+        const found = await window.watane.call('api.get', { id: subject });
+        if ('err' in found) throw new Error(found.err);
+        const title = found.ok && typeof (found.ok as { title?: unknown }).title === 'string' ? (found.ok as { title: string }).title : '';
         known[subject] = title || subject;
       }
       if (space() !== target) return;
