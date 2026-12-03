@@ -45,7 +45,7 @@ test('ac1_aggregate_value_jumps_under_reduced_motion', () => {
   dispose();
 });
 
-test('F-SHW-3_F-AGG-3_ac2_aggregate_value_opens_the_attitudes_behind_it', () => {
+test('F-SHW-3 F-AGG-3 ac2_aggregate_value_opens_the_attitudes_behind_it', () => {
   const { host, dispose } = mount(() => <><AggregateValue label="Mean" value={2} rows={rows} /><AggregateValue label="Bare" value={4} /></>);
   const buttons = host.querySelectorAll('button');
   expect(buttons).toHaveLength(1);
@@ -121,7 +121,7 @@ const nodes = [
   { id: 'split', label: 'Split', reads: ['votes', 'mean'] },
 ];
 
-test('ac1_F-SHW-6_F-SHW-8_long_node_ids_keep_full_hover_text', () => {
+test('ac1_F-SHW-6_long_node_ids_keep_full_hover_text', () => {
   const id = 'a-very-long-identifier-without-breaks-0123456789';
   const { host, dispose } = mount(() => <InsideView nodes={[{ id, label: id, reads: [id + '-input'] }]} />);
   expect(host.querySelector(`[data-node="${id}"]`)?.getAttribute('title')).toBe(id);
@@ -129,7 +129,7 @@ test('ac1_F-SHW-6_F-SHW-8_long_node_ids_keep_full_hover_text', () => {
   dispose();
 });
 
-test('F-SHW-6_F-SHW-8_ac5_inside_view_draws_layers_edges_and_selects_by_keyboard', () => {
+test('F-SHW-6 F-SHW-8 ac5_inside_view_draws_layers_edges_and_selects_by_keyboard', () => {
   reduceMotion(true);
   const picked: string[] = [];
   const [selected, setSelected] = createSignal<string>();

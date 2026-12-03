@@ -1524,7 +1524,7 @@ mod tests {
 
     #[test]
     fn f_shw_1_s278_ac1_ac2_capability_replay_gate() {
-        // F-SHW-1: this test asserts the required behavior.
+        // F-SHW-1: replay is allowed before live attitudes and refused afterward.
         let mut data = judge_store("stated");
         data["subjects"][0]["origin"] = json!({"capability":"local/delib","space":"demo"});
         assert_eq!(
@@ -1756,7 +1756,7 @@ mod tests {
 
     #[test]
     fn f_agt_2_ac1_confirm_creates_agent_assisted_participant_attitude() {
-        // F-AGT-2: this test asserts the required behavior.
+        // F-AGT-2: confirmation creates an agent-assisted participant attitude.
         let mut data = draft_data();
         let decision = owner::DraftDecision {
             id: "a:1".into(),
@@ -1773,7 +1773,7 @@ mod tests {
 
     #[test]
     fn f_agt_3_ac2_edit_and_drop_resolve_independently() {
-        // F-AGT-3: this test asserts the required behavior.
+        // F-AGT-3: edit and drop decisions resolve independently.
         let mut edited = draft_data();
         let decision = owner::DraftDecision {
             id: "a:1".into(),
@@ -1808,7 +1808,7 @@ mod tests {
 
     #[test]
     fn f_agt_1_ac1_agents_cannot_state_in_participant_voice() {
-        // F-AGT-1: this test asserts the required behavior.
+        // F-AGT-1: agents cannot state in the participant's voice.
         assert_eq!(
             validate_voice("mod:rating", "local/rating", "self", false),
             Err("invalid_voice".into())
@@ -1919,7 +1919,7 @@ mod tests {
 
     #[test]
     fn f_wrk_3_ac2_expired_claim_is_not_active() {
-        // F-WRK-3: this test asserts the required behavior.
+        // F-WRK-3: a claim stops being active after expiry.
         let claim = json!({"expires": 100});
         assert!(claim_active(&claim, 99));
         assert!(!claim_active(&claim, 100));

@@ -178,6 +178,17 @@ impl Guest for Consumer {
         ) else {
             return false;
         };
+        let Ok(replacement) = api::state(
+            SPACE,
+            &pair,
+            SCORE,
+            &[44],
+            "assessment",
+            &prov,
+            "agent:local/attitudes-consumer",
+        ) else {
+            return false;
+        };
         let Ok(draft) = api::draft(
             SPACE,
             &pair,
@@ -212,9 +223,12 @@ impl Guest for Consumer {
         found.refs == [first, second]
             && found.origin.capability == "local/attitudes-consumer"
             && !attitude.is_empty()
+            && !replacement.is_empty()
             && !draft.is_empty()
             && current.len() == 1
+            && current[0].value == [44]
             && current[0].prov.capability == "local/attitudes-consumer"
+            && current[0].prov.source == "probe"
             && by_pair
             && by_first
             && current[0].prov.space == SPACE
@@ -248,8 +262,7 @@ impl Guest for Consumer {
             .unwrap_or_else(|code| format!("error:{code}"))
     }
     fn replay(space: String, name: String, item: String) -> String {
-        api::replay(&space, &name, &item, &[8])
-            .unwrap_or_else(|code| format!("error:{code}"))
+        api::replay(&space, &name, &item, &[8]).unwrap_or_else(|code| format!("error:{code}"))
     }
     fn make_item(space: String) -> String {
         api::subject(&space, ITEM, "demo item", "", &[])
