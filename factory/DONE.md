@@ -141,3 +141,13 @@ Constraints:
 - `deputy compares`: the inside view, a selected node and the legend, light and dark, at 1280 and 375 px, against ComputeNet's inspector demo (screenshots on the PR). Mac-only: none.
 
 Done 2026-12-03 (PR #78, 28bbf322): the kit and inside view at parity with the design comparison; the legend reads at desktop widths, a failed read shows an error while owner actions stay. Builder Claude, reviewer Codex, 3 rounds (1/0, 0/0 + deputy compare D2.1, 1/0 test-only). Follow-up #81.
+
+### S315 attitudes upkeep (#80, #79, #81, #75)
+Upkeep lane; exempt from the size rule. Builder Codex, reviewer Claude. `deputy compares` (#79, #81 change the kit table and the inside view).
+1. #80 (core): every requirement id of `design/FUNCTIONAL` that has behaviour is named by the test that checks it; each id with no behaviour behind it is listed in the PR body with why. Fixes #80.
+2. #79 (polish): the kit `AttitudeTable` takes its first heading from its caller; the attitudes page keeps "Subject", a caller may pass another. Fixes #79.
+3. #81 (polish): node ids in the inside view wrap only at token boundaries (or are truncated with the full id on hover), at 375 and 1280 px. Fixes #81.
+4. #75 (polish): the S308 accepted risk (a linked-space history call that throws falls back to the default) has its one line in `design/TECHNICAL` 10. Fixes #75.
+Touches: `ui-src/` (kit table, inside view), tests, `design/TECHNICAL.md`. No interface with another project changes.
+
+Done 2026-12-03 (PR #84, 4b2d14e2): every behavioural FUNCTIONAL id is named by the test that checks it; a kit caller names the table's first column; inside-view ids, labels and notes are cut with an ellipsis and show their full text on hover; the S308 risk is recorded. Builder Codex, reviewer Claude, 2 rounds (2/4, 0/4) + deputy check (P2.1 guard script removed, D2.1 label title). ~2 h in flight.
