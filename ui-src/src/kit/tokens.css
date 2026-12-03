@@ -85,7 +85,7 @@
 
 /* Screen-reader text: present to assistive technology, not drawn. */
 .kit-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.kit-table-scroll .kit-sort { font: inherit; text-transform: inherit; letter-spacing: inherit; color: inherit; background: none; border: 0; padding: 0; min-height: 32px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.kit-table-scroll .kit-sort { font: inherit; text-transform: inherit; letter-spacing: inherit; color: inherit; background: none; border: 0; padding: 0; min-height: 32px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; box-shadow: none; }
 
 /* Aggregate value: Space Mono, tabular; its opened attitudes take their own full-width line. */
 .kit-value { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px; max-width: 100%; }
@@ -122,8 +122,9 @@
   border: 1px dashed var(--kit-control-border); background: var(--kit-surface); color: var(--kit-muted); font: 500 12px/1.3 var(--kit-font-mono); overflow-wrap: anywhere; }
 .kit-input-mark { flex: none; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--kit-muted); }
 .kit-node { position: relative; display: grid; gap: 4px; justify-items: start; text-align: left; width: 100%; min-height: 44px; padding: 10px 12px; border-radius: var(--kit-r-sm); border: 1px solid transparent;
-  color: var(--kit-ink); background: var(--kit-surface); font: 400 14px/1.3 var(--kit-font-text); overflow-wrap: anywhere;
+  color: var(--kit-ink); background: var(--kit-surface); font: 400 14px/1.3 var(--kit-font-text); overflow-wrap: anywhere; white-space: normal; align-content: start; min-width: 0;
   box-shadow: 0 0 0 1px var(--kit-control-border), inset 0 1px 0 var(--kit-sheen); }
+.kit-node > * { max-width: 100%; min-width: 0; }
 button.kit-node { cursor: pointer; }
 .kit-node[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--kit-accent), inset 0 1px 0 var(--kit-sheen); }
 .kit-node[aria-pressed="true"]::after { content: ""; position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; background: var(--kit-accent); transform: rotate(45deg); }

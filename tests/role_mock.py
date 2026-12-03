@@ -152,6 +152,18 @@ def main():
                     browser_page.get_by_role('button', name='Replay cassette').click()
                     browser_page.get_by_role('status').filter(has_text='Replayed').wait_for()
                     assert browser_page.get_by_role('alert').count() == 0, browser_page.get_by_role('alert').all_text_contents()
+                    # S311: the replayed attitude reaches the inside view and the attitude list through the changed event.
+                    listed = browser_page.locator('.space-view > .kit-table-scroll tbody tr')
+                    listed.first.wait_for()
+                    assert listed.count() == 1 and 'Agent voice' in listed.first.inner_text(), listed.all_inner_texts()
+                    score_node = browser_page.locator(f'button[data-node="kind:{SCORE}"]')
+                    assert 'rating.score: 1' in score_node.inner_text() or score_node.locator('.kit-sr').inner_text() == 'rating.score: 1'
+                    score_node.focus()
+                    browser_page.keyboard.press('Enter')
+                    browser_page.locator('.node-detail tbody tr').first.wait_for()
+                    assert browser_page.locator('.node-detail tbody tr').count() == 1
+                    narrow = browser_page.evaluate('() => ({ page: document.documentElement.scrollWidth, viewport: innerWidth })')
+                    assert narrow['page'] <= narrow['viewport'], narrow
                     # S293: role rows keep the same DOM control through an action and its host changed event.
                     browser_page.get_by_role('button', name='Enable role').click()
                     browser_page.get_by_role('button', name='Disable role').wait_for()

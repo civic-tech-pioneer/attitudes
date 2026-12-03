@@ -1,8 +1,9 @@
-/** Owner draft review and confirmation, owned by design/TECHNICAL.md sections 6–7. */
-import { createSignal, For, onMount, Show } from 'solid-js';
+/** Owner draft review and confirmation, the inside view and the attitude list, owned by design/TECHNICAL.md sections 6–7. */
+import { createMemo, createSignal, For, onMount, Show } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 import { parseValue } from './value';
-import { AuthorVoice, FontCredits, Provenance, VoiceMark } from './kit';
+import { AggregateValue, AttitudeTable, AuthorVoice, FontCredits, InsideView, Legend, LensSwitch, Provenance, VoiceMark, type Flow, type Lens } from './kit';
+import { attitudeRows, lensFilter, lensName, spaceGraph, type Attitude } from './inside';
 
 type Access = { identity: string; "declared-reads": string[]; "declared-writes": string[]; "approved-reads": string[]; "approved-writes": string[] };
 type Role = { rowKey: string; identity: string; name: string; profile: string; worklist: string; 'item-kind': string; 'output-kind': string; basis: string; mode: string; enabled: boolean };
@@ -66,6 +67,49 @@ export default function App() {
   const [replayStatus, setReplayStatus] = createSignal('');
   const [actionStatus, setActionStatus] = createSignal('');
   const reportError = (reason: unknown) => { setActionStatus(''); setError(displayError(reason)); };
+  // Inside view and attitude list (TECHNICAL 6, "Inside view"): current stated attitudes of every declared kind, under one lens.
+  const [lens, setLens] = createSignal<Lens>({ voices: 'both', basis: 'both' });
+  const [attitudes, setAttitudes] = createSignal<Attitude[]>([]);
+  const [titles, setTitles] = createSignal<Record<string, string>>({});
+  const [insideError, setInsideError] = createSignal('');
+  const [picked, setPicked] = createSignal<string>();
+  const [flows, setFlows] = createSignal<Flow[]>([]);
+  let attitudesSpace: string | null = null;
+  let lastValues: Record<string, number> = {};
+  const graph = createMemo(() => {
+    const next = spaceGraph(attitudes(), lens(), lastValues);
+    lastValues = Object.fromEntries(next.nodes.map(node => [node.id, node.value ?? 0]));
+    return next;
+  });
+  const pickedNode = () => graph().nodes.find(node => node.id === picked());
+  const loadInside = async (target: string, rows: Access[]) => {
+    try {
+      const kinds = [...new Set(rows.flatMap(row => [...row['declared-reads'], ...row['declared-writes']]))];
+      const result = kinds.length ? await window.watane.call('api.current', { space: target, kinds, subjects: null }) : { ok: [] };
+      if ('err' in result) throw new Error(result.err);
+      const incoming = Array.isArray(result.ok) ? result.ok as Attitude[] : [];
+      const known = { ...(attitudesSpace === target ? titles() : {}) };
+      for (const subject of new Set(incoming.map(row => row.subject))) {
+        if (known[subject] !== undefined) continue;
+        const found = await window.watane.call('api.get', { id: subject }).catch(() => null);
+        const title = found && 'ok' in found && found.ok && typeof (found.ok as { title?: unknown }).title === 'string' ? (found.ok as { title: string }).title : '';
+        known[subject] = title || subject;
+      }
+      if (space() !== target) return;
+      if (attitudesSpace !== target) { setFlows([]); setPicked(undefined); lastValues = {}; }
+      else {
+        const before = new Set(attitudes().map(row => row.id));
+        const arriving = incoming.filter(row => !before.has(row.id)).map(row => ({ key: row.id, from: row.kind, to: `kind:${row.kind}` }));
+        if (arriving.length) setFlows(current => [...current, ...arriving].slice(-64));
+      }
+      attitudesSpace = target;
+      setTitles(known);
+      setAttitudes(incoming);
+      setInsideError('');
+    } catch (reason) {
+      if (space() === target) setInsideError(`Attitudes could not be loaded: ${displayError(reason)}`);
+    }
+  };
 
   const refresh = (background = false): Promise<void> => {
     if (background && foregroundRefresh) {
@@ -137,6 +181,7 @@ export default function App() {
         const past = kinds.length ? await window.watane.call('api.history', { space: target, kinds, subjects: null }) : { ok: [] };
         if ('ok' in past && Array.isArray(past.ok) && past.ok.length === 0 && space() === target) setLinkNote(`Space ${target} has no drafts or attitudes yet. If you followed a link, check the space name in it.`);
       }
+      await loadInside(target, rows);
       if ((openingLinked || fallbackScrollPending) && window.location.hash === '#drafts') queueMicrotask(() => document.getElementById('drafts')?.scrollIntoView?.());
       fallbackScrollPending = false;
     } catch (reason) {
@@ -264,7 +309,7 @@ export default function App() {
   };
   onMount(() => { void refresh(); window.watane.on(event => { if (event.type === 'changed') void refresh(true); }); });
   return <main>
-    <header><p class="eyebrow">Attitudes / owner review</p><h1>Attitudes</h1><p>Agent proposals count as yours only after you confirm them.</p></header>
+    <header><p class="eyebrow">Attitudes / owner review</p><h1>Attitudes</h1><p>Agent proposals count as yours only after you confirm them.</p><Legend /></header>
     <section class="controls"><label for="space">Space</label><input id="space" value={space()} onInput={event => { setSpace(event.currentTarget.value); setDemoReady(false); setReplayStatus(''); setActionStatus(''); }} onKeyDown={event => { if (event.key === 'Enter') void refresh(); }} /><button classList={{ pri: drafts.length === 0 }} onClick={() => void refresh()}>Load space</button></section>
     <Show when={linkNote()}><p role="status">{linkNote()}</p></Show>
     <Show when={loadedSpace() !== space()}><p role="status">Load space before taking action.</p></Show>
@@ -297,6 +342,20 @@ export default function App() {
       <Show when={changedEdits()[draft.id]}><p role="alert">{changedEdits()[draft.id]}</p></Show>
       <div class="actions"><button disabled={blocked(`draft:${draft.id}:confirm`, loadedSpace() !== space() || !!changedEdits()[draft.id])} aria-disabled={running(`draft:${draft.id}:confirm`)} data-focus={`draft:${draft.id}:confirm`} classList={{ pri: index() === 0 }} onClick={(event) => void decide(draft.id, 'confirm', event.currentTarget)}>Confirm</button><button disabled={blocked(`draft:${draft.id}:drop`, loadedSpace() !== space())} aria-disabled={running(`draft:${draft.id}:drop`)} data-focus={`draft:${draft.id}:drop`} onClick={(event) => void decide(draft.id, 'drop', event.currentTarget)}>Drop</button></div>
     </article></li>}</For></ul>
+    <section class="space-view" aria-labelledby="attitudes-title">
+      <LensSwitch {...lens()} onChange={setLens} />
+      <Show when={insideError()}><p role="alert" class="error">{insideError()}</p></Show>
+      <InsideView nodes={graph().nodes} selected={picked()} onSelect={id => setPicked(picked() === id ? undefined : id)} flows={flows()} />
+      <Show when={pickedNode()}>{node => <section class="node-detail" aria-label={`${node().label}: the attitudes behind it`}>
+        <h3>{node().label}</h3><p class="eyebrow">Under the lens: {lensName(lens())}</p>
+        <AggregateValue label={node().label} value={node().value ?? 0} />
+        <Show when={(graph().behind[node().id] ?? []).length} fallback={<p class="empty">No attitudes behind this value under this lens.</p>}>
+          <AttitudeTable rows={attitudeRows(graph().behind[node().id] ?? [], titles())} /></Show>
+      </section>}</Show>
+      <h2 id="attitudes-title">Attitudes in this space</h2>
+      <Show when={lensFilter(attitudes(), lens()).length} fallback={<p class="empty">{attitudes().length ? 'No stated attitudes under this lens.' : 'No stated attitudes in this space yet.'}</p>}>
+        <AttitudeTable sortable rows={attitudeRows(lensFilter(attitudes(), lens()), titles())} /></Show>
+    </section>
     <FontCredits />
   </main>;
 }

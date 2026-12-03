@@ -78,3 +78,17 @@ dd { margin: 0; }
 #cassette { width: 100%; min-width: 0; max-width: 100%; }
 @media (max-width: 600px) { .demo-controls { grid-template-columns: 1fr; } .demo-actions { flex-direction: column; align-items: stretch; } dl { grid-template-columns: 1fr; } }
 @media (forced-colors: active) { article, .demo-card, .empty, button, input[type=file]::file-selector-button { border-color: CanvasText; } }
+
+/* Inside view and attitude list (design/TECHNICAL.md 6, "Inside view"): lens, graph, the selected node's card, the list. */
+.space-view { margin-top: 32px; display: flex; flex-direction: column; gap: 16px; }
+.space-view > h2 { margin: 16px 0 0; }
+.node-detail { border: 1px solid transparent; border-radius: var(--kit-r); padding: 16px; min-width: 0;
+  background: color-mix(in oklab, var(--kit-surface) var(--kit-glass-a), transparent);
+  -webkit-backdrop-filter: blur(var(--kit-blur)) saturate(1.4); backdrop-filter: blur(var(--kit-blur)) saturate(1.4);
+  box-shadow: inset 0 1px 0 var(--kit-sheen), 0 0 0 1px var(--kit-ring), var(--kit-glow); }
+.node-detail h3 { margin: 0 0 4px; }
+.node-detail .kit-table-scroll { margin: 12px 0 0; padding: 0; box-shadow: none; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.space-view .kit-table-scroll { margin: 0; }
+header .kit-legend { margin-top: 8px; }
+@media (prefers-reduced-transparency: reduce) { .node-detail { background: var(--kit-surface); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+@media (forced-colors: active) { .node-detail { border-color: CanvasText; } }

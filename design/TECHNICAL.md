@@ -169,6 +169,27 @@ remains labelled `recorded`.
   logic and cannot embed another mod's page (`spec/FUNCTIONAL.md` F-RUN-4),
   so an app such as triage combines capabilities by rendering the kit's
   components over data it reads through their interfaces.
+  The kit's parts for numbers and marks (S311): `AggregateValue` shows a
+  number, glides from its previous reading (none under reduced motion) and,
+  given the rows behind it, opens them in the attitude table (F-SHW-2,
+  F-SHW-3); `Legend` is a keyboard-closable disclosure of the voice marks,
+  basis and state, to which a capability appends its own entries (F-SHW-7);
+  `AttitudeTable` sorts by author when asked (F-ATT-4); `InsideView` draws a
+  page's aggregates as a graph, layered by read depth, with the kinds that are
+  not aggregates as inputs, selectable nodes, and a dot that carries each
+  newly arrived attitude along its edge (F-SHW-6). New props are optional, so
+  capability copies keep compiling.
+- **Inside view (attitudes page).** The attitudes page holds no capability's
+  aggregates, so its inside view draws the attitude layer's own over C1
+  `current` of every declared kind: per kind, the count of current stated
+  attitudes under the lens; per owning capability (the identity before `#`),
+  the sum of its kind nodes; and the space, the sum of the capability nodes.
+  A capability's page embeds the kit's `InsideView` with its own aggregates.
+  One lens switch applies to the graph, a selected node's attitudes and the
+  list of every stated attitude in the space, sortable by author. An
+  attitude new since the last load of the same space flows into its kind's
+  node; the first load of a space flows nothing.
+  Realises: F-ATT-4, F-AGG-2, F-AGG-3, F-SHW-4, F-SHW-6.
 - **Management and use.** Each capability's page lists its objects, opens
   each to its subjects and stored attitudes (the kit's attitude table, with
   author, voice, basis, state, provenance, history), governs it and states
