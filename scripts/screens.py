@@ -27,9 +27,23 @@ FIXTURES = {
          'prov': {'capability': 'ranking', 'source': 'page'}},
     ],
     'owner.access': [
-        {'identity': 'local/rating', 'declared-reads': ['local/rating/score', 'local/rating/work'],
-         'declared-writes': ['local/rating/score'], 'approved-reads': ['local/rating/score'], 'approved-writes': []},
+        {'identity': 'local/rating', 'declared-reads': ['local/rating#score', 'local/rating#work'],
+         'declared-writes': ['local/rating#score'], 'approved-reads': ['local/rating#score'], 'approved-writes': []},
+        {'identity': 'local/ranking', 'declared-reads': ['local/ranking#order'],
+         'declared-writes': ['local/ranking#order'], 'approved-reads': ['local/ranking#order'], 'approved-writes': ['local/ranking#order']},
     ],
+    'api.current': [
+        {'id': 'a1', 'space': 'default', 'author': 'Ada Ito', 'voice': 'self', 'subject': 'item:release-4.2', 'kind': 'local/rating#score',
+         'value': [7], 'basis': 'opinion', 'prov': {'capability': 'local/rating', 'space': 'default', 'source': 'page'}, 'seq': 1, 'state': 'stated'},
+        {'id': 'a2', 'space': 'default', 'author': 'local/rating', 'voice': AGENT, 'subject': 'item:release-4.2', 'kind': 'local/rating#score',
+         'value': [8], 'basis': 'assessment', 'prov': {'capability': 'local/rating', 'space': 'default', 'source': 'session:mock-1'}, 'seq': 2, 'state': 'stated'},
+        {'id': 'a3', 'space': 'default', 'author': 'local/rating', 'voice': AGENT, 'subject': 'item:bridge-plan', 'kind': 'local/rating#score',
+         'value': [4], 'basis': 'assessment', 'prov': {'capability': 'local/rating', 'space': 'default', 'source': 'recorded'}, 'seq': 3, 'state': 'stated'},
+        {'id': 'a4', 'space': 'default', 'author': 'Bo Lind', 'voice': 'self', 'subject': 'item:bridge-plan', 'kind': 'local/ranking#order',
+         'value': [1], 'basis': 'opinion', 'prov': {'capability': 'local/ranking', 'space': 'default', 'source': 'page'}, 'seq': 4, 'state': 'stated'},
+    ],
+    'api.get': {'id': 'item:release-4.2', 'space': 'default', 'kind': 'local/rating#item', 'title': 'Release 4.2', 'body': '', 'refs': [],
+                'origin': {'capability': 'local/rating', 'space': 'default'}},
     'api.roles': [
         {'identity': 'local/rating', 'name': 'rater', 'profile': 'careful', 'worklist': 'local/rating/work',
          'item-kind': 'local/rating/item', 'output-kind': 'local/rating/score', 'basis': 'assessment',
@@ -38,15 +52,29 @@ FIXTURES = {
 }
 MOCK = ('window.watane = { call: async (name) => ({ ok: (%s)[name] ?? null }), on: () => {} };'
         % json.dumps(FIXTURES))
-# (view, page, locator or None for the whole page, prepare)
+# (view, page, locator or None for the whole page, prepare: a selector to open, a function of the page, or None)
+def select_node(page):
+    page.locator('button[data-node="kind:local/rating#score"]').click()
+    page.locator('.node-detail').wait_for()
+
+
+def open_legend(page):
+    page.get_by_role('button', name='How to read this').click()
+
+
 VIEWS = [
+    ('inside-view', '/', '.space-view', None),
+    ('inside-node-selected', '/', '.space-view', select_node),
+    ('legend-open', '/', 'header', open_legend),
+    ('legend-kit', '/gallery.html', '#legend', open_legend),
+    ('aggregate-value', '/gallery.html', '#value', lambda page: page.locator('.kit-value-toggle').click()),
     ('owner', '/', None, None),
     ('access', '/', 'section[aria-labelledby="access-title"]', None),
     ('demo-replay', '/', '.demo-card', None),
     ('attitude-table', '/gallery.html', '#table', None),
     ('lens', '/gallery.html', '#lens', None),
     ('worklist', '/gallery.html', '#worklist', None),
-    ('inside-view', '/gallery.html', '#inside', None),
+    ('inside-view-kit', '/gallery.html', '#inside', None),
     ('provenance-open', '/', 'ul > li:first-child article', 'details.kit-provenance'),
 ]
 SIZES = {'desktop': {'width': 1280, 'height': 900}, '375': {'width': 375, 'height': 812}}
@@ -86,7 +114,9 @@ def main():
                         if path == '/':
                             page.get_by_role('heading', name='Pending drafts').wait_for()
                             page.locator('.kit-table-scroll').wait_for()
-                        if opener:
+                        if callable(opener):
+                            opener(page)
+                        elif opener:
                             page.locator(opener).first.evaluate('element => element.open = true')
                         target = out / f'{view}-{size}-{scheme}.png'
                         if selector:
