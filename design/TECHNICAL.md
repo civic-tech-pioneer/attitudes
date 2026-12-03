@@ -217,11 +217,13 @@ remains labelled `recorded`.
   previous value so the page can animate the difference.
   The owner page keeps a local edit by draft id during refresh. It compares the
   incoming draft with the snapshot taken when editing began; if the stored draft
-  changed, it flags the edit and disables confirmation until the owner reloads.
+  changed, it flags the edit and disables confirmation until the owner loads the space again.
   `owner.confirm` receives the bytes shown in the edit box.
   Realises: F-AGT-2, F-AGT-3, F-SHW-2.
-  The page reads `?space=` on entry and scrolls to `#drafts` after loading.
-  If that space cannot be loaded, it explains the fallback and loads `default`.
+  The page reads `?space=` on entry and scrolls to `#drafts` once, after its first successful load.
+  A linked space containing invisible, zero-width or control characters is rejected before loading;
+  a space the owner types themselves is unaffected. If the linked space cannot be loaded,
+  the page explains the fallback and loads `default` once. Later load failures report an error.
   Realises: F-AGT-3, F-SHW-2.
 
 ## 7. The interface

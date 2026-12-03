@@ -41,8 +41,7 @@ What the attitude layer does, without technology. `VISION.md` says why,
 ### 2.3 People and agents
 
 - **F-AGT-1** An agent states attitudes in its own voice, always labelled as an agent.
-- **F-AGT-2** An agent can instead draft an attitude in its participant's name. It counts as the participant's only after the participant confirms it, and stays marked "agent-assisted".
-- While a participant edits a draft value, live updates preserve the value shown in the edit box. Confirm stores those shown bytes. If that draft changes or is handled elsewhere, the page says so beside the edit and prevents a silent confirmation.
+- **F-AGT-2** An agent can instead draft an attitude in its participant's name. It counts as the participant's only after the participant confirms it, and stays marked "agent-assisted". While a participant edits a draft value, live updates preserve the value shown in the edit box. Confirm stores those shown bytes. If that draft changes or is handled elsewhere, the page says so beside the edit and prevents a silent confirmation.
 - **F-AGT-3** The participant can confirm, change or drop drafts one by one or as a list.
 - **F-AGT-4** The participant can mute an agent voice in a space; its attitudes then count nowhere.
 - **F-AGT-5** An agent outside the space's roles (the person's coding agent, a judge service) uses a capability through its interface, as tools, in its own voice or as drafts, with the participant's consent.
@@ -78,8 +77,7 @@ Every capability's page meets these; each capability adds its own in its
 - **F-APP-4** A person states every kind the capability defines from the page, and retracts their own.
 - **F-APP-5** The page does nothing the interface cannot: whatever a person does there, another mod or an agent can do through the interface, except confirming drafts, which only the participant does.
 - **F-SHW-1** The capability page starts a demo in one click: seeded subjects and the capability's agent roles, in a demo space of its own that the participant can delete. Its recorded cassette produces attitudes stamped `recorded` only while that space has no live attitude (TECHNICAL 6, Demo seed).
-- **F-SHW-2** The page updates live as attitudes arrive, and animates each change of an aggregate, so a viewer sees what moved it.
-- A link to the owner page naming `?space=<space>#drafts` opens that space with pending drafts in view when the owner has access. An unavailable space falls back to the default with a plain note.
+- **F-SHW-2** The page updates live as attitudes arrive, and animates each change of an aggregate, so a viewer sees what moved it. A link to the owner page naming `?space=<space>#drafts` opens that space with pending drafts in view when it can be loaded. A linked space that cannot be loaded falls back to the default with a plain note.
 - **F-SHW-3** Every number opens to the attitudes behind it, with author, voice, basis and provenance (F-AGG-3).
 - **F-SHW-4** The lens switch (people, agents, both; opinions, assessments, both) sits on every view, and switching animates the change.
 - **F-SHW-5** The worklist is always visible, and a person can take an item from it in place.
