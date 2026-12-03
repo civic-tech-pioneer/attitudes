@@ -4,18 +4,6 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## In flight
 
-### S308: attitudes upkeep, the S304 follow-ups (#67 to #72)
-
-Sketched 2026-12-03 05:30 UTC by Deputy Scissors. Upkeep lane, exempt from the size rule (no story is ready on the ledger). Builder claude (rule 3: S306 and S307 are Codex), reviewer codex. spec-check: not rerun (one TECHNICAL 10 line, no rule changes).
-Issues, docs and correctness first: #71 (record the accepted stale-refresh race in design/TECHNICAL.md 10 beside "a host call that never returns"), #70 (a card from the old space stays after a Load of another space; after each Confirm focus jumps to the top: focus the next draft or the drafts heading), #67 (Drop on a card flagged "handled elsewhere" clears the stale card), #68 (focus stays on the button while Confirm or a role toggle runs: aria-disabled with a handler guard), #69 (a linked space with no drafts and no history says so in a note), #72 (the draft header shows the role's name; the voice id goes behind Technical details).
-Outcomes (user-sim, on the real programs):
-1. Confirming three drafts one after another never sends the page back to the top, and keyboard focus is never on the page body while an action runs (#70, #68).
-2. Loading another space, or dropping a card flagged "handled elsewhere", leaves no card from before in the list (#70, #67).
-3. A mistyped `?space=` link shows a note that the space has nothing in it (#69); the draft header names the role, with the voice id under Technical details (#72).
-4. TECHNICAL 10 holds the A3.1 line (#71). The PR body lists `Fixes #n` per issue closed.
-Touches: `ui-src/`, `ui/` (built), `design/TECHNICAL.md` 10, `tests/`, `factory/tasks/`. Interfaces: none (C1 unchanged).
-Constraints: no edits outside attitudes; the S304 refresh rule holds (a background refresh waits for the foreground one; no new refresh state). `deputy compares`: the drafts card (header, focus after Confirm) in light and dark at 1280 and 375 px against Drift.
-
 ## Sketched
 
 ## Done
