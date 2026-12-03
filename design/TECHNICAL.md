@@ -219,11 +219,18 @@ remains labelled `recorded`.
   incoming draft with the snapshot taken when editing began; if the stored draft
   changed, it flags the edit and disables confirmation until the owner loads the space again.
   `owner.confirm` receives the bytes shown in the edit box.
+  Edits belong to the space whose list is shown; loading another space discards them. Drop of a
+  draft the host no longer holds (`draft_missing`) removes its card. While an owner action runs,
+  its button stays focusable (`aria-disabled`) and the others are disabled; after Confirm or Drop,
+  focus moves to the next draft, or to the drafts heading when none is left. A draft's header
+  names its role; the voice id sits under Technical details.
   Realises: F-AGT-2, F-AGT-3, F-SHW-2.
   The page reads `?space=` on entry and scrolls to `#drafts` once, after its first successful load.
   A linked space containing Unicode control (Cc) or format (Cf) characters is rejected before loading;
   a space the owner types themselves is unaffected. If the linked space cannot be loaded,
   the page explains the fallback and loads `default` once. Later load failures report an error.
+  A linked space that loads with no drafts and no history (`history` over every declared kind)
+  gets a note that it has nothing in it yet.
   Realises: F-AGT-3, F-SHW-2.
 
 ## 7. The interface
