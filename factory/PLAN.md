@@ -6,6 +6,14 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
+### S315 attitudes upkeep (#80, #79, #81, #75)
+Upkeep lane; exempt from the size rule. Builder Codex, reviewer Claude. `deputy compares` (#79, #81 change the kit table and the inside view).
+1. #80 (core): every requirement id of `design/FUNCTIONAL` that has behaviour is named by the test that checks it; each id with no behaviour behind it is listed in the PR body with why. Fixes #80.
+2. #79 (polish): the kit `AttitudeTable` takes its first heading from its caller; the attitudes page keeps "Subject", a caller may pass another. Fixes #79.
+3. #81 (polish): node ids in the inside view wrap only at token boundaries (or are truncated with the full id on hover), at 375 and 1280 px. Fixes #81.
+4. #75 (polish): the S308 accepted risk (a linked-space history call that throws falls back to the default) has its one line in `design/TECHNICAL` 10. Fixes #75.
+Touches: `ui-src/` (kit table, inside view), tests, `design/TECHNICAL.md`. No interface with another project changes.
+
 ## Done
 
 ## Deputy decisions
