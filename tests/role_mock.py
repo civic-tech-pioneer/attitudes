@@ -141,6 +141,10 @@ def main():
                             assert legend['panel'][1] - legend['panel'][0] <= 120 * len(legend['entries']), (scheme, width, legend)
                     browser_page.emulate_media(color_scheme='light')
                     browser_page.get_by_role('button', name='How to read this').click()
+                    # S311 r3 F3.1: move the pointer off the legend button and let its 150ms colour transition end, so the neutral colour is not its hover colour.
+                    browser_page.mouse.move(0, 0)
+                    browser_page.wait_for_function('''() => { const button = document.querySelector('.kit-legend-toggle');
+                      return !button.matches(':hover') && button.getAnimations().length === 0; }''')
                     browser_page.set_viewport_size({'width': 375, 'height': 800})
                     visual = browser_page.evaluate('''() => {
                       const button = getComputedStyle(document.querySelector('button:not(.pri)'));
