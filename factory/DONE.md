@@ -151,3 +151,15 @@ Upkeep lane; exempt from the size rule. Builder Codex, reviewer Claude. `deputy 
 Touches: `ui-src/` (kit table, inside view), tests, `design/TECHNICAL.md`. No interface with another project changes.
 
 Done 2026-12-03 (PR #84, 4b2d14e2): every behavioural FUNCTIONAL id is named by the test that checks it; a kit caller names the table's first column; inside-view ids, labels and notes are cut with an ellipsis and show their full text on hover; the S308 risk is recorded. Builder Codex, reviewer Claude, 2 rounds (2/4, 0/4) + deputy check (P2.1 guard script removed, D2.1 label title). ~2 h in flight.
+
+### S329 attitudes: retract your own attitude from the page, and open the page on one attitude
+Sketched 2026-12-04 04:00 UTC by Deputy Scissors. Builder Codex (rule 3), reviewer Claude. Issues: #85 (core). Unblocks ranking #41 and deliberation #27, which link here to retract.
+1. On the Attitudes page, beside each of the person's own attitudes (any kind, self voice and their agents' drafts), a retract control removes it; the aggregates and every consumer's view forget it on the next change event. F-ATT-2, F-APP-4. Fixes #85.
+2. Another mod's page can send the person to the Attitudes page opened on one attitude (subject and kind), scrolled to it and highlighted, with its retract control in reach; an unknown or retracted target says so in one line. F-APP-4.
+3. Retract stays the person's act on this page: no other mod gains a way to retract the person's self voice (the C1 voice check is unchanged).
+- Touches: ui-src/ (page, tests), ui/ (rebuilt), logic only if retract lacks a page call. Interfaces: the link target is a new, documented page address (query or hash) in design/TECHNICAL.md that consumers build; C1 records stay as on main. The kit copy (ui-src/src/kit/) is unchanged, so consumers' kit-sync stays green.
+- If the link needs host routing beyond what `?space=` already passes, stop and say so in BLOCKED (that part is watane's).
+- Security boundary (design/TECHNICAL.md 10): the voice check is untouched; the foreman runs the adversary on the retract path.
+- `deputy compares` the attitudes list with retract controls and the opened-on-one-attitude view at 375 and 1280, light and dark, against the S315 shots.
+
+Done 2026-12-04 (PR #87, adefe46e): a person retracts their own attitude from the page by keyboard or pointer, and a link opens the page on one attitude, scrolled to and highlighted with its retract in reach. Builder Codex, reviewer Claude; 5 rounds (r1 1/7, r2 0/5+D2.1, r3 0/3+D3.1, r4 2/3, r5 0/3), cut at r4 (owner list keeps cards; History there a known limit). Accepted risks R1.1 R1.2 R2.1 R3.1 R5.1. Polish: #88. ~2 days in flight.
