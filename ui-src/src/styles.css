@@ -105,3 +105,5 @@ header .kit-legend { margin-top: 8px; }
 .author-line .kit-voice-mark { vertical-align: -2px; margin: 0 .35em 0 0; }
 .author-line .kit-voice small { margin-left: .35em; }
 .list-feedback { margin: 0; }
+/* #81: an id breaks only at the <wbr> between its parts (after ':', '/', '#'), never inside a part, not even at a hyphen. */
+.id-part { white-space: nowrap; }
