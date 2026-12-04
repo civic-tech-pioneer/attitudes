@@ -1476,6 +1476,8 @@ mod tests {
 
     #[test]
     fn ac2_page_caller_needs_matching_who_and_identity() {
+        // F-APP-5: `owner.confirm` runs only for this caller, so only the participant's page
+        // confirms drafts; a mod or agent through the interface gets `owner_only`.
         assert!(page_caller("page", "page"));
         assert!(!page_caller("mod:other", "page"));
         assert!(!page_caller("page", "local/other"));
@@ -1685,6 +1687,8 @@ mod tests {
 
     #[test]
     fn s273_2_ac3_item_grants_and_value_are_checked() {
+        // F-WRK-4: a role takes an item only inside the participant's grants: revoked write,
+        // worklist-read or item-read approvals each refuse it with `not_granted`.
         let mut data = judge_store("stated");
         for item in [
             "local/delib#delib.claim:2",
@@ -1876,7 +1880,24 @@ mod tests {
     }
 
     #[test]
+    fn f_agt_6_a_mod_cannot_state_in_the_participant_voice() {
+        // F-AGT-6: until Q6 is answered no mod is guaranteed to be the participant, so a mod's
+        // own `self` voice is refused as a stated attitude and as a draft; its agent voice works.
+        for draft in [false, true] {
+            assert_eq!(
+                validate_voice("mod:rating", "local/rating", "self", draft),
+                Err("invalid_voice".into())
+            );
+            assert_eq!(
+                validate_voice("mod:rating", "local/rating", "agent:local/rating", draft),
+                Ok("agent:local/rating".into())
+            );
+        }
+    }
+
+    #[test]
     fn regress_s240_page_voice_needs_page_who_and_identity() {
+        // F-AGT-6: only the participant's own page states in the `self` voice.
         assert_eq!(
             validate_voice("page", "local/rating", "self", false),
             Err("invalid_voice".into())

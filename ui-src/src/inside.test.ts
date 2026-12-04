@@ -33,6 +33,7 @@ test('ac2_space_graph_counts_kinds_sums_capabilities_and_the_space', () => {
 });
 
 test('ac6_attitude_rows_use_subject_titles_and_provenance', () => {
+  // F-APP-2: each row shows author, voice, basis, state and provenance.
   expect(attitudeRows([rows[1]], { 'item:1': 'Release' })).toEqual([{ subject: 'Release', author: 'local/probe', voice: 'agent:local/probe/rater/x', basis: 'assessment', state: 'stated', provenance: 'local/probe: page' }]);
   expect(attitudeRows([rows[1]], {})[0].subject).toBe('item:1');
 });
