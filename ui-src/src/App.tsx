@@ -25,7 +25,11 @@ const roleName = (voice: string) => { const parts = voice.startsWith('agent:') ?
 
 
 export default function App() {
-  const linkedSpace = new URLSearchParams(window.location.search).get('space')?.trim();
+  const linkParams = new URLSearchParams(window.location.search);
+  const linkedSpace = linkParams.get('space')?.trim();
+  const linkedSubject = linkParams.get('subject');
+  const linkedKind = linkParams.get('kind');
+  const linkedAttitude = linkedSubject !== null && linkedKind !== null;
   const invalidLinkedSpace = !!linkedSpace && /[\p{Cc}\p{Cf}]/u.test(linkedSpace);
   let linkedLoadPending = !!linkedSpace && !invalidLinkedSpace;
   let fallbackScrollPending = invalidLinkedSpace;
@@ -69,9 +73,12 @@ export default function App() {
   const reportError = (reason: unknown) => { setActionStatus(''); setError(displayError(reason)); };
   // Inside view and attitude list (TECHNICAL 6, "Inside view"): current stated attitudes of every declared kind, under one lens.
   const [lens, setLens] = createSignal<Lens>({ voices: 'both', basis: 'both' });
+  const [sortAttitudes, setSortAttitudes] = createSignal(false);
   const [attitudes, setAttitudes] = createSignal<Attitude[]>([]);
   const [titles, setTitles] = createSignal<Record<string, string>>({});
   const [insideError, setInsideError] = createSignal('');
+  const [targetNote, setTargetNote] = createSignal('');
+  let targetScrollPending = linkedAttitude;
   const [picked, setPicked] = createSignal<string>();
   const [flows, setFlows] = createSignal<Flow[]>([]);
   let attitudesSpace: string | null = null;
@@ -108,6 +115,12 @@ export default function App() {
       setTitles(known);
       setAttitudes(incoming);
       setInsideError('');
+      if (targetScrollPending && linkedAttitude) {
+        const match = incoming.find(row => row.subject === linkedSubject && row.kind === linkedKind);
+        setTargetNote(match ? '' : 'That attitude was not found or has been retracted.');
+        if (match) queueMicrotask(() => document.getElementById(`attitude-${match.id}`)?.scrollIntoView?.());
+        targetScrollPending = false;
+      }
     } catch (reason) {
       if (space() === target) setInsideError(`Attitudes could not be loaded: ${displayError(reason)}`);
     }
@@ -229,6 +242,19 @@ export default function App() {
       setActionStatus(gone ? 'That draft was already handled elsewhere; it is no longer listed.' : action === 'confirm' ? 'Draft confirmed.' : 'Draft dropped.');
     } catch (reason) { reportError(reason); }
     finally { setBusy(false); focusAfterDraft(button, position); }
+  };
+  const retractAttitude = async (row: Attitude, button: HTMLButtonElement) => {
+    if (busy() || loadedSpace() !== space()) return;
+    start(button);
+    try {
+      const result = await window.watane.call('owner.retract', { space: row.space, id: row.id });
+      if ('err' in result) throw new Error(result.err);
+      await refresh();
+      setActionStatus('Attitude retracted.');
+      if (linkedAttitude && row.subject === linkedSubject && row.kind === linkedKind)
+        setTargetNote('That attitude was not found or has been retracted.');
+    } catch (reason) { reportError(reason); }
+    finally { setBusy(false); restoreFocus(button); }
   };
   const toggle = (identity: string, operation: 'reads' | 'writes', kind: string) => {
     const current = selected()[identity] ?? { reads: [], writes: [] };
@@ -355,8 +381,14 @@ export default function App() {
           <AttitudeTable rows={attitudeRows(graph().behind[node().id] ?? [], titles())} /></Show>
       </section>}</Show>
       <h2 id="attitudes-title">Attitudes in this space</h2>
+      <Show when={targetNote()}><p role="status">{targetNote()}</p></Show>
+      <button type="button" onClick={() => setSortAttitudes(value => !value)}>Sort by author{sortAttitudes() ? ' (sorted)' : ''}</button>
       <Show when={lensFilter(attitudes(), lens()).length} fallback={<p class="empty">{attitudes().length ? 'No stated attitudes under this lens.' : 'No stated attitudes in this space yet.'}</p>}>
-        <AttitudeTable sortable rows={attitudeRows(lensFilter(attitudes(), lens()), titles())} /></Show>
+        <ul class="attitude-list"><For each={sortAttitudes() ? [...lensFilter(attitudes(), lens())].sort((a, b) => a.author.localeCompare(b.author) || a.voice.localeCompare(b.voice)) : lensFilter(attitudes(), lens())}>{row => <li id={`attitude-${row.id}`} classList={{ 'linked-attitude': linkedAttitude && row.subject === linkedSubject && row.kind === linkedKind }}><article>
+          <h3>{titles()[row.subject] ?? row.subject}</h3><p>{labelKind(row.kind)} · <AuthorVoice author={row.author} voice={row.voice} /> · {row.basis}</p>
+          <p><Provenance capability={row.prov.capability} source={row.prov.source} voice={row.voice} /></p>
+          <Show when={row.author === 'self'}><button class="danger" disabled={blocked(`retract:${row.id}`, loadedSpace() !== space())} aria-disabled={running(`retract:${row.id}`)} data-focus={`retract:${row.id}`} onClick={event => void retractAttitude(row, event.currentTarget)}>Retract</button></Show>
+        </article></li>}</For></ul></Show>
     </section>
     <FontCredits />
   </main>;
