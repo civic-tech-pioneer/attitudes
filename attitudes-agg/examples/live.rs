@@ -94,7 +94,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let after = Recompute.evaluate(&definition, &rows(&snapshots["after"])?, &lens);
     assert_eq!(before["rating"].output, Output::Value(json!(0)));
     assert_eq!(after["rating"].output, Output::Value(json!(1)));
-    // F-WRK-1: the worklist item names the subject, what is needed, why and how much it matters.
+    // F-WRK-1 (the item's fields): a worklist item names the subject, what is needed, why and a priority.
     assert_eq!(
         before["worklist"].output,
         Output::Worklist(vec![WorkItem {
@@ -106,7 +106,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     assert_eq!(after["worklist"].output, Output::Worklist(vec![]));
     assert_eq!(after["rating"].attitude_ids.len(), 1);
-    // F-AGG-4: a row of another capability's kind, or on another subject type, never counts.
+    // F-AGG-4 (first sentence): a row of another capability's kind, or on another subject type, is not counted.
     let mut mixed = rows(&snapshots["after"])?;
     let mut foreign_kind = mixed[0].clone();
     foreign_kind.id = "a:foreign-kind".into();
