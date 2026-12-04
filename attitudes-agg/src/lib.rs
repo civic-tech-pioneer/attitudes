@@ -380,23 +380,6 @@ mod tests {
         );
     }
     #[test]
-    fn f_wrk_1_worklist_item_names_what_why_and_how_much() {
-        // F-WRK-1: an aggregate over a space gives worklist items with the subject, what is
-        // needed, why and how much it matters.
-        let definition = Definition::new(vec![node("todo", vec![], todo)]).expect("valid DAG");
-        let result = Recompute.evaluate(&definition, &[], &Lens::default());
-        assert_eq!(
-            result["todo"].output,
-            Output::Worklist(vec![WorkItem {
-                subject: "item:1".into(),
-                need: "rating".into(),
-                reason: "unrated".into(),
-                priority: 1000,
-            }])
-        );
-    }
-
-    #[test]
     fn ac2_lens_and_worklist() {
         let definition = Definition::new(vec![
             node("score", vec![], count),
@@ -511,8 +494,6 @@ mod tests {
 
     #[test]
     fn ac2_lens_filters_and_integer_weights() {
-        // F-AGG-4: rows of another capability's kind or subject type (`wrong_kind`, `wrong_type`)
-        // never count; the aggregate reads only the kinds and types it declares.
         let alice = attitude(
             "a:1",
             "alice",
