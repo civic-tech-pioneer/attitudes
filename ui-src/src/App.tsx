@@ -22,7 +22,7 @@ const labelKind = (kind: string) => kind.includes('#') ? kind.split('#').at(-1) 
 /** A kind's short label, or the full kind when another kind shown beside it has the same short label (#88 R5.1). */
 const distinctKind = (kind: string, kinds: string[]) => kinds.some(other => other !== kind && labelKind(other) === labelKind(kind)) ? kind : labelKind(kind);
 /** An id with a line-break opportunity after each `:`, `/` and `#`, so it wraps between its parts (#81). */
-const Breakable = (props: { id: string }) => <>{props.id.split(/(?<=[:/#])/).map((part, index) => index ? <><wbr />{part}</> : part)}</>;
+const Breakable = (props: { id: string }) => <>{props.id.split(/(?<=[:/#])/).map((part, index) => <>{index ? <wbr /> : null}<span class="id-part">{part}</span></>)}</>;
 const retractError = (reason: unknown) => reason instanceof Error && reason.message === 'attitude_missing' ? 'That attitude is no longer current: it was retracted or replaced. The list shows what is current now.' : displayError(reason);
 const labelRoleKind = (kind: string, identity: string) => kind.startsWith(`${identity}#`) ? labelKind(kind) : kind;
 const roleName = (voice: string) => { const parts = voice.startsWith('agent:') ? voice.slice(6).split('/') : []; return parts.length >= 3 ? parts[parts.length - 2] : ''; };
@@ -297,10 +297,10 @@ export default function App() {
       const result = await window.watane.call('owner.retract', { space: row.space, id: row.id });
       if ('err' in result) throw new Error(result.err);
       await refresh();
-      const linkedGone = linkedAttitude && row.subject === linkedSubject && row.kind === linkedKind
-        && !attitudes().some(other => other.subject === linkedSubject && other.kind === linkedKind);
+      const linkedRow = linkedAttitude && row.subject === linkedSubject && row.kind === linkedKind;
+      const linkedGone = linkedRow && !attitudes().some(other => other.subject === linkedSubject && other.kind === linkedKind);
       if (linkedGone) setTargetNote('You retracted it.');
-      setListStatus(linkedGone ? '' : 'Attitude retracted.');
+      setListStatus(linkedGone ? '' : linkedRow ? 'You retracted it.' : 'Attitude retracted.');
       succeeded = true;
     } catch (reason) { setListError(retractError(reason)); }
     finally {
