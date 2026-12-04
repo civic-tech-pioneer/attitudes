@@ -18,7 +18,6 @@ test('ac3_lens_filter_counts_people_agents_opinions_assessments', () => {
 });
 
 test('ac2_space_graph_counts_kinds_sums_capabilities_and_the_space', () => {
-  // F-AGG-1: the same inputs and lens produce the same aggregate readings on a second home.
   const { nodes, behind } = spaceGraph(rows, { voices: 'people', basis: 'both' }, { space: 9 });
   expect(nodes.map(node => [node.id, node.reads, node.value])).toEqual([
     ['kind:local/other#vote', ['local/other#vote'], 1],
@@ -31,15 +30,18 @@ test('ac2_space_graph_counts_kinds_sums_capabilities_and_the_space', () => {
   expect(nodes.find(node => node.id === 'space')?.previous).toBe(9);
   expect(nodes[2].label).toBe('rating.score');
   expect(behind['cap:local/probe'].map(r => r.id)).toEqual(['a1']);
-  expect(spaceGraph([...rows], { voices: 'people', basis: 'both' }, {}).nodes.map(node => [node.id, node.value]))
-    .toEqual(nodes.map(node => [node.id, node.value]));
-  // F-AGG-4: a capability node reads only its own kind nodes; another capability enters the space above it.
-  expect(nodes.find(node => node.id === 'cap:local/probe')?.reads).toEqual(['kind:local/probe#rank.order', 'kind:local/probe#rating.score']);
+  // F-AGG-1: the same inputs and lens produce the same aggregate readings on a second home, which may hold them in another order.
+  expect(spaceGraph([...rows].reverse(), { voices: 'people', basis: 'both' }, {}).nodes.map(node => [node.id, node.reads, node.value]))
+    .toEqual(nodes.map(node => [node.id, node.reads, node.value]));
+  // F-AGG-4 (first sentence; a value from another capability entering only as a stated attitude with its source
+  // in provenance is not pinned here): a capability node counts only its own kinds' rows; another capability enters the space above it.
   expect(behind['cap:local/probe'].every(row => row.kind.startsWith('local/probe#'))).toBe(true);
+  expect(nodes.find(node => node.id === 'space')?.reads).toEqual(['cap:local/other', 'cap:local/probe']);
+  expect(nodes.filter(node => node.reads.includes('cap:local/other')).map(node => node.id)).toEqual(['space']);
 });
 
 test('ac6_attitude_rows_use_subject_titles_and_provenance', () => {
-  // F-APP-2 (part): a row behind a value names author, voice, basis, state and provenance.
+  // F-APP-2 (part: the row's fields; its history is pinned in logic/src/history.rs, the object's subjects are not): a row behind a value names author, voice, basis, state and provenance.
   expect(attitudeRows([rows[1]], { 'item:1': 'Release' })).toEqual([{ subject: 'Release', author: 'local/probe', voice: 'agent:local/probe/rater/x', basis: 'assessment', state: 'stated', provenance: 'local/probe: page' }]);
   expect(attitudeRows([rows[1]], {})[0].subject).toBe('item:1');
 });
