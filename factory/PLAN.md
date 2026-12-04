@@ -6,6 +6,16 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
+### S329 attitudes: retract your own attitude from the page, and open the page on one attitude
+Sketched 2026-12-04 04:00 UTC by Deputy Scissors. Builder Codex (rule 3), reviewer Claude. Issues: #85 (core). Unblocks ranking #41 and deliberation #27, which link here to retract.
+1. On the Attitudes page, beside each of the person's own attitudes (any kind, self voice and their agents' drafts), a retract control removes it; the aggregates and every consumer's view forget it on the next change event. F-ATT-2, F-APP-4. Fixes #85.
+2. Another mod's page can send the person to the Attitudes page opened on one attitude (subject and kind), scrolled to it and highlighted, with its retract control in reach; an unknown or retracted target says so in one line. F-APP-4.
+3. Retract stays the person's act on this page: no other mod gains a way to retract the person's self voice (the C1 voice check is unchanged).
+- Touches: ui-src/ (page, tests), ui/ (rebuilt), logic only if retract lacks a page call. Interfaces: the link target is a new, documented page address (query or hash) in design/TECHNICAL.md that consumers build; C1 records stay as on main. The kit copy (ui-src/src/kit/) is unchanged, so consumers' kit-sync stays green.
+- If the link needs host routing beyond what `?space=` already passes, stop and say so in BLOCKED (that part is watane's).
+- Security boundary (design/TECHNICAL.md 10): the voice check is untouched; the foreman runs the adversary on the retract path.
+- `deputy compares` the attitudes list with retract controls and the opened-on-one-attitude view at 375 and 1280, light and dark, against the S315 shots.
+
 ## Done
 
 ## Deputy decisions
