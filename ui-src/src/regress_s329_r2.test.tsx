@@ -29,7 +29,7 @@ test('regress_S329_retract_focus_survives_changed_event', async () => {
   const first = host.querySelector<HTMLButtonElement>('.attitude-list button[data-focus]')!;
   first.focus();
   first.click();
-  await vi.waitFor(() => expect(host.querySelectorAll('.attitude-list tbody tr').length).toBe(2));
+  await vi.waitFor(() => expect(host.querySelectorAll('.attitude-list li').length).toBe(2));
   await new Promise(resolve => setTimeout(resolve, 200));
   expect(document.activeElement).not.toBe(document.body);
   expect(host.contains(document.activeElement)).toBe(true);
@@ -62,7 +62,7 @@ test('D2.1 focuses the next displayed retract after sorting and filtering, and k
   const dispose = render(() => <App />, host);
   const controls = () => Array.from(host.querySelectorAll<HTMLButtonElement>('.attitude-list button[data-focus]'));
   await vi.waitFor(() => expect(controls().length).toBe(3));
-  (Array.from(host.querySelectorAll('button')).find(button => button.textContent?.includes('sort by author')) as HTMLButtonElement).click();
+  (Array.from(host.querySelectorAll('button')).find(button => button.textContent?.startsWith('Sort by author')) as HTMLButtonElement).click();
   expect(controls().map(button => button.dataset.focus)).toEqual(['retract:a:3', 'retract:a:2', 'retract:a:1']);
   const survivor = controls()[1];
   controls()[0].focus();
