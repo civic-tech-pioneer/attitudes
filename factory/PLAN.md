@@ -6,16 +6,6 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
-### S353 attitudes upkeep: the S344 pins made real (#93) (upkeep lane)
-Sketched 2026-12-04 13:02 UTC by Deputy Rock. Builder Claude (rule 3: S350 Codex, S352 Codex), reviewer Codex. Upkeep lane; exempt from the size rule.
-Outcomes are the issue's checks:
-1. #93 P1.1: the F-AGG-1 assertion in `ui-src/src/inside.test.ts` fails when its rule breaks (a mutant shows it red first).
-2. #93 P1.2: each id the review names as only partly pinned (F-APP-3, F-APP-5, F-AGG-4, F-SHW-4, F-APP-2) is marked `part` with what is missing, or its missing check is added; F-AGG-2's assertion is named.
-3. #93 P1.3: a page test fails when App.tsx stops feeding previous values back (#48 glide; the review's mutant at App.tsx:108).
-4. #93 P1.4 and later: each item done, or listed in the PR with why.
-- Touches: `ui-src/src/` tests, `logic/` tests only where an id's check is added. No behaviour change, no interface change. Fixes #93 only when every item is done; else `Refs #93`.
-- No page change: no deputy compare.
-
 ## Done
 
 ## Deputy decisions
