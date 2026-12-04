@@ -18,6 +18,7 @@ test('ac3_lens_filter_counts_people_agents_opinions_assessments', () => {
 });
 
 test('ac2_space_graph_counts_kinds_sums_capabilities_and_the_space', () => {
+  // F-AGG-1: the same inputs and lens produce the same aggregate readings on a second home.
   const { nodes, behind } = spaceGraph(rows, { voices: 'people', basis: 'both' }, { space: 9 });
   expect(nodes.map(node => [node.id, node.reads, node.value])).toEqual([
     ['kind:local/other#vote', ['local/other#vote'], 1],
@@ -30,6 +31,11 @@ test('ac2_space_graph_counts_kinds_sums_capabilities_and_the_space', () => {
   expect(nodes.find(node => node.id === 'space')?.previous).toBe(9);
   expect(nodes[2].label).toBe('rating.score');
   expect(behind['cap:local/probe'].map(r => r.id)).toEqual(['a1']);
+  expect(spaceGraph([...rows], { voices: 'people', basis: 'both' }, {}).nodes.map(node => [node.id, node.value]))
+    .toEqual(nodes.map(node => [node.id, node.value]));
+  // F-AGG-4: a capability node reads only its own kind nodes; another capability enters the space above it.
+  expect(nodes.find(node => node.id === 'cap:local/probe')?.reads).toEqual(['kind:local/probe#rank.order', 'kind:local/probe#rating.score']);
+  expect(behind['cap:local/probe'].every(row => row.kind.startsWith('local/probe#'))).toBe(true);
 });
 
 test('ac6_attitude_rows_use_subject_titles_and_provenance', () => {
