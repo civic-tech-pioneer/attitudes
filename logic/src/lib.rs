@@ -967,6 +967,42 @@ fn access_list_or_empty(value: &Data) -> Result<Vec<String>, String> {
 }
 
 impl owner::Guest for Mod {
+    fn retract(space: String, id: String) -> Result<(), String> {
+        if !page_caller(&caller::who(), &caller::identity()) {
+            return Err("owner_only".into());
+        }
+        let mut data = load()?;
+        let logs = array(&data, "logs")?;
+        let entry = logs
+            .iter()
+            .find(|row| row["id"] == id && row["space"] == space)
+            .ok_or("attitude_missing")?;
+        if entry["author"] != "self" || entry["state"] != "stated" {
+            return Err("attitude_missing".into());
+        }
+        let subject = owned(entry, "subject")?;
+        let kind = owned(entry, "kind")?;
+        let voice = owned(entry, "voice")?;
+        let current = logs.iter().rev().find(|row| {
+            row["space"] == space
+                && row["subject"] == subject
+                && row["kind"] == kind
+                && row["author"] == "self"
+                && row["voice"] == voice
+                && (row["state"] == "stated" || row["state"] == "retracted")
+        });
+        if current.is_none_or(|row| row["id"] != id) {
+            return Err("attitude_missing".into());
+        }
+        let seq = next(&mut data)?;
+        array_mut(&mut data, "logs")?.push(json!({"id": format!("a:{seq}"), "space": space,
+            "subject": subject, "kind": kind, "voice": voice, "author": "self",
+            "seq": seq, "state": "retracted", "value": [],
+            "prov": {"capability": "page", "space": space, "source": "retraction"}}));
+        save(&data)?;
+        changes::changed();
+        Ok(())
+    }
     fn enable_role(
         space: String,
         identity: String,

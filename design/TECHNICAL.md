@@ -246,6 +246,9 @@ remains labelled `recorded`.
   focus moves to the next draft, or to the drafts heading when none is left. A draft's header
   names its role; the voice id sits under Technical details.
   Realises: F-AGT-2, F-AGT-3, F-SHW-2.
+  The owner page lists each current attitude with a Retract control when its author is `self`, including agent-voice attitudes confirmed for the person. The control calls `owner.retract(space, id)`, which accepts only the page caller and an exact current self-authored attitude id. It appends a retraction for that attitude's voice and emits `changed`; a stale or foreign id returns `attitude_missing`. The existing capability `api.retract` voice check is unchanged.
+  A consumer links to `?space=<encoded-space>&subject=<encoded-subject-id>&kind=<encoded-kind>` (standard URL query encoding). After loading, the owner page scrolls to and highlights the current attitude for that subject and kind. When no current row matches, it says that the attitude was not found or was retracted. The existing `#drafts` link remains valid.
+  Realises: F-ATT-2, F-APP-4.
   The page reads `?space=` on entry and scrolls to `#drafts` once, after its first successful load.
   A linked space containing Unicode control (Cc) or format (Cf) characters is rejected before loading;
   a space the owner types themselves is unaffected. If the linked space cannot be loaded,
