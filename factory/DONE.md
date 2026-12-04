@@ -183,3 +183,15 @@ Outcomes are each issue's check:
 - `deputy compares` the inside view with a node selected at 375 and 1280, light and dark, against ComputeNet's inspector (`../computenet/inspect/ui`).
 
 Done 2026-12-04 10:42 UTC (attitudes#92, rebase). Digest: every built FUNCTIONAL id of attitudes is named by a test (31 built, 6 left out with reasons); the ComputeNet parity issues #47-#52 were already met on main and are closed with their commits. Builder Codex, reviewer Claude, 1 round (r1 0/6, user-sim ACCEPTED). Fixes #80; polish https://github.com/civic-tech-pioneer/attitudes/issues/93. About 0.5 h in flight.
+
+### S353 attitudes upkeep: the S344 pins made real (#93) (upkeep lane)
+Sketched 2026-12-04 13:02 UTC by Deputy Rock. Builder Claude (rule 3: S350 Codex, S352 Codex), reviewer Codex. Upkeep lane; exempt from the size rule.
+Outcomes are the issue's checks:
+1. #93 P1.1: the F-AGG-1 assertion in `ui-src/src/inside.test.ts` fails when its rule breaks (a mutant shows it red first).
+2. #93 P1.2: each id the review names as only partly pinned (F-APP-3, F-APP-5, F-AGG-4, F-SHW-4, F-APP-2) is marked `part` with what is missing, or its missing check is added; F-AGG-2's assertion is named.
+3. #93 P1.3: a page test fails when App.tsx stops feeding previous values back (#48 glide; the review's mutant at App.tsx:108).
+4. #93 P1.4 and later: each item done, or listed in the PR with why.
+- Touches: `ui-src/src/` tests, `logic/` tests only where an id's check is added. No behaviour change, no interface change. Fixes #93 only when every item is done; else `Refs #93`.
+- No page change: no deputy compare.
+
+Done 2026-12-04 13:15 UTC (attitudes#95, rebase, 9f5e8eb0). Digest: the S344 requirement pins go red when their rule breaks; the page proves the #48 glide and #49 lens-aware detail; partly pinned ids say what is missing. Builder Claude, reviewer Codex, 1 round (r1 0/1; user-sim rejection was the same comment wording, overruled by the deputy). Refs #93 (P1.5, P1.6 and r1 P1.1 left there). About 30 min in flight.
