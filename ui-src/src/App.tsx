@@ -118,7 +118,7 @@ export default function App() {
       if (targetScrollPending && linkedAttitude) {
         const match = incoming.find(row => row.subject === linkedSubject && row.kind === linkedKind);
         setTargetNote(match ? '' : 'That attitude was not found or has been retracted.');
-        if (match) queueMicrotask(() => document.getElementById(`attitude-${match.id}`)?.scrollIntoView?.());
+        queueMicrotask(() => (match ? document.getElementById(`attitude-${match.id}`) : document.getElementById('attitude-target-note'))?.scrollIntoView?.());
         targetScrollPending = false;
       }
     } catch (reason) {
@@ -245,6 +245,7 @@ export default function App() {
   };
   const retractAttitude = async (row: Attitude, button: HTMLButtonElement) => {
     if (busy() || loadedSpace() !== space()) return;
+    const position = attitudes().findIndex(attitude => attitude.id === row.id);
     start(button);
     try {
       const result = await window.watane.call('owner.retract', { space: row.space, id: row.id });
@@ -254,7 +255,13 @@ export default function App() {
       if (linkedAttitude && row.subject === linkedSubject && row.kind === linkedKind)
         setTargetNote('That attitude was not found or has been retracted.');
     } catch (reason) { reportError(reason); }
-    finally { setBusy(false); restoreFocus(button); }
+    finally {
+      setBusy(false);
+      queueMicrotask(() => {
+        const controls = Array.from(document.querySelectorAll<HTMLButtonElement>('.attitude-list button[data-focus]'));
+        (controls[Math.min(position, controls.length - 1)] ?? document.getElementById('attitudes-title'))?.focus();
+      });
+    }
   };
   const toggle = (identity: string, operation: 'reads' | 'writes', kind: string) => {
     const current = selected()[identity] ?? { reads: [], writes: [] };
@@ -380,12 +387,13 @@ export default function App() {
         <Show when={(graph().behind[node().id] ?? []).length} fallback={<p class="empty">No attitudes behind this value under this lens.</p>}>
           <AttitudeTable rows={attitudeRows(graph().behind[node().id] ?? [], titles())} /></Show>
       </section>}</Show>
-      <h2 id="attitudes-title">Attitudes in this space</h2>
-      <Show when={targetNote()}><p role="status">{targetNote()}</p></Show>
+      <h2 id="attitudes-title" tabindex="-1">Attitudes in this space</h2>
+      <Show when={targetNote()}><p id="attitude-target-note" role="status">{targetNote()}</p></Show>
       <button type="button" onClick={() => setSortAttitudes(value => !value)}>Sort by author{sortAttitudes() ? ' (sorted)' : ''}</button>
       <Show when={lensFilter(attitudes(), lens()).length} fallback={<p class="empty">{attitudes().length ? 'No stated attitudes under this lens.' : 'No stated attitudes in this space yet.'}</p>}>
         <ul class="attitude-list"><For each={sortAttitudes() ? [...lensFilter(attitudes(), lens())].sort((a, b) => a.author.localeCompare(b.author) || a.voice.localeCompare(b.voice)) : lensFilter(attitudes(), lens())}>{row => <li id={`attitude-${row.id}`} classList={{ 'linked-attitude': linkedAttitude && row.subject === linkedSubject && row.kind === linkedKind }}><article>
           <h3>{titles()[row.subject] ?? row.subject}</h3><p>{labelKind(row.kind)} · <AuthorVoice author={row.author} voice={row.voice} /> · {row.basis}</p>
+          <p>Subject <code>{row.subject}</code> · Value <code>{displayValue(row.value)}</code></p>
           <p><Provenance capability={row.prov.capability} source={row.prov.source} voice={row.voice} /></p>
           <Show when={row.author === 'self'}><button class="danger" disabled={blocked(`retract:${row.id}`, loadedSpace() !== space())} aria-disabled={running(`retract:${row.id}`)} data-focus={`retract:${row.id}`} onClick={event => void retractAttitude(row, event.currentTarget)}>Retract</button></Show>
         </article></li>}</For></ul></Show>
