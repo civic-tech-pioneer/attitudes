@@ -172,3 +172,14 @@ Sketched 2026-12-04 08:40 UTC by Deputy Scissors. Upkeep slice (exempt from the 
 - `deputy compares` the owner list at 375 and 1280, light and dark, against S329's merged page: only the listed fixes may differ.
 
 Done 2026-12-04 10:05 UTC (attitudes#90, rebase). Digest: a person follows a link to one of their attitudes and sees the whole highlighted card in view with focus on it, tells look-alike kinds apart before retracting, reads Retract's outcome in plain words, keeps both attitudes on a fast double Enter, and long ids wrap between their parts; the author line reads in one run. Builder Claude, reviewer Codex, 2 rounds (r1 1/3 + adversary focus race after external replacement, accepted by the deputy beside R3.1 in TECHNICAL 10; r2 0/0, user-sim ACCEPTED). Deputy compare vs main at 375/1280 light/dark: no regressions. Fixes #88 #81, closes #79 #75, Refs #80. About 1.5 h in flight.
+
+### S344 attitudes upkeep: requirement pins and the ComputeNet parity issues (upkeep lane)
+Sketched 2026-12-04 10:25 UTC by Deputy Paper. Builder Codex (rule 3: S342 Claude, S343 Codex; Codex builds two in three), reviewer Claude. Upkeep lane; exempt from the size rule. spec-check: spec-lint only at f04f859 (PASS, warnings only).
+Outcomes are each issue's check:
+1. #80 (core): a test names each design/FUNCTIONAL id it checks; the PR lists each id with no behaviour behind it.
+2. #47, #48, #49, #50, #51, #52 (ui-parity, opened 2026-12-02): main already has `InsideView` with selection and flows, `AggregateValue`, `Legend` and the owner list sorted by author, so several may be done. For each: check its "Done" line on main; close it with the commit that did it, or build what is left (a selected node shows its value under the lens and the attitudes behind it, F-SHW-3, F-AGG-3; an arriving attitude enters its node and the value animates, none under reduced motion, F-SHW-2, F-SHW-6).
+- Touches: ui-kit/, ui-src/ + ui/, tests/; logic/ only where a read lacks a field the page needs (additive). Interfaces: C1 `attitudes.wit` unchanged.
+- Leaves out: #53 (needs a FUNCTIONAL rule first).
+- `deputy compares` the inside view with a node selected at 375 and 1280, light and dark, against ComputeNet's inspector (`../computenet/inspect/ui`).
+
+Done 2026-12-04 10:42 UTC (attitudes#92, rebase). Digest: every built FUNCTIONAL id of attitudes is named by a test (31 built, 6 left out with reasons); the ComputeNet parity issues #47-#52 were already met on main and are closed with their commits. Builder Codex, reviewer Claude, 1 round (r1 0/6, user-sim ACCEPTED). Fixes #80; polish https://github.com/civic-tech-pioneer/attitudes/issues/93. About 0.5 h in flight.
