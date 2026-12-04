@@ -451,6 +451,7 @@ mod tests {
 
     #[test]
     fn ac4_disabled_role_is_refused() {
+        // F-WRK-4: a role runs in a space only after the participant enabled it there.
         let mut data = json!({"roles":{"local/rating":{"rater":{}}},"role_enabled":{}});
         assert_eq!(
             enabled(&data, "local/rating", "s", "rater"),

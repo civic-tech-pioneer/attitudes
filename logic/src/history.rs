@@ -151,6 +151,7 @@ mod tests {
 
     #[test]
     fn s273_1_ac1_superseded_retracted_and_current() {
+        // F-APP-2: the history of an object's attitudes marks each entry superseded, retracted or current.
         let data = store(vec![
             entry(1, ONE, AGENT, "stated", "p"),
             entry(2, ONE, "self", "stated", "p"),

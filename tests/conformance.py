@@ -110,6 +110,10 @@ def main():
         compare = page(preview, 'api.subject', {'space': SPACE, 'kind': COMPARE, 'title': 'wrong kind', 'body': '', 'refs': []})
         assert mcp(preview, 'relay', {'space': SPACE, 'item': compare, 'request': 'c8:req-1'}) == 'error:subject_missing'
         assert mcp(preview, 'relay', {'space': SPACE, 'item': subject, 'request': ''}) == 'error:invalid_request'
+        # F-SUB-2: the consumer states on the subject the page made, and the page reads that
+        # attitude back on the same subject id.
+        # F-AGT-5: this relay is an agent outside the space's roles using the interface, in its own
+        # judge voice, only after the participant approved its kinds and enabled the role (above).
         relayed = mcp(preview, 'relay', {'space': SPACE, 'item': subject, 'request': 'c8:req-1'})
         assert relayed.startswith('a:'), relayed
         rows = page(preview, 'api.current', {'space': SPACE, 'kinds': [SCORE], 'subjects': [subject]})

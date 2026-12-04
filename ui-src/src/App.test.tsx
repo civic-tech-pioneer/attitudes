@@ -61,7 +61,7 @@ test('F-ATT-2 F-APP-4 s329_ac1_ac2 opens a linked own attitude and retracts it',
   expect(scrolled).toContain(host.querySelector('.linked-attitude'));
   expect(host.querySelectorAll('.attitude-list button[data-focus]').length).toBe(1);
   button('Retract').click();
-  await vi.waitFor(() => expect(host.textContent).toContain('That attitude was not found or has been retracted.'));
+  await vi.waitFor(() => expect(host.textContent).toContain('You retracted it.'));
   expect(host.querySelector('.attitude-list #attitude-a\\:1')).toBeNull();
   expect(host.querySelectorAll('.attitude-list li').length).toBe(1);
   await vi.waitFor(() => expect(document.activeElement).toBe(host.querySelector('#attitudes-title')));
@@ -111,6 +111,7 @@ test('ac2 owner review uses kit while actions stay bound to the loaded space', a
 });
 
 test('ac2 role controls enable and disable only in the loaded space', async () => {
+  // F-APP-3 (which roles run): the creator enables and disables each role from the page.
   const calls: { name: string; args: unknown }[] = [];
   let enabled = false;
   window.watane = {
