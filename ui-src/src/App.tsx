@@ -113,7 +113,10 @@ export default function App() {
       }
       attitudesSpace = target;
       setTitles(known);
-      setAttitudes(incoming);
+      // Current attitude ids are immutable log entries. Preserve row objects so a
+      // changed-event refresh does not replace focused controls for surviving rows.
+      const byId = new Map(attitudes().map(row => [row.id, row]));
+      setAttitudes(incoming.map(row => byId.get(row.id) ?? row));
       setInsideError('');
       if (targetScrollPending && linkedAttitude) {
         const match = incoming.find(row => row.subject === linkedSubject && row.kind === linkedKind);
@@ -245,7 +248,9 @@ export default function App() {
   };
   const retractAttitude = async (row: Attitude, button: HTMLButtonElement) => {
     if (busy() || loadedSpace() !== space()) return;
-    const position = attitudes().findIndex(attitude => attitude.id === row.id);
+    const displayed = Array.from(document.querySelectorAll<HTMLButtonElement>('.attitude-list button[data-focus]'));
+    const position = displayed.indexOf(button);
+    let succeeded = false;
     start(button);
     try {
       const result = await window.watane.call('owner.retract', { space: row.space, id: row.id });
@@ -254,12 +259,14 @@ export default function App() {
       setActionStatus('Attitude retracted.');
       if (linkedAttitude && row.subject === linkedSubject && row.kind === linkedKind)
         setTargetNote('That attitude was not found or has been retracted.');
+      succeeded = true;
     } catch (reason) { reportError(reason); }
     finally {
       setBusy(false);
       queueMicrotask(() => {
+        if (!succeeded) { button.focus(); return; }
         const controls = Array.from(document.querySelectorAll<HTMLButtonElement>('.attitude-list button[data-focus]'));
-        (controls[Math.min(position, controls.length - 1)] ?? document.getElementById('attitudes-title'))?.focus();
+        (controls[Math.min(Math.max(position, 0), controls.length - 1)] ?? document.getElementById('attitudes-title'))?.focus();
       });
     }
   };

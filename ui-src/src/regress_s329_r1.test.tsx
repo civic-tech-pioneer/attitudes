@@ -13,14 +13,15 @@ test('regress_S329_missing_target_note_in_view', async () => {
   window.watane = { call: async name => {
     if (name === 'api.drafts' || name === 'api.roles') return { ok: [] };
     if (name === 'owner.access') return { ok: [{ identity: 'rating', 'declared-reads': ['rating#score'], 'declared-writes': [], 'approved-reads': ['rating#score'], 'approved-writes': [] }] };
-    if (name === 'api.current') return { ok: [] };
+    if (name === 'api.current') return { ok: [{ id: 'a:1', space: 'default', subject: 's:9', kind: 'rating#other', author: 'self', voice: 'self', basis: 'opinion', value: [1], seq: 1, state: 'stated', prov: { capability: 'rating', source: 'test' } }] };
+    if (name === 'api.get') return { ok: { title: 'Same subject, other kind' } };
     return { ok: [] };
   }, on: () => {} };
   const host = document.createElement('div'); document.body.append(host);
   const dispose = render(() => <App />, host);
   await vi.waitFor(() => expect(host.textContent).toContain('That attitude was not found or has been retracted.'));
-  await new Promise(resolve => setTimeout(resolve, 50));
   const note = Array.from(host.querySelectorAll('[role="status"]')).find(node => node.textContent?.includes('not found'));
-  expect(scrolled.some(element => element === note || element.contains(note!))).toBe(true);
+  await vi.waitFor(() => expect(scrolled.some(element => element === note || element.contains(note!))).toBe(true));
+  expect(host.querySelector('.linked-attitude')).toBeNull();
   dispose();
 });

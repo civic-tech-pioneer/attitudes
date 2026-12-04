@@ -254,6 +254,7 @@ remains labelled `recorded`.
   gets a note that it has nothing in it yet.
   Realises: F-AGT-3, F-SHW-2.
   The owner page lists each current self-authored attitude with a Retract control, including self-voice statements, direct agent-voice statements, role statements, and confirmed agent drafts. The control calls `owner.retract(space, id)`, which accepts only the page caller and an exact current self-authored attitude id. It appends a retraction for that attitude's voice and emits `changed`; a stale or foreign id returns `attitude_missing`. The existing capability `api.retract` voice check is unchanged.
+  After a successful Retract, focus moves to the next displayed Retract control or to the attitudes heading if none remains. On failure it stays on the pressed control. A `changed` refresh preserves surviving row controls and their focus.
   The retractable list uses page-owned cards with author sorting because the shared kit table has no action cell; the kit copy stays unchanged for consumers.
   A consumer links to `?space=<encoded-space>&subject=<encoded-subject-id>&kind=<encoded-kind>` (standard URL query encoding). After loading, the owner page scrolls to and highlights the current attitude for that subject and kind. When no current row matches, it shows the one-line note in view. The existing `#drafts` link remains valid.
   Realises: F-ATT-2, F-APP-4.
@@ -429,7 +430,10 @@ approvals in every space.
 Not protected R2.1 (S304): linked names with other default-ignorable fillers
 and lookalikes, including U+3164, U+FFA0, U+115F, U+2800, U+034F, U+FE0F,
 inner U+2028 and homoglyphs, can open a different space that looks similar.
-Not protected R2.1 (S329): a crafted link can show the fixed missing-target note
+Not protected R2.1 (S329 accepted): linked `subject` and `kind` are not screened
+for control or format (Cc/Cf) characters; the link values are only compared,
+never displayed.
+Not protected R2.2 (S329): a crafted link can show the fixed missing-target note
 or highlight a current attitude beside Retract. Nothing is retracted without the owner's click.
 Not protected A2.2: a capability could make `api.roles` fail and hide enabled
 roles on the owner page. The page reports the failure and keeps draft and access
