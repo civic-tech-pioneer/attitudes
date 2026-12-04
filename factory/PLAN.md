@@ -6,6 +6,15 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
+### S344 attitudes upkeep: requirement pins and the ComputeNet parity issues (upkeep lane)
+Sketched 2026-12-04 10:25 UTC by Deputy Paper. Builder Codex (rule 3: S342 Claude, S343 Codex; Codex builds two in three), reviewer Claude. Upkeep lane; exempt from the size rule. spec-check: spec-lint only at f04f859 (PASS, warnings only).
+Outcomes are each issue's check:
+1. #80 (core): a test names each design/FUNCTIONAL id it checks; the PR lists each id with no behaviour behind it.
+2. #47, #48, #49, #50, #51, #52 (ui-parity, opened 2026-12-02): main already has `InsideView` with selection and flows, `AggregateValue`, `Legend` and the owner list sorted by author, so several may be done. For each: check its "Done" line on main; close it with the commit that did it, or build what is left (a selected node shows its value under the lens and the attitudes behind it, F-SHW-3, F-AGG-3; an arriving attitude enters its node and the value animates, none under reduced motion, F-SHW-2, F-SHW-6).
+- Touches: ui-kit/, ui-src/ + ui/, tests/; logic/ only where a read lacks a field the page needs (additive). Interfaces: C1 `attitudes.wit` unchanged.
+- Leaves out: #53 (needs a FUNCTIONAL rule first).
+- `deputy compares` the inside view with a node selected at 375 and 1280, light and dark, against ComputeNet's inspector (`../computenet/inspect/ui`).
+
 ## Done
 
 ## Deputy decisions
