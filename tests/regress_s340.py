@@ -66,21 +66,33 @@ def check(browser, origin):
               const small = voice.querySelector('small').getBoundingClientRect();
               return Math.abs(small.top - strong.top) < strong.height ? small.left - strong.right : 0; }''')
             assert gap < 16, f'gap of {gap} px after the author at {width} px'
-            # #81: a long subject id breaks only after ':', '/', '#' or a hyphen, never mid-word.
-            lines = page.evaluate('''() => {
-              const code = [...document.querySelectorAll('.attitude-list code')].find(c => c.textContent.includes('attitudes-consumer'));
-              code.style.display = 'inline-block'; code.style.maxWidth = '9em';
-              const range = document.createRange(); const out = []; let last = null;
-              const walk = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
-              for (let node = walk.nextNode(); node; node = walk.nextNode())
-                for (let i = 0; i < node.length; i++) { range.setStart(node, i); range.setEnd(node, i + 1);
-                  const y = Math.round(range.getBoundingClientRect().top);
-                  if (last !== null && y > last) out.push(node.data.slice(0, i) || node.previousSibling?.previousSibling?.data || '');
-                  last = y; }
-              return out; }''')
-            assert lines, f'the id did not wrap at {width} px; the check needs a wrap'
-            assert all(before[-1:] in (':', '/', '#', '-') for before in lines), f'an id broke mid-token at {width} px: {lines}'
+            # P1.2: nor between the voice and the " · " that follows it.
+            after = page.evaluate('''() => {
+              const voice = document.querySelector('.attitude-list .author-line .kit-voice');
+              let text = voice.nextSibling; while (!text.data?.includes('\\u00b7')) text = text.nextSibling; const dot = text.data.indexOf('\u00b7');
+              const range = document.createRange(); range.setStart(text, dot); range.setEnd(text, dot + 1);
+              const r = range.getBoundingClientRect(); const v = voice.getBoundingClientRect();
+              return Math.abs(r.bottom - v.bottom) < r.height ? r.left - v.right : 0; }''')
+            assert after < 16, f'gap of {after} px between the voice and its separator at {width} px'
             page.close()
+    # #81, F1.1: at a narrow width a long subject id wraps, and only between its parts, never inside one.
+    for width in (280, 320):
+        page = browser.new_page(viewport={'width': width, 'height': 800})
+        page.goto(origin + '?space=default')
+        page.locator('.attitude-list code').first.wait_for()
+        parts, lines = page.evaluate('''() => {
+          const code = [...document.querySelectorAll('.attitude-list code')].find(c => c.textContent.includes('attitudes-consumer'));
+          const range = document.createRange(); const tops = new Map();
+          const walk = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+          for (let node = walk.nextNode(); node; node = walk.nextNode())
+            for (let i = 0; i < node.length; i++) { range.setStart(node, i); range.setEnd(node, i + 1);
+              const y = Math.round(range.getBoundingClientRect().top);
+              tops.set(node, [...(tops.get(node) ?? []), y]); }
+          const split = [...tops.entries()].filter(([, ys]) => new Set(ys).size > 1).map(([node]) => node.data);
+          return [split, new Set([...tops.values()].flat()).size]; }''')
+        assert lines > 1, f'the id did not wrap at {width} px; the check needs a wrap'
+        assert not parts, f'an id broke inside a part at {width} px: {parts}'
+        page.close()
     # #88 P3.3: a fast double Enter on Retract retracts one attitude.
     page = browser.new_page(viewport={'width': 1280, 'height': 800})
     page.goto(origin + '?space=default')
