@@ -221,3 +221,14 @@ test('regress_S340_81 ids wrap only after ":", "/" and "#"', async () => {
   expect(host.querySelector('.node-detail h3')!.textContent).toBe('rating');
   dispose();
 });
+
+test('regress_S340_P1_1 retracting one of two linked rows reads "You retracted it."', async () => {
+  history.replaceState(null, '', '?space=default&subject=s%3Ax&kind=rating%23score');
+  const rows: Row[] = [{ id: 'a:1', subject: 's:x' }, { id: 'a:2', subject: 's:x', voice: 'agent:rating' }, { id: 'a:3' }];
+  const { host, dispose, controls } = mount(rows);
+  await vi.waitFor(() => expect(controls().length).toBe(3));
+  controls()[0].click();
+  await vi.waitFor(() => expect(host.querySelector('.list-feedback')?.textContent).toBe('You retracted it.'));
+  expect(host.textContent).not.toContain('Attitude retracted.');
+  dispose();
+});

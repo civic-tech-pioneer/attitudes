@@ -1476,8 +1476,8 @@ mod tests {
 
     #[test]
     fn ac2_page_caller_needs_matching_who_and_identity() {
-        // F-APP-5: `owner.confirm` runs only for this caller, so only the participant's page
-        // confirms drafts; a mod or agent through the interface gets `owner_only`.
+        // F-APP-5 (its exception): only a page caller with a matching identity passes this check,
+        // the one the owner calls such as `owner.confirm` use.
         assert!(page_caller("page", "page"));
         assert!(!page_caller("mod:other", "page"));
         assert!(!page_caller("page", "local/other"));
