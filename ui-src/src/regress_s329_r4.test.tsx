@@ -25,7 +25,7 @@ test('F4.2 own rows on one subject read differently and retract names differ', a
   const rows = displayed(host);
   expect(rows[0].textContent).not.toBe(rows[1].textContent);
   expect(rows[0].textContent).toContain('score');
-  expect(rows[0].textContent).toContain('Value 8');
+  expect(rows[0].textContent).toContain('Value (bytes) 8');
   expect(rows[0].textContent).toContain('stated');
   const names = rows.map(row => row.querySelector('button[data-focus]')?.getAttribute('aria-label'));
   expect(names[0]).toContain('score');
