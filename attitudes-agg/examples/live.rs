@@ -94,11 +94,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let after = Recompute.evaluate(&definition, &rows(&snapshots["after"])?, &lens);
     assert_eq!(before["rating"].output, Output::Value(json!(0)));
     assert_eq!(after["rating"].output, Output::Value(json!(1)));
-    assert!(
-        matches!(&before["worklist"].output, Output::Worklist(items) if items.len() == 1 && items[0].need == "rating")
+    // F-WRK-1: the worklist item names the subject, what is needed, why and how much it matters.
+    assert_eq!(
+        before["worklist"].output,
+        Output::Worklist(vec![WorkItem {
+            subject: "item:live".into(),
+            need: "rating".into(),
+            reason: "unrated".into(),
+            priority: 1000,
+        }])
     );
     assert_eq!(after["worklist"].output, Output::Worklist(vec![]));
     assert_eq!(after["rating"].attitude_ids.len(), 1);
+    // F-AGG-4: a row of another capability's kind, or on another subject type, never counts.
+    let mut mixed = rows(&snapshots["after"])?;
+    let mut foreign_kind = mixed[0].clone();
+    foreign_kind.id = "a:foreign-kind".into();
+    foreign_kind.kind = "local/other#rating.score".into();
+    let mut foreign_type = mixed[0].clone();
+    foreign_type.id = "a:foreign-type".into();
+    foreign_type.subject_type = "local/other#subject.item".into();
+    mixed.extend([foreign_kind, foreign_type]);
+    let read = Recompute.evaluate(&definition, &mixed, &lens);
+    assert_eq!(read["rating"].output, Output::Value(json!(1)));
+    assert_eq!(read["rating"].attitude_ids, after["rating"].attitude_ids);
     println!("live aggregate and worklist changed from real C1 current rows");
     Ok(())
 }
