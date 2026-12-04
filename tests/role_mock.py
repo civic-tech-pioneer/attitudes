@@ -178,7 +178,7 @@ def main():
                     browser_page.get_by_role('status').filter(has_text='Replayed').wait_for()
                     assert browser_page.get_by_role('alert').count() == 0, browser_page.get_by_role('alert').all_text_contents()
                     # S311: the replayed attitude reaches the inside view and the attitude list through the changed event.
-                    listed = browser_page.locator('.attitude-list > li')
+                    listed = browser_page.locator('.attitude-list tbody tr')
                     listed.first.wait_for()
                     assert listed.count() == 1 and 'Agent voice' in listed.first.inner_text(), listed.all_inner_texts()
                     score_node = browser_page.locator(f'button[data-node="kind:{SCORE}"]')

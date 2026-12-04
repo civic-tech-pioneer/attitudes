@@ -57,13 +57,13 @@ test('F-ATT-2 F-APP-4 s329_ac1_ac2 opens a linked own attitude and retracts it',
   }, on: () => {} };
   const host = document.createElement('div'); document.body.append(host);
   const dispose = render(() => <App />, host);
-  await vi.waitFor(() => expect(host.querySelector('.linked-attitude h3')?.textContent).toBe('Linked item'));
+  await vi.waitFor(() => expect(host.querySelector('.linked-attitude td:first-child')?.textContent).toBe('Linked item'));
   expect(scrolled).toContain(host.querySelector('.linked-attitude'));
-  expect(host.querySelectorAll('.attitude-list button').length).toBe(1);
+  expect(host.querySelectorAll('.attitude-list button[data-focus]').length).toBe(1);
   button('Retract').click();
   await vi.waitFor(() => expect(host.textContent).toContain('That attitude was not found or has been retracted.'));
   expect(host.querySelector('.attitude-list #attitude-a\\:1')).toBeNull();
-  expect(host.querySelectorAll('.attitude-list li').length).toBe(1);
+  expect(host.querySelectorAll('.attitude-list tbody tr').length).toBe(1);
   await vi.waitFor(() => expect(document.activeElement).toBe(host.querySelector('#attitudes-title')));
   expect(calls.find(call => call.name === 'owner.retract')?.args).toEqual({ space: 'default', id: 'a:1' });
   dispose();

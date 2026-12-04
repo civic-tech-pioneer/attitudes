@@ -66,9 +66,9 @@ test('ac1_r1_a_failed_subject_read_reports_in_place_not_the_subject_id', async (
 test('F-AGG-2 F-SHW-4 ac3_ac6_lens_changes_counts_and_the_sortable_list', async () => {
   const { dispose } = host(() => [at('a1', SCORE, 'self', 'opinion', 'Zed'), at('a2', SCORE, 'agent:local/probe/rater/x', 'assessment', 'Amy')]);
   await vi.waitFor(() => expect(value('space')).toBe('Space: 2'));
-  const list = () => Array.from(document.querySelectorAll('.attitude-list > li strong')).map(cell => cell.textContent);
+  const list = () => Array.from(document.querySelectorAll('.attitude-list tbody tr td:nth-child(2) strong')).map(cell => cell.textContent);
   expect(list()).toEqual(['Zed', 'Amy']);
-  expect(document.querySelector('.attitude-list > li h3')?.textContent).toBe('Title of item:1');
+  expect(document.querySelector('.attitude-list tbody tr td:first-child')?.textContent).toBe('Title of item:1');
   button(/sort by author/i).click();
   expect(list()).toEqual(['Amy', 'Zed']);
   choose('Voices', 'people');
