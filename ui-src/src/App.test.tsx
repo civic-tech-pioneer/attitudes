@@ -111,7 +111,7 @@ test('ac2 owner review uses kit while actions stay bound to the loaded space', a
 });
 
 test('ac2 role controls enable and disable only in the loaded space', async () => {
-  // F-APP-3 (which roles run, only): the page enables and then disables a role in the loaded space.
+  // F-APP-3 (part: which roles run, only; frame and who may add wait on F-APP-1, muted voices on F-AGT-4): the page enables and then disables a role in the loaded space.
   const calls: { name: string; args: unknown }[] = [];
   let enabled = false;
   window.watane = {

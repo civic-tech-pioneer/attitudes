@@ -32,7 +32,13 @@ const button = (label: string | RegExp) => Array.from(document.querySelectorAll(
 const value = (id: string) => document.querySelector(`[data-node="${id}"] .kit-sr`)?.textContent;
 const choose = (label: string, option: string) => { const select = document.querySelector(`select[aria-label="${label}"]`) as HTMLSelectElement; select.value = option; select.dispatchEvent(new Event('change', { bubbles: true })); };
 
-afterEach(() => { document.body.replaceChildren(); localStorage.clear(); vi.restoreAllMocks(); });
+afterEach(() => { document.body.replaceChildren(); localStorage.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+/** Holds every animation frame, so a gliding value stays at the value it glides from. */
+const holdFrames = () => {
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+};
+const shownAt = (id: string) => document.querySelector(`[data-node="${id}"] .kit-value-number`)?.textContent;
 
 test('ac1_ac2_inside_view_counts_kinds_capability_and_space_over_declared_kinds', async () => {
   const calls: string[] = [];
@@ -94,6 +100,34 @@ test('ac4_a_changed_event_flows_a_new_attitude_into_its_node_but_the_first_load_
   dispose();
 });
 
+test('S353-1 ac3 F-SHW-2 #48: a node on the page glides from its previous value after a changed event', async () => {
+  holdFrames();
+  let rows = [at('a1', SCORE, 'self', 'opinion')];
+  const { dispose } = host(() => rows);
+  await vi.waitFor(() => expect(value('space')).toBe('Space: 1'));
+  expect(shownAt('space')).toBe('1');
+  rows = [...rows, at('a2', SCORE, 'agent:local/probe/rater/x', 'assessment')];
+  listeners.forEach(listener => listener({ type: 'changed' }));
+  await vi.waitFor(() => expect(value('space')).toBe('Space: 2'));
+  // F-SHW-2: the page hands each node its last value, so the shown number starts its glide there.
+  expect(shownAt('space')).toBe('1');
+  expect(shownAt(`kind:${SCORE}`)).toBe('1');
+  dispose();
+});
+
+test('S353-1 ac4 F-SHW-4: switching the lens animates the change from the value under the earlier lens', async () => {
+  holdFrames();
+  const { dispose } = host(() => [at('a1', SCORE, 'self', 'opinion'), at('a2', SCORE, 'agent:local/probe/rater/x', 'assessment')]);
+  await vi.waitFor(() => expect(value('space')).toBe('Space: 2'));
+  expect(shownAt('space')).toBe('2');
+  choose('Voices', 'people');
+  await vi.waitFor(() => expect(value('space')).toBe('Space: 1'));
+  // F-SHW-4: the switch glides each node from its value under the earlier lens.
+  expect(shownAt('space')).toBe('2');
+  expect(shownAt(`kind:${SCORE}`)).toBe('2');
+  dispose();
+});
+
 test('ac5_selecting_a_node_shows_its_value_under_the_lens_and_the_attitudes_behind_it', async () => {
   const { dispose } = host(() => [at('a1', SCORE, 'self', 'opinion'), at('a3', ORDER, 'agent:local/probe', 'opinion')]);
   await vi.waitFor(() => expect(value('space')).toBe('Space: 2'));
@@ -103,10 +137,28 @@ test('ac5_selecting_a_node_shows_its_value_under_the_lens_and_the_attitudes_behi
   await vi.waitFor(() => expect(detail()).not.toBeNull());
   expect(node.getAttribute('aria-pressed')).toBe('true');
   expect(detail().querySelector('h3')?.textContent).toBe('rating.score');
+  // F-AGG-2: the selected aggregate shows which lens it used.
   expect(detail().textContent).toContain('Under the lens: people and agents, opinions and assessments');
   expect(detail().textContent).toContain('rating.score: 1');
   expect(detail().querySelectorAll('tbody tr')).toHaveLength(1);
   expect(detail().textContent).toContain('local/probe: src-a1');
+  dispose();
+});
+
+test('S353-1 ac5 F-SHW-3 #49: a selected node follows a lens change in its value, lens name and rows', async () => {
+  const { dispose } = host(() => [at('a1', SCORE, 'self', 'opinion'), at('a2', SCORE, 'agent:local/probe/rater/x', 'assessment')]);
+  await vi.waitFor(() => expect(value('space')).toBe('Space: 2'));
+  (document.querySelector(`button[data-node="kind:${SCORE}"]`) as HTMLButtonElement).click();
+  const detail = () => document.querySelector('.node-detail') as HTMLElement;
+  await vi.waitFor(() => expect(detail()?.querySelectorAll('tbody tr')).toHaveLength(2));
+  choose('Voices', 'agents');
+  await vi.waitFor(() => expect(detail().textContent).toContain('Under the lens: agents, opinions and assessments'));
+  expect(detail().querySelector('.kit-sr')?.textContent).toBe('rating.score: 1');
+  expect(detail().querySelectorAll('tbody tr')).toHaveLength(1);
+  expect(detail().textContent).toContain('local/probe: src-a2');
+  choose('Basis', 'opinion');
+  await vi.waitFor(() => expect(detail().textContent).toContain('No attitudes behind this value under this lens.'));
+  expect(detail().querySelector('table')).toBeNull();
   dispose();
 });
 
