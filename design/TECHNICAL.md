@@ -246,9 +246,6 @@ remains labelled `recorded`.
   focus moves to the next draft, or to the drafts heading when none is left. A draft's header
   names its role; the voice id sits under Technical details.
   Realises: F-AGT-2, F-AGT-3, F-SHW-2.
-  The owner page lists each current attitude with a Retract control when its author is `self`, including agent-voice attitudes confirmed for the person. The control calls `owner.retract(space, id)`, which accepts only the page caller and an exact current self-authored attitude id. It appends a retraction for that attitude's voice and emits `changed`; a stale or foreign id returns `attitude_missing`. The existing capability `api.retract` voice check is unchanged.
-  A consumer links to `?space=<encoded-space>&subject=<encoded-subject-id>&kind=<encoded-kind>` (standard URL query encoding). After loading, the owner page scrolls to and highlights the current attitude for that subject and kind. When no current row matches, it says that the attitude was not found or was retracted. The existing `#drafts` link remains valid.
-  Realises: F-ATT-2, F-APP-4.
   The page reads `?space=` on entry and scrolls to `#drafts` once, after its first successful load.
   A linked space containing Unicode control (Cc) or format (Cf) characters is rejected before loading;
   a space the owner types themselves is unaffected. If the linked space cannot be loaded,
@@ -256,6 +253,10 @@ remains labelled `recorded`.
   A linked space that loads with no drafts and no history (`history` over every declared kind)
   gets a note that it has nothing in it yet.
   Realises: F-AGT-3, F-SHW-2.
+  The owner page lists each current self-authored attitude with a Retract control, including self-voice statements, direct agent-voice statements, role statements, and confirmed agent drafts. The control calls `owner.retract(space, id)`, which accepts only the page caller and an exact current self-authored attitude id. It appends a retraction for that attitude's voice and emits `changed`; a stale or foreign id returns `attitude_missing`. The existing capability `api.retract` voice check is unchanged.
+  The retractable list uses page-owned cards with author sorting because the shared kit table has no action cell; the kit copy stays unchanged for consumers.
+  A consumer links to `?space=<encoded-space>&subject=<encoded-subject-id>&kind=<encoded-kind>` (standard URL query encoding). After loading, the owner page scrolls to and highlights the current attitude for that subject and kind. When no current row matches, it shows the one-line note in view. The existing `#drafts` link remains valid.
+  Realises: F-ATT-2, F-APP-4.
 
 ## 7. The interface
 
@@ -310,7 +311,8 @@ remains labelled `recorded`.
   by that caller, its own declared kinds, and approved reads and writes in the
   space. The space must hold no live attitude. The result is a role attitude
   with `recorded` provenance; no session opens. `owner.demo-space`,
-  `owner.replay`, and `owner.enable-role` remain page-only owner calls.
+  `owner.replay`, `owner.enable-role`, and `owner.retract(space, id)` remain page-only owner calls.
+  `owner.retract` returns `owner_only` for other callers and `attitude_missing` for an id that is foreign, absent, or no longer current.
   Makers handle `live_attitudes_present`, `item_not_owned`, `subject_missing`,
   `role_missing`, `role_disabled`, `not_declared`, `not_granted`,
   `caller_not_mod`, and `value_too_large` as errors.
@@ -427,6 +429,8 @@ approvals in every space.
 Not protected R2.1 (S304): linked names with other default-ignorable fillers
 and lookalikes, including U+3164, U+FFA0, U+115F, U+2800, U+034F, U+FE0F,
 inner U+2028 and homoglyphs, can open a different space that looks similar.
+Not protected R2.1 (S329): a crafted link can show the fixed missing-target note
+or highlight a current attitude beside Retract. Nothing is retracted without the owner's click.
 Not protected A2.2: a capability could make `api.roles` fail and hide enabled
 roles on the owner page. The page reports the failure and keeps draft and access
 actions available; Withdraw and Remove still clear role enablement.
@@ -442,6 +446,10 @@ Not protected: inside-view ids are truncated; ids with a long shared prefix can 
 the full id is in the node title (S315 R1.1).
 Not protected R4.3: owner-replayed `recorded` attitudes of any identity do not
 close the capability replay gate; they are not live under section 6.
+Not protected R4.4: an owner retraction in a demo space counts as live, so
+one-click capability replay is refused until the demo is reloaded. A granted
+capability can also infer whether other capabilities' kinds have live attitudes
+in its approved space from `live_attitudes_present`.
 Not protected R3.1 (S273): attitudes does not verify the provider of a verdict
 relayed through `relay-role`, nor its request id. The relaying capability
 answers for both; the voice is in that capability's own namespace
@@ -452,8 +460,6 @@ in the space, and it can never be `self`.
 - **Demo replay gate (F-SHW-1).** `logic/src/lib.rs`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, and `tests/fixtures/consumer/` hold the capability's own-item, own-role, enabled-role, no-live-attitude checks and the `recorded` stamp. Owner replay is a separate page-only path.
   The role and both grants are checked before C1 reads the space's log or subjects.
   Not protected R4.5: capability replay needs no demo mark; recorded attitudes remain in aggregates.
-  Not protected R4.4: a granted capability learns whether other capabilities'
-  kinds have live attitudes in an approved space from `live_attitudes_present`.
 - **Voice and confirmation (F-AGT-1, F-AGT-2, F-AGT-3).** `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/value.ts`, `ui-src/src/App.tsx`, and `ui/` hold authenticated voice attribution and owner only confirmation.
   Not protected F-AGT-1: `enable-role` binds identity and name, not the declaration shown; a redeclaration between render and click is not protected.
 - **Aggregate ownership (F-AGG-4).** `logic/src/access.rs` and `wit/attitudes.wit` hold C1 declaration and per-space approval; `attitudes-agg/`, `scripts/copy-agg.py`, and `tests/fixtures/aggregate/logic/src/attitudes_agg/` hold deterministic evaluation and copy integrity. A capability may use only its approved C1 reads.

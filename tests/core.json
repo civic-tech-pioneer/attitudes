@@ -513,6 +513,56 @@
     {
       "call": "owner.retract",
       "args": {
+        "space": "demo",
+        "id": "a:6"
+      },
+      "returns": {
+        "err": "attitude_missing"
+      }
+    },
+    {
+      "call": "owner.retract",
+      "args": {
+        "space": "other",
+        "id": "item:5"
+      },
+      "returns": {
+        "err": "attitude_missing"
+      }
+    },
+    {
+      "call": "owner.retract",
+      "args": {
+        "space": "other",
+        "id": "a:404"
+      },
+      "returns": {
+        "err": "attitude_missing"
+      }
+    },
+    {
+      "call": "owner.retract",
+      "args": {
+        "space": "demo",
+        "id": "a:3"
+      },
+      "returns": {
+        "err": "attitude_missing"
+      }
+    },
+    {
+      "call": "owner.retract",
+      "args": {
+        "space": "demo",
+        "id": "a:4"
+      },
+      "returns": {
+        "err": "attitude_missing"
+      }
+    },
+    {
+      "call": "owner.retract",
+      "args": {
         "space": "other",
         "id": "a:6"
       },
