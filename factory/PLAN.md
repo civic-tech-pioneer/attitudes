@@ -6,14 +6,6 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
-### S340 attitudes upkeep: S329 polish, the owner list's names and limits, older page polish (upkeep lane)
-Sketched 2026-12-04 08:40 UTC by Deputy Scissors. Upkeep slice (exempt from the size rule). Builder Claude (rule 3: S337 and S339 are Codex), reviewer Codex. Issues: #88 first, then #81, #80, #79, #75 (the build team closes any already fixed on main with the commit that fixed it).
-1. #88: each item as listed in the issue, with its red test where the review gave one: the linked card's highlight ring stays in view; TECHNICAL's History limit says what is true; the card value states its base; two own attitudes of look-alike kinds get distinct Retract names (R5.1); the author-line gap; P2.4, P2.5, P3.1 to P3.3. Fixes #88.
-2. #81, #79, #75 polish and #80 (core: a test names each FUNCTIONAL id it checks; ids with no behaviour are listed in the PR body), each by its own check. Fixes each, or `Refs` where an id stays unbuilt.
-- Touches: ui-src/ (page, kit, tests), ui/ (rebuilt), design/TECHNICAL.md (limits text), tests/fixtures/consumer/wit (sync). Interfaces: none change; the kit's public props stay as on main (other mods copy the kit: kit-sync must stay green there).
-- `deputy compares` the owner list at 375 and 1280, light and dark, against S329's merged page: only the listed fixes may differ.
-
-
 ## Done
 
 ## Deputy decisions
