@@ -92,3 +92,5 @@ dd { margin: 0; }
 header .kit-legend { margin-top: 8px; }
 @media (prefers-reduced-transparency: reduce) { .node-detail { background: var(--kit-surface); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 @media (forced-colors: active) { .node-detail { border-color: CanvasText; } }
+.attitude-list { list-style: none; padding: 0; display: grid; gap: 12px; }
+.linked-attitude article { outline: 3px solid var(--kit-accent); outline-offset: 3px; }

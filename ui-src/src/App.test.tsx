@@ -40,6 +40,29 @@ const button = (label: string) => Array.from(document.querySelectorAll('button')
 
 afterEach(() => { document.body.replaceChildren(); localStorage.clear(); vi.restoreAllMocks(); });
 
+test('F-ATT-2 F-APP-4 s329_ac1_ac2 opens a linked own attitude and retracts it', async () => {
+  history.replaceState(null, '', '?space=default&subject=s%3A1&kind=rating%23score');
+  let present = true;
+  const calls: { name: string; args: unknown }[] = [];
+  window.watane = { call: async (name, args) => {
+    calls.push({ name, args });
+    if (name === 'api.drafts' || name === 'api.roles') return { ok: [] };
+    if (name === 'owner.access') return { ok: [{ identity: 'rating', 'declared-reads': ['rating#score'], 'declared-writes': [], 'approved-reads': ['rating#score'], 'approved-writes': [] }] };
+    if (name === 'api.current') return { ok: present ? [{ id: 'a:1', space: 'default', subject: 's:1', kind: 'rating#score', author: 'self', voice: 'agent:rating/role/profile', basis: 'assessment', value: [1], seq: 1, state: 'stated', prov: { capability: 'rating', source: 'test' } }] : [] };
+    if (name === 'api.get') return { ok: { title: 'Linked item' } };
+    if (name === 'owner.retract') { present = false; return { ok: null }; }
+    return { ok: [] };
+  }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.querySelector('.linked-attitude h3')?.textContent).toBe('Linked item'));
+  button('Retract').click();
+  await vi.waitFor(() => expect(host.textContent).toContain('That attitude was not found or has been retracted.'));
+  expect(calls.find(call => call.name === 'owner.retract')?.args).toEqual({ space: 'default', id: 'a:1' });
+  dispose();
+  history.replaceState(null, '', '/');
+});
+
 test('ac2 owner review uses kit while actions stay bound to the loaded space', async () => {
   const calls: { name: string; args: unknown }[] = [];
   window.watane = {
