@@ -19,6 +19,11 @@ const displayError = (reason: unknown) => {
   return ({ not_granted: 'Approve the needed read and write kinds for this space.', not_demo_space: 'Mark this space as a demo before replaying.', role_disabled: 'Enable this role before replaying.', role_missing: 'That role is unavailable. Reload the space.', draft_missing: 'That draft was already handled. Reload the space.', subject_missing: 'That item was not found in this space.', value_too_large: 'The value is too large to replay.', invalid_space: 'Enter a valid space name.', not_declared: 'This capability must declare its kinds first.', owner_only: 'Only the owner page can perform this action.', corrupt_store: 'Stored attitudes could not be read.', live_attitudes_present: 'This space already has live attitudes; use a separate demo space.' } as Record<string, string>)[code] ?? code.replaceAll('_', ' ');
 };
 const labelKind = (kind: string) => kind.includes('#') ? kind.split('#').at(-1) ?? kind : kind;
+/** A kind's short label, or the full kind when another kind shown beside it has the same short label (#88 R5.1). */
+const distinctKind = (kind: string, kinds: string[]) => kinds.some(other => other !== kind && labelKind(other) === labelKind(kind)) ? kind : labelKind(kind);
+/** An id with a line-break opportunity after each `:`, `/` and `#`, so it wraps between its parts (#81). */
+const Breakable = (props: { id: string }) => <>{props.id.split(/(?<=[:/#])/).map((part, index) => index ? <><wbr />{part}</> : part)}</>;
+const retractError = (reason: unknown) => reason instanceof Error && reason.message === 'attitude_missing' ? 'That attitude is no longer current: it was retracted or replaced. The list shows what is current now.' : displayError(reason);
 const labelRoleKind = (kind: string, identity: string) => kind.startsWith(`${identity}#`) ? labelKind(kind) : kind;
 const roleName = (voice: string) => { const parts = voice.startsWith('agent:') ? voice.slice(6).split('/') : []; return parts.length >= 3 ? parts[parts.length - 2] : ''; };
 
@@ -30,6 +35,7 @@ export default function App() {
   const linkedSubject = linkParams.get('subject');
   const linkedKind = linkParams.get('kind');
   const linkedAttitude = linkedSubject !== null && linkedKind !== null;
+  const linkIncomplete = (linkedSubject !== null) !== (linkedKind !== null);
   const invalidLinkedSpace = !!linkedSpace && /[\p{Cc}\p{Cf}]/u.test(linkedSpace);
   let linkedLoadPending = !!linkedSpace && !invalidLinkedSpace;
   let fallbackScrollPending = invalidLinkedSpace;
@@ -78,7 +84,22 @@ export default function App() {
   const [titles, setTitles] = createSignal<Record<string, string>>({});
   const [insideError, setInsideError] = createSignal('');
   const [targetNote, setTargetNote] = createSignal('');
-  let targetScrollPending = linkedAttitude;
+  const [listStatus, setListStatus] = createSignal('');
+  const [listError, setListError] = createSignal('');
+  let targetScrollPending = linkedAttitude || linkIncomplete;
+  // When focus last moved to a Retract by itself: a key press that lands within KEY_GUARD_MS of it is ignored (#88 P3.3).
+  let retractFocusMovedAt = -Infinity;
+  const KEY_GUARD_MS = 300;
+  const guardRetractKey = (event: KeyboardEvent) => {
+    if ((event.key === 'Enter' || event.key === ' ') && performance.now() - retractFocusMovedAt < KEY_GUARD_MS) event.preventDefault();
+  };
+  const moveRetractFocus = (target: HTMLElement | null | undefined) => {
+    if (!target) return;
+    target.focus();
+    if (target.dataset.focus) retractFocusMovedAt = performance.now();
+  };
+  const shownKinds = createMemo(() => [...new Set(attitudes().map(row => row.kind))]);
+  const kindName = (kind: string) => distinctKind(kind, shownKinds());
   const [picked, setPicked] = createSignal<string>();
   const [flows, setFlows] = createSignal<Flow[]>([]);
   let attitudesSpace: string | null = null;
@@ -116,12 +137,31 @@ export default function App() {
       // Current attitude ids are immutable log entries. Preserve row objects so a
       // changed-event refresh does not replace focused controls for surviving rows.
       const byId = new Map(attitudes().map(row => [row.id, row]));
+      // A focused Retract whose attitude is replaced from outside hands focus to its replacement (same subject, kind and voice),
+      // else to the control now at its place, else to the heading (#88 P3.3).
+      const focused = document.activeElement instanceof HTMLButtonElement && document.activeElement.closest('.attitude-list') ? document.activeElement : null;
+      const focusedRow = focused ? attitudes().find(row => `retract:${row.id}` === focused.dataset.focus) : undefined;
+      const focusedAt = focused ? Array.from(document.querySelectorAll<HTMLButtonElement>('.attitude-list button[data-focus]')).indexOf(focused) : -1;
       setAttitudes(incoming.map(row => byId.get(row.id) ?? row));
       setInsideError('');
-      if (targetScrollPending && linkedAttitude) {
-        const match = incoming.find(row => row.subject === linkedSubject && row.kind === linkedKind);
-        setTargetNote(match ? '' : 'That attitude was not found or has been retracted.');
-        queueMicrotask(() => (match ? document.getElementById(`attitude-${match.id}`) : document.getElementById('attitude-target-note'))?.scrollIntoView?.());
+      if (focused && focusedRow && !incoming.some(row => row.id === focusedRow.id) && !busy()) queueMicrotask(() => {
+        if (focused.isConnected) return;
+        const heir = incoming.find(row => row.subject === focusedRow.subject && row.kind === focusedRow.kind && row.voice === focusedRow.voice);
+        const controls = Array.from(document.querySelectorAll<HTMLButtonElement>('.attitude-list button[data-focus]'));
+        const target = (heir ? controls.find(button => button.dataset.focus === `retract:${heir.id}`) : undefined) ?? controls[Math.min(focusedAt, controls.length - 1)];
+        (target ?? document.getElementById('attitudes-title'))?.focus();
+      });
+      if (targetScrollPending) {
+        const match = linkedAttitude ? incoming.find(row => row.subject === linkedSubject && row.kind === linkedKind) : undefined;
+        setTargetNote(match ? '' : linkedAttitude ? 'That attitude was not found or has been retracted.' : 'The link names only a subject or only a kind, so no attitude is highlighted.');
+        queueMicrotask(() => {
+          // The linked card scrolls into view and takes focus, so its Retract is the next Tab stop (one stray Enter
+          // retracts nothing); a note scrolls in with its heading (#88 P2.5, P3.3).
+          if (!match) { document.getElementById('attitudes-head')?.scrollIntoView?.(); return; }
+          const card = document.getElementById(`attitude-${match.id}`);
+          card?.scrollIntoView?.();
+          card?.querySelector<HTMLElement>('article')?.focus({ preventScroll: true });
+        });
         targetScrollPending = false;
       }
     } catch (reason) {
@@ -252,21 +292,23 @@ export default function App() {
     const position = displayed.indexOf(button);
     let succeeded = false;
     start(button);
+    setListStatus(''); setListError('');
     try {
       const result = await window.watane.call('owner.retract', { space: row.space, id: row.id });
       if ('err' in result) throw new Error(result.err);
       await refresh();
-      setActionStatus('Attitude retracted.');
-      if (linkedAttitude && row.subject === linkedSubject && row.kind === linkedKind)
-        setTargetNote('That attitude was not found or has been retracted.');
+      const linkedGone = linkedAttitude && row.subject === linkedSubject && row.kind === linkedKind
+        && !attitudes().some(other => other.subject === linkedSubject && other.kind === linkedKind);
+      if (linkedGone) setTargetNote('You retracted it.');
+      setListStatus(linkedGone ? '' : 'Attitude retracted.');
       succeeded = true;
-    } catch (reason) { reportError(reason); }
+    } catch (reason) { setListError(retractError(reason)); }
     finally {
       setBusy(false);
       queueMicrotask(() => {
         if (!succeeded) { button.focus(); return; }
         const controls = Array.from(document.querySelectorAll<HTMLButtonElement>('.attitude-list button[data-focus]'));
-        (controls[Math.min(Math.max(position, 0), controls.length - 1)] ?? document.getElementById('attitudes-title'))?.focus();
+        moveRetractFocus(controls[Math.min(position, controls.length - 1)] ?? document.getElementById('attitudes-title'));
       });
     }
   };
@@ -378,7 +420,7 @@ export default function App() {
     </section>
     <h2 id="drafts" tabindex="-1">Pending drafts</h2><Show when={drafts.length === 0}><p class="empty">No pending drafts in this space.</p></Show><ul id="draft-list"><For each={drafts}>{(draft, index) => <li><article>
       <p class="eyebrow">Agent-assisted proposal</p><span class="kit-voice"><VoiceMark voice={draft.voice} decorative /><span><strong>{draft.author}</strong><small>{roleName(draft.voice) ? `Drafted by role ${roleName(draft.voice)}` : draft.voice.startsWith('agent:') ? 'Agent voice' : 'Person'}</small></span></span><h3>{labelKind(draft.kind)}</h3>
-      <dl><dt>Subject</dt><dd><code>{draft.subject}</code></dd><dt>Basis</dt><dd>{draft.basis}</dd><dt>Source</dt><dd><Provenance capability={draft.prov.capability} source={draft.prov.source} voice={draft.voice} /></dd></dl>
+      <dl><dt>Subject</dt><dd><code><Breakable id={draft.subject} /></code></dd><dt>Basis</dt><dd>{draft.basis}</dd><dt>Source</dt><dd><Provenance capability={draft.prov.capability} source={draft.prov.source} voice={draft.voice} /></dd></dl>
       <details class="kit-provenance"><summary>Technical details</summary><p>Voice <code>{draft.voice}</code></p></details>
       <label for={`value-${draft.id}`}>Value (hex bytes)</label><textarea id={`value-${draft.id}`} rows={2} value={edits()[draft.id] ?? displayValue(draft.value)} onInput={event => { setEdits({ ...edits(), [draft.id]: event.currentTarget.value }); if (!editSources()[draft.id]) setEditSources({ ...editSources(), [draft.id]: JSON.stringify(draft) }); }} />
       <Show when={changedEdits()[draft.id]}><p role="alert">{changedEdits()[draft.id]}</p></Show>
@@ -389,20 +431,22 @@ export default function App() {
       <Show when={insideError()}><p role="alert" class="error">{insideError()}</p></Show>
       <InsideView nodes={graph().nodes} selected={picked()} onSelect={id => setPicked(picked() === id ? undefined : id)} flows={flows()} />
       <Show when={pickedNode()}>{node => <section class="node-detail" aria-label={`${node().label}: the attitudes behind it`}>
-        <h3>{node().label}</h3><p class="eyebrow">Under the lens: {lensName(lens())}</p>
+        <h3><Breakable id={node().label} /></h3><p class="eyebrow">Under the lens: {lensName(lens())}</p>
         <AggregateValue label={node().label} value={node().value ?? 0} />
         <Show when={(graph().behind[node().id] ?? []).length} fallback={<p class="empty">No attitudes behind this value under this lens.</p>}>
           <AttitudeTable rows={attitudeRows(graph().behind[node().id] ?? [], titles())} /></Show>
       </section>}</Show>
-      <h2 id="attitudes-title" tabindex="-1">Attitudes in this space</h2>
-      <Show when={targetNote()}><p id="attitude-target-note" role="status">{targetNote()}</p></Show>
-      <button type="button" onClick={() => setSortAttitudes(value => !value)}>Sort by author{sortAttitudes() ? ' (sorted)' : ''}</button>
+      <div id="attitudes-head" class="attitudes-head"><h2 id="attitudes-title" tabindex="-1">Attitudes in this space</h2>
+        <Show when={targetNote()}><p id="attitude-target-note" role="status">{targetNote()}</p></Show></div>
+      <button type="button" aria-pressed={sortAttitudes()} onClick={() => setSortAttitudes(value => !value)}>Sort by author{sortAttitudes() ? ' (sorted)' : ''}</button>
+      <Show when={listStatus()}><p class="list-feedback" role="status">{listStatus()}</p></Show>
+      <Show when={listError()}><p class="list-feedback error" role="alert">{listError()}</p></Show>
       <Show when={lensFilter(attitudes(), lens()).length} fallback={<p class="empty">{attitudes().length ? 'No stated attitudes under this lens.' : 'No stated attitudes in this space yet.'}</p>}>
-        <ul class="attitude-list"><For each={sortAttitudes() ? [...lensFilter(attitudes(), lens())].sort((a, b) => a.author.localeCompare(b.author) || a.voice.localeCompare(b.voice)) : lensFilter(attitudes(), lens())}>{row => <li id={`attitude-${row.id}`} classList={{ 'linked-attitude': linkedAttitude && row.subject === linkedSubject && row.kind === linkedKind }}><article>
-          <h3>{titles()[row.subject] ?? row.subject}</h3><p>{labelKind(row.kind)} · <AuthorVoice author={row.author} voice={row.voice} /> · {row.basis} · {row.state}</p>
-          <p>Subject <code>{row.subject}</code> · Value <code>{row.value.join(' ')}</code></p>
+        <ul class="attitude-list"><For each={sortAttitudes() ? [...lensFilter(attitudes(), lens())].sort((a, b) => a.author.localeCompare(b.author) || a.voice.localeCompare(b.voice)) : lensFilter(attitudes(), lens())}>{row => <li id={`attitude-${row.id}`} classList={{ 'linked-attitude': linkedAttitude && row.subject === linkedSubject && row.kind === linkedKind }}><article tabindex={linkedAttitude && row.subject === linkedSubject && row.kind === linkedKind ? -1 : undefined}>
+          <h3>{titles()[row.subject] ?? row.subject}</h3><p class="author-line">{kindName(row.kind)} · <AuthorVoice author={row.author} voice={row.voice} /> · {row.basis} · {row.state}</p>
+          <p>Subject <code><Breakable id={row.subject} /></code> · Value (bytes) <code>{row.value.join(' ')}</code></p>
           <p><Provenance capability={row.prov.capability} source={row.prov.source} voice={row.voice} /></p>
-          <Show when={row.author === 'self'}><button class="danger" aria-label={`Retract ${labelKind(row.kind)} for ${titles()[row.subject] ?? row.subject} (${row.subject}), ${row.voice}`} disabled={blocked(`retract:${row.id}`, loadedSpace() !== space())} aria-disabled={running(`retract:${row.id}`)} data-focus={`retract:${row.id}`} onClick={event => void retractAttitude(row, event.currentTarget)}>Retract</button></Show>
+          <Show when={row.author === 'self'}><button class="danger" aria-label={`Retract ${kindName(row.kind)} for ${titles()[row.subject] ?? row.subject} (${row.subject}), ${row.voice}`} disabled={blocked(`retract:${row.id}`, loadedSpace() !== space())} aria-disabled={running(`retract:${row.id}`)} data-focus={`retract:${row.id}`} onKeyDown={guardRetractKey} onKeyUp={guardRetractKey} onClick={event => void retractAttitude(row, event.currentTarget)}>Retract</button></Show>
         </article></li>}</For></ul></Show>
     </section>
     <FontCredits />

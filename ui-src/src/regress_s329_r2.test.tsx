@@ -74,7 +74,7 @@ test('D2.1 focuses the next displayed retract after sorting and filtering, and k
 
   rejectNext = true;
   survivor.click();
-  await vi.waitFor(() => expect(host.querySelector('[role="alert"]')?.textContent).toContain('attitude missing'));
+  await vi.waitFor(() => expect(host.querySelector('[role="alert"]')?.textContent).toContain('That attitude is no longer current'));
   expect(document.activeElement).toBe(survivor);
   expect(controls().length).toBe(2);
 

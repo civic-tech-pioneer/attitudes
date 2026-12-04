@@ -76,6 +76,7 @@ interface api {
 }
 
 interface owner {
+  retract: func(space: string, id: string) -> result<_, string>;
   enable-role: func(space: string, identity: string, name: string, enabled: bool) -> result<_, string>;
   demo-space: func(space: string, enabled: bool) -> result<_, string>;
   replay: func(space: string, identity: string, name: string, item: string, value: list<u8>) -> result<string, string>;

@@ -95,3 +95,13 @@ header .kit-legend { margin-top: 8px; }
 #attitude-target-note { scroll-margin-top: 32px; }
 .attitude-list { list-style: none; padding: 0; display: grid; gap: 12px; }
 .linked-attitude article { outline: 3px solid var(--kit-accent); outline-offset: 3px; }
+/* #88: the linked card's ring (3px outline + 3px offset) and the list's heading stay in view when scrolled to;
+   the author line flows on one line, so no gap follows the author's name. */
+.attitude-list > li, .attitudes-head { scroll-margin-top: 32px; }
+.attitudes-head > h2 { margin: 16px 0 0; }
+.attitudes-head > p { margin: 8px 0 0; }
+.author-line .kit-voice { display: inline; }
+.author-line .kit-voice > span:last-child { display: inline; }
+.author-line .kit-voice-mark { vertical-align: -2px; margin: 0 .35em 0 0; }
+.author-line .kit-voice small { margin-left: .35em; }
+.list-feedback { margin: 0; }
