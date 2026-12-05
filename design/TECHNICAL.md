@@ -191,12 +191,13 @@ beside the row and stores no claim.
 Known limit W6.3 (S387): disabling the matching role hides a demo row even
 while the person's claim is active. C1 does not identify a human claimer
 separately (W6.1), so the page cannot safely restore that row as theirs.
-Known limit W6.4 (S387, R2.1): when several enabled roles match a demo item's
-kind, the owner page picks the first role in identity order, which can belong
-to another capability. Its worklist then receives the owner's demo claim.
-The offline asset scan catches known remote URL forms in the built page but is
-a heuristic. The runtime replay aborts every non-local request and checks
-F-SAF-2.
+Known limit W6.4 (S387; section 10, R2.4): when several enabled roles match a
+demo item's kind, the owner page picks the first role in identity order, which
+can belong to another capability. Its worklist then receives the owner's demo
+claim.
+When a typed demo item's kind belongs to a listed role but no matching role is
+enabled, the owner page's worklist says to enable a matching role (S394); for
+a kind no listed role has, it keeps asking for an item ID from a listed role.
 
 Rating and ranking's copied kit pins the pre-S384 index component.
 `copy-ui-kit.py --check` accepts only that exact prior Git blob for those two
@@ -469,8 +470,9 @@ Not protected R4.2: an owner-picked cassette can name another capability's role;
 the owner can replay it in a space they marked demo, using a file they chose.
 Capability replay is confined to its own created item and enabled role in a
 space without live attitudes.
-Not protected R2.1 (S384, documented S387): if several enabled roles share an
-item kind, the owner page's demo row claims under the first in identity order.
+Not protected R2.4 (S384 R2.1, documented S387 as W6.4): if several enabled
+roles share an item kind, the owner page's demo row claims under the first in
+identity order.
 Not protected A2.1: space names with outer whitespace made before S290 are
 not reachable from the owner page after it trims names; Remove revokes their
 approvals in every space.
@@ -515,6 +517,9 @@ in the space, and it can never be `self`.
 - **Demo replay gate (F-SHW-1).** `logic/src/lib.rs`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, and `tests/fixtures/consumer/` hold the capability's own-item, own-role, enabled-role, no-live-attitude checks and the `recorded` stamp. Owner replay is a separate page-only path.
   The role and both grants are checked before C1 reads the space's log or subjects.
   Not protected R4.5: capability replay needs no demo mark; recorded attitudes remain in aggregates.
+- **Offline page (F-SAF-2).** `tests/offline_s384.py`, `tests/offline_s384_test.py`, `tests/role_mock.py`, and `ui/` hold the check that the built page makes no remote request.
+  The static asset scan catches known remote URL forms in the built page but is a heuristic. The real-host replay aborts every non-local HTTP request and records every non-local WebSocket connection (S394, closing S387 R1.2); either fails it.
+  Not protected R1.4 (S387 R1.1, accepted): the static scan misses other shapes of a remote URL (concatenation around `//`, a quote inside the URL, `${}` in a template literal, `https:host`, encodings such as `\x2f` or `atob`); only the replay of the paths it drives catches them.
 - **Voice and confirmation (F-AGT-1, F-AGT-2, F-AGT-3).** `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/value.ts`, `ui-src/src/App.tsx`, and `ui/` hold authenticated voice attribution and owner only confirmation.
   Not protected F-AGT-1: `enable-role` binds identity and name, not the declaration shown; a redeclaration between render and click is not protected.
 - **Aggregate ownership (F-AGG-4).** `logic/src/access.rs` and `wit/attitudes.wit` hold C1 declaration and per-space approval; `attitudes-agg/`, `scripts/copy-agg.py`, and `tests/fixtures/aggregate/logic/src/attitudes_agg/` hold deterministic evaluation and copy integrity. A capability may use only its approved C1 reads.
