@@ -171,19 +171,18 @@ capability for the same space and lens. A taker view may mark which rows that
 taker may take or has taken, but must preserve the shared rows and order.
 Each row retains its item identity, need, reason and priority. Taking a row
 claims its item through C1 in place; it does not navigate away. The row stays
-visible to others, marked taken with its holder and expiry, and becomes
-available again after the claim lapses. A failed claim leaves the row visible
-and reports the error beside it. Roles skip active claims and still require
-participant enablement and the usual grants. This realizes F-WRK-2,
-F-WRK-3, F-WRK-4 and F-SHW-5.
+visible to others, marked taken, and becomes available again after the claim
+lapses. A failed claim leaves the row visible and reports the error beside it.
+Roles skip active claims and still require participant enablement and grants.
+This realizes F-WRK-2, F-WRK-3, F-WRK-4 and F-SHW-5.
 
-The current C2 and C3 contracts cannot carry the page's take action to C1.
-Their pages call only their own capability interfaces (section 6,
-Management and use); neither interface exports a claim operation. C1
-`api.claim` identifies the immediate caller as holder, and its `claim-record`
-has no person or role identity. The C2/C3 public signatures need a way to
-claim an identified work item and report its holder to satisfy this pattern.
-This is a cross-project interface decision and blocks the S384 build.
+In S384, the attitudes owner page calls C1 `api.claim` directly for a demo
+item; `run-role` records a role's claim with its session (section 5). The
+page reads `claims(space)` to mark active rows taken. Known limit: `claims`
+does not identify the human claimer separately, so a taken row does not name
+who took it. A later rating or ranking slice will let its capability page
+take through its own capability, which calls C1 as itself. That interface
+change is not built in S384; Door C, decided when rating and ranking wire it.
 
 - **One kit.** A shared UI kit (tokens, components for subjects, authors
   and voices, lens switch, worklist, provenance popover, the inside view)
