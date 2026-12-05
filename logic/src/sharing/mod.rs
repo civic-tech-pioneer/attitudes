@@ -477,6 +477,7 @@ mod tests {
             goldens::CONVENER_1.as_slice(),
             goldens::CONVENER_EMPTY.as_slice(),
             goldens::MEMBER_1.as_slice(),
+            goldens::MEMBER_MISSING.as_slice(),
         ] {
             let file = decode_file(bytes).expect("file");
             let batch = decode_payload(&file.payload).expect("payload");
@@ -600,7 +601,7 @@ mod tests {
             )
         };
         let trusted = vec![(alice.to_string(), false), (bob.to_string(), false)];
-        assert!(check(None, &trusted).is_ok());
+        check(None, &trusted).expect("trusted candidate");
         assert_eq!(check(Some(cleo), &trusted), Err("wrong_author"));
         assert_eq!(
             check(None, &[(alice.to_string(), false)]),
@@ -661,6 +662,76 @@ mod tests {
         let bytes = encode_file(&file).expect("file");
         assert_eq!(bytes.len(), 399);
         assert_eq!(decode_file(&bytes), Ok(file));
+    }
+
+    #[test]
+    fn form_refuses_invalid_batch_fields() {
+        let member = decode_payload(&decode_file(goldens::MEMBER_1).unwrap().payload).unwrap();
+        let convener = decode_payload(&decode_file(goldens::CONVENER_1).unwrap().payload).unwrap();
+        let mut bad = member.clone();
+        bad.attitudes.push(bad.attitudes[0].clone());
+        assert_eq!(encode_payload(&bad), Err("form"), "duplicate attitude");
+        bad = member.clone();
+        let mut earlier = bad.attitudes[0].clone();
+        earlier.kind = "local/rating#rating.a".into();
+        bad.attitudes.push(earlier);
+        assert_eq!(encode_payload(&bad), Err("form"), "attitude order");
+        bad = member.clone();
+        bad.attitudes[0].value = vec![0; 4097];
+        assert_eq!(encode_payload(&bad), Err("form"), "value bound");
+        bad = member.clone();
+        bad.attitudes[0].basis = 2;
+        assert_eq!(encode_payload(&bad), Err("form"), "basis bound");
+        bad = member.clone();
+        bad.attitudes[0].voice = "other".into();
+        assert_eq!(encode_payload(&bad), Err("form"), "voice");
+        bad = member.clone();
+        bad.roster = convener.roster.clone();
+        assert_eq!(encode_payload(&bad), Err("form"), "non-convener roster");
+        bad = convener.clone();
+        bad.roster.as_mut().unwrap().0 = "x".repeat(1025);
+        assert_eq!(encode_payload(&bad), Err("form"), "roster title bound");
+        bad = convener.clone();
+        let duplicate = bad.roster.as_ref().unwrap().1[0].clone();
+        bad.roster.as_mut().unwrap().1.push(duplicate);
+        assert_eq!(encode_payload(&bad), Err("form"), "roster order");
+        bad = convener.clone();
+        bad.roster.as_mut().unwrap().1 = (0..16).map(|index| format!("{:052}", index)).collect();
+        assert_eq!(encode_payload(&bad), Err("form"), "roster count bound");
+        bad = convener.clone();
+        bad.subjects[0].title = "x".repeat(1025);
+        assert_eq!(encode_payload(&bad), Err("form"), "subject title bound");
+        bad = convener.clone();
+        bad.subjects[0].body = "x".repeat(8193);
+        assert_eq!(encode_payload(&bad), Err("form"), "subject body bound");
+        bad = convener.clone();
+        bad.subjects[0].id = bad.subjects[0].id.replace(&convener.author, &member.author);
+        assert_eq!(encode_payload(&bad), Err("form"), "subject maker");
+        bad = convener.clone();
+        bad.subjects.push(bad.subjects[0].clone());
+        assert_eq!(encode_payload(&bad), Err("form"), "duplicate subject");
+    }
+
+    #[test]
+    fn form_refuses_bad_wire_versions_and_lengths() {
+        let file = decode_file(goldens::MEMBER_1).unwrap();
+        let mut payload = file.payload.clone();
+        payload[0] = 2;
+        assert_eq!(decode_payload(&payload), Err("form"), "payload version");
+        let mut bytes = goldens::MEMBER_1.to_vec();
+        bytes[16] = b'2';
+        assert_eq!(decode_file(&bytes), Err("form"), "file version");
+        let mut bytes = goldens::MEMBER_1.to_vec();
+        bytes.push(0);
+        assert_eq!(decode_file(&bytes), Err("form"), "trailing byte");
+        let mut bytes = goldens::MEMBER_1.to_vec();
+        bytes.pop();
+        assert_eq!(decode_file(&bytes), Err("form"), "truncated payload");
+        assert_eq!(
+            decode_file(&goldens::MEMBER_1[..20]),
+            Err("form"),
+            "truncated header"
+        );
     }
 
     #[test]

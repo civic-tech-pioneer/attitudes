@@ -1,6 +1,7 @@
 """Independent sharing goldens for design/TECHNICAL.md 8.2 and 8.4."""
 from pathlib import Path
 from struct import pack
+from subprocess import run
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 OUT = Path(__file__).parent
@@ -60,8 +61,14 @@ STRANGER = batch('stranger', 1, attitudes=[('self', SUBJECT, 'local/rating#ratin
 NONCANONICAL = batch('bob', 1, attitudes=[('self', SUBJECT, 'local/rating#rating.z', b'\x01', 0, 'local/rating', ''), ('self', SUBJECT, 'local/rating#rating.a', b'\x01', 0, 'local/rating', '')])
 CONVENER2 = batch('alice', 2, ('Q1 backlog', sorted([KEYS['bob'], KEYS['cleo'], KEYS['stranger']])), [(SUBJECT, 'local/rating#rating.item', 'Ship weekly', '', [], 'local/rating')])
 CONVENER2_SHRUNK = batch('alice', 2, ('Q1 backlog', sorted([KEYS['bob'], KEYS['stranger']])), [(SUBJECT, 'local/rating#rating.item', 'Ship weekly', '', [], 'local/rating')])
-FLIPPED = (MEMBER[0], MEMBER[1], MEMBER[2][:35] + bytes([MEMBER[2][35] ^ 1]) + MEMBER[2][36:])
+VALUE_OFFSET = MEMBER[0].index(b'\x00\x01\x07\x00') + 2
+FLIPPED_PAYLOAD = MEMBER[0][:VALUE_OFFSET] + bytes([MEMBER[0][VALUE_OFFSET] ^ 1]) + MEMBER[0][VALUE_OFFSET + 1:]
+FLIPPED = (FLIPPED_PAYLOAD, MEMBER[1], MEMBER[2][:-len(MEMBER[0])] + FLIPPED_PAYLOAD)
 if __name__ == '__main__':
+    # Watane P17 log 4.4: independent cross-project signing-domain check.
+    p17_message = b'watane/mod-sign/1\x00' + string('local/signer-holder') + string('attitudes/vote') + pack('>I', 3) + b'yes'
+    assert p17_message.hex() == '776174616e652f6d6f642d7369676e2f310000136c6f63616c2f7369676e65722d686f6c646572000e6174746974756465732f766f746500000003796573'
+    assert Ed25519PrivateKey.from_private_bytes(SEEDS['bob']).sign(p17_message).hex() == 'b353eb5916f8cfff29fa0c8035106194995fa34ede47f94cbbc829b1c05fbb75916c2fe1a5a5f7d79bb5bb32c122c7ef078bd88b2a0533fdfe130c142bd08c00'
     assert KEYS['bob'] == '47pjoycnsrfmxikm95jh13y88e8qnhzu5kungjpxyepgt7a8krpy'
     assert KEYS['alice'] == '8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy'
     cases = [('convener-1', CONVENER), ('convener-empty', CONVENER_EMPTY), ('convener-2', CONVENER2), ('convener-2-shrunk', CONVENER2_SHRUNK), ('member-1', MEMBER), ('member-missing', MEMBER_MISSING), ('member-2', MEMBER2), ('member-1-flipped', FLIPPED), ('member-1-other-space', OTHER_SPACE), ('member-1-as-cleo', AS_CLEO), ('member-1-equivocal', EQUIVOCAL), ('member-1-asker', OTHER_ASKER), ('stranger-1', STRANGER), ('member-1-noncanonical', NONCANONICAL)]
@@ -71,4 +78,6 @@ if __name__ == '__main__':
         symbol = name.upper().replace('-', '_')
         rust.append(f'pub const {symbol}: &[u8; {len(file)}] = &[\n    ' + ', '.join(str(byte) for byte in file) + ',\n];\n')
         print(name, len(payload), len(file), signature.hex())
-    (OUT.parents[2] / 'logic/src/sharing/goldens.rs').write_text('\n'.join(rust))
+    golden_path = OUT.parents[2] / 'logic/src/sharing/goldens.rs'
+    golden_path.write_text('\n'.join(rust))
+    run(['rustfmt', '--edition', '2024', str(golden_path)], check=True)
