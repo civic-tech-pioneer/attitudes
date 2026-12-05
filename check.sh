@@ -22,7 +22,7 @@ if [ -f wit/world.wit ]; then
   # Keep npm dependencies outside the mod while watane-dev scans it, then restore them.
   # The sibling stash stays on the same filesystem, so mv is a rename even on interrupt.
   NODE_MODULES_TEMP=$(mktemp -d ../.attitudes-node-modules.XXXXXX)
-  WATANE_HOME=$(mktemp -d); export WATANE_HOME  # never the real home
+  WATANE_HOME=$(mktemp -d ../.attitudes-watane-home.XXXXXX); export WATANE_HOME  # never the real home
   AGENT_MOCK_TEMP=$(mktemp -d)
   [ ! -f .watane-dev.json ] || cp .watane-dev.json "$AGENT_MOCK_TEMP/old-config"
   trap 'if [ -f "$AGENT_MOCK_TEMP/old-config" ]; then cp "$AGENT_MOCK_TEMP/old-config" .watane-dev.json; else rm -f .watane-dev.json; fi; if [ -d "$NODE_MODULES_TEMP/node_modules" ]; then mv "$NODE_MODULES_TEMP/node_modules" ui-src/node_modules; fi; rmdir "$NODE_MODULES_TEMP"; rm -rf "$WATANE_HOME" "$AGENT_MOCK_TEMP"' EXIT
@@ -53,5 +53,6 @@ if [ -f ui-src/package.json ]; then
   step python3 tests/copy_ui_kit.py
   ( cd ui-src && step npm ci && step npm run typecheck && step npm test && step npm run build )
   step git diff --exit-code -- ui  # the built page is committed: a stale ui/ fails
+  step python3 tests/offline_s384.py
 fi
 echo "check.sh: ok"
