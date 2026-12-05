@@ -5,6 +5,7 @@ wit_bindgen::generate!({ path: "../wit", world: "attitudes", generate_all });
 mod access;
 mod history;
 mod roles;
+mod sharing;
 
 use exports::mods::attitudes::{api, owner};
 use mods::agent::sessions;
