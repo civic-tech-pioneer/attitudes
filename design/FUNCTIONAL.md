@@ -86,6 +86,8 @@ What the attitude layer does, without technology. `VISION.md` says why,
 - **F-SHR-9** Subjects travel with the batch of the member who made them, so a member who joins later sees the scale and its entries.
 - **F-SHR-10** A member's batch is never changed by anyone else: a forged, altered, replayed, older or other-space batch, or one that names another member as its author, is refused and shown as the reason.
 
+Removal of a shared space, including clearing a sticky exclusion, comes after stage 5.
+
 ### 2.7 Pages
 
 Every capability's page meets these; each capability adds its own in its

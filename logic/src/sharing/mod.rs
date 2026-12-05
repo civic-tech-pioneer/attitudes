@@ -315,6 +315,9 @@ pub fn decode_payload(payload: &[u8]) -> Result<Batch, &'static str> {
     for _ in 0..count {
         let id = reader.string()?;
         let kind = reader.string()?;
+        if !crate::access::valid_kind(&kind) {
+            return Err("form");
+        }
         let title = reader.string()?;
         let body = reader.string()?;
         let refs_count = reader.u16()?;
@@ -335,10 +338,16 @@ pub fn decode_payload(payload: &[u8]) -> Result<Batch, &'static str> {
     let count = reader.u16()?;
     let mut attitudes = Vec::new();
     for _ in 0..count {
+        let voice = reader.string()?;
+        let subject = reader.string()?;
+        let kind = reader.string()?;
+        if !crate::access::valid_kind(&kind) {
+            return Err("form");
+        }
         attitudes.push(Attitude {
-            voice: reader.string()?,
-            subject: reader.string()?,
-            kind: reader.string()?,
+            voice,
+            subject,
+            kind,
             value: reader.bytes()?,
             basis: reader.u8()?,
             capability: reader.string()?,
@@ -710,6 +719,30 @@ mod tests {
         bad = convener.clone();
         bad.subjects.push(bad.subjects[0].clone());
         assert_eq!(encode_payload(&bad), Err("form"), "duplicate subject");
+    }
+
+    #[test]
+    fn form_refuses_payloads_over_65536_bytes() {
+        let mut batch =
+            decode_payload(&decode_file(goldens::MEMBER_1).expect("file").payload).expect("batch");
+        let base = batch.attitudes[0].clone();
+        batch.attitudes = (0..15)
+            .map(|index| {
+                let mut item = base.clone();
+                item.kind = format!("local/rating#rating.score{index:02}");
+                item.value = vec![0; 4096];
+                item
+            })
+            .collect();
+        assert!(encode_payload(&batch).is_ok(), "15 bounded values fit");
+        batch.attitudes.push({
+            let mut item = base;
+            item.kind = "local/rating#rating.score15".into();
+            item.value = vec![0; 4096];
+            item
+        });
+        assert_eq!(encode_payload(&batch), Err("batch_too_large"));
+        assert_eq!(decode_payload(&vec![0; 65_537]), Err("batch_too_large"));
     }
 
     #[test]

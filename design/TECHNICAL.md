@@ -590,7 +590,7 @@ state key `attitudes-v2-batch:<encoded space>:<author>` (raw bytes, not in
 the v1 JSON), with `seen`, the home's clock when first accepted. Each
 outcome is kept as the member's last check. Any accepted batch emits
 `changed`. An equivocation or a compromised flag excludes the author until
-the person removes the space; the reasons stay visible.
+the person removes the space; the reasons stay visible. Removal is after ST5.
 
 ### 8.5 Reads
 
@@ -856,4 +856,5 @@ in the space, and it can never be `self`.
   Not protected R1.3 (accepted): a person can offer a batch signed by this home's own key before that key appears in the roster (8.4 step 7); the person must hand in their own file.
   Not protected S6: a member's own batches restart at `seq` 1 when its home loses the space's state and its folder; others then hold its older, higher batch as newer. The member offers their last file to recover.
   Not protected S7: an equivocation is found only by a home that saw both batches; homes that saw one count it.
+  Not protected Q2.1 (ST5): an excluded maker's held subjects remain resolvable by `api.get` and subject references; exclusion governs counting of that maker's attitudes only.
 - **Aggregate ownership (F-AGG-4).** `logic/src/access.rs` and `wit/attitudes.wit` hold C1 declaration and per-space approval; `attitudes-agg/`, `scripts/copy-agg.py`, and `tests/fixtures/aggregate/logic/src/attitudes_agg/` hold deterministic evaluation and copy integrity. A capability may use only its approved C1 reads.

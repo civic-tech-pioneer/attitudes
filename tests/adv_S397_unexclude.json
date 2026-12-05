@@ -1389,6 +1389,39 @@
       }
     },
     {
+      "call": "api.current",
+      "args": {
+        "space": "shared:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.00112233445566778899aabbccddeeff",
+        "kinds": [
+          "local/rating#rating.score"
+        ],
+        "subjects": null
+      },
+      "returns": {
+        "ok": [
+          {
+            "id": "47pjoycnsrfmxikm95jh13y88e8qnhzu5kungjpxyepgt7a8krpy/1/0",
+            "space": "shared:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.00112233445566778899aabbccddeeff",
+            "author": "47pjoycnsrfmxikm95jh13y88e8qnhzu5kungjpxyepgt7a8krpy",
+            "voice": "self",
+            "subject": "local/rating#rating.item:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.1",
+            "kind": "local/rating#rating.score",
+            "value": [
+              7
+            ],
+            "basis": "opinion",
+            "prov": {
+              "capability": "local/rating",
+              "space": "shared:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.00112233445566778899aabbccddeeff",
+              "source": ""
+            },
+            "seq": 1,
+            "state": "stated"
+          }
+        ]
+      }
+    },
+    {
       "call": "owner.offer",
       "args": {
         "space": "shared:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.00112233445566778899aabbccddeeff",

@@ -1,4 +1,4 @@
-"""F-SHR-8: C10 contract coverage for the three-home sharing journey."""
+"""F-SHR-8: C10 contract coverage for the shared-space contract journey."""
 import json
 from pathlib import Path
 
@@ -29,8 +29,8 @@ assert any(
     step.get("call") == "owner.invite" and "ok" in step.get("returns", {})
     for step in steps
 ), "C10 needs an asserted successful invite"
-cleo = json.loads((ROOT / "tests/sharing_c10_cleo.json").read_text())["steps"]
+bob = json.loads((ROOT / "tests/sharing_c10_bob.json").read_text())["steps"]
 assert any(
     step.get("call") == "api.current" and step.get("returns", {}).get("ok")
-    for step in cleo
-), "Cleo's home needs an asserted shared current result"
+    for step in bob
+), "Bob's home needs an asserted shared current result"

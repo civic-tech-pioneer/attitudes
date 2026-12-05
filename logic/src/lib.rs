@@ -144,6 +144,15 @@ fn member_info(space: &str, meta: &Data) -> Result<sharing_api::SpaceInfo, Strin
     })
 }
 
+fn shared_subject_visible(
+    access: &Data,
+    identity: &str,
+    space: &str,
+    subject_kind: Option<&str>,
+) -> bool {
+    subject_kind.is_some_and(|kind| access::can_read(access, identity, space, kind))
+}
+
 fn shared_current(
     space: &str,
     kinds: &[String],
@@ -178,10 +187,12 @@ fn shared_current(
             {
                 continue;
             }
-            let Some(subject_kind) = subjects_by_id.get(&item.subject) else {
-                continue;
-            };
-            if !access::can_read(&access, &identity, space, subject_kind) {
+            if !shared_subject_visible(
+                &access,
+                &identity,
+                space,
+                subjects_by_id.get(&item.subject).map(String::as_str),
+            ) {
                 continue;
             }
             out.push(api::Attitude {
@@ -379,6 +390,14 @@ impl exports::watane::host::stream_sink::Guest for Mod {
     }
 }
 
+fn exclusion_target<'a>(expected_author: Option<&'a str>, author: &'a str) -> &'a str {
+    expected_author.unwrap_or(author)
+}
+
+fn blamed<'a>(expected_author: Option<&'a str>, author: &'a str, code: &str) -> Option<&'a str> {
+    expected_author.or_else(|| matches!(code, "equivocation" | "compromised").then_some(author))
+}
+
 fn record_check(data: &mut Data, space: &str, key: &str, code: &str, held: bool) {
     let prior = &data["shared_spaces"][space]["last_check"][key];
     if prior["state"] == "excluded" {
@@ -413,7 +432,7 @@ fn ingest(
     if !members.contains(&convener) {
         members.push(convener);
     }
-    if meta["last_check"][author]["state"] == "excluded" {
+    if meta["last_check"][exclusion_target(expected_author, author)]["state"] == "excluded" {
         return Err("excluded".into());
     }
     let prior = held_file(&space, author)?;
@@ -440,8 +459,7 @@ fn ingest(
         }
         Err(code) => {
             // An unverified offer cannot blame the author named in its payload.
-            if expected_author.is_some() || matches!(code, "equivocation" | "compromised") {
-                let target = expected_author.unwrap_or(author);
+            if let Some(target) = blamed(expected_author, author, code) {
                 record_check(
                     &mut data,
                     &space,
@@ -1916,6 +1934,9 @@ fn share_scope(
             .into_iter()
             .collect()
     };
+    if identity != "page" && scope.is_empty() {
+        return Err("not_granted".into());
+    }
     Ok(scope)
 }
 
@@ -2034,11 +2055,8 @@ impl sharing_api::Guest for Mod {
             if !found.insert((subject.clone(), kind.clone())) {
                 continue;
             }
-            let subject_kind = match subject_kind(&data, &space, &subject) {
-                Ok(kind) => kind,
-                Err(_) => continue,
-            };
-            if !access::can_read(&access, &identity, &space, &subject_kind) {
+            let subject_kind = subject_kind(&data, &space, &subject).ok();
+            if !shared_subject_visible(&access, &identity, &space, subject_kind.as_deref()) {
                 continue;
             }
             let held = previous.as_ref().and_then(|batch| {
@@ -2068,9 +2086,6 @@ impl sharing_api::Guest for Mod {
         let identity = caller::identity();
         let previous = held_file(&space, &own)?.map(|(batch, _)| batch);
         let scope = share_scope(&data, &space, &identity, previous.as_ref(), &changes)?;
-        if identity != "page" && scope.is_empty() {
-            return Err("not_granted".into());
-        }
         for change in changes {
             let (subject, kind, value, basis, source, state_name) = match change {
                 sharing_api::ShareChange::State(item) => (
@@ -2215,9 +2230,10 @@ mod tests {
         let (_, retained) = retained_outside_scope(Some(&previous), &scope);
         assert_eq!(retained.len(), 1);
         assert_eq!(retained[0].kind, other);
-        let empty = share_scope(&data, space, "local/ungranted", Some(&previous), &[])
-            .expect("empty scope");
-        assert!(empty.is_empty());
+        assert_eq!(
+            share_scope(&data, space, "local/ungranted", Some(&previous), &[]),
+            Err("not_granted".into())
+        );
     }
 
     #[test]

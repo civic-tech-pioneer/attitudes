@@ -9,12 +9,13 @@ fn list(value: &Value) -> Option<Vec<String>> {
         .collect()
 }
 
-fn valid_kind(kind: &str) -> bool {
+pub(crate) fn valid_kind(kind: &str) -> bool {
     kind.split_once('#').is_some_and(|(owner, display)| {
         !owner.is_empty()
             && !display.is_empty()
             && display.contains('.')
             && !display.contains('#')
+            && !kind.contains(':')
             && !kind
                 .chars()
                 .any(|ch| ch.is_control() || format_character(ch))

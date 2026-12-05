@@ -1044,6 +1044,26 @@
       }
     },
     {
+      "call": "api.get",
+      "args": {
+        "id": "local/rating#rating.item:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.1"
+      },
+      "returns": {
+        "ok": {
+          "id": "local/rating#rating.item:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.1",
+          "space": "shared:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.00112233445566778899aabbccddeeff",
+          "kind": "local/rating#rating.item",
+          "title": "Ship weekly",
+          "body": "",
+          "refs": [],
+          "origin": {
+            "capability": "local/rating",
+            "space": "shared:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.00112233445566778899aabbccddeeff"
+          }
+        }
+      }
+    },
+    {
       "call": "api.current",
       "args": {
         "space": "shared:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.00112233445566778899aabbccddeeff",
