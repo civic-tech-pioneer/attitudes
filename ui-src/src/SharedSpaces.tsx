@@ -14,6 +14,15 @@ async function call<T>(name: string, args: Record<string, unknown> = {}): Promis
 }
 
 const reasons: Record<string, string> = {
+  form: 'The batch file is not in the expected format',
+  asker_mismatch: 'The batch file is for a different asker',
+  foreign_space: 'The batch file is for a different shared space',
+  wrong_author: 'The batch file came from a different member than expected',
+  not_member: 'The batch author is not a member of this space',
+  roster_shrunk: 'The convener’s batch leaves out an earlier member',
+  excluded: 'This member is excluded from the space',
+  batch_too_large: 'The batch file is too large to share',
+  unchanged: 'This batch file was already checked; there is no new batch',
   not_followed: 'This member is no longer followed', no_location: 'This member has no web address',
   host_not_allowed: 'This web address is not allowed; give a batch file instead',
   not_found: 'No batch file was found', unreachable: 'This web address could not be reached',
@@ -78,7 +87,8 @@ export default function SharedSpaces(props: { changed?: number }) {
   const offer = (space: string) => run(async () => {
     const chosen = file(); if (!chosen) return;
     const bytes = Array.from(new Uint8Array(await chosen.arrayBuffer()));
-    await call('owner.offer', { space, bytes }); setMessage('Checked and accepted the batch file.'); setFile(null);
+    const outcome = await call<string>('owner.offer', { space, bytes });
+    setMessage(outcome === 'unchanged' ? showReason(outcome) : 'Checked and accepted the batch file.'); setFile(null);
   });
   const toggle = (key: string) => setSelected(selected().includes(key) ? selected().filter(item => item !== key) : [...selected(), key]);
 
