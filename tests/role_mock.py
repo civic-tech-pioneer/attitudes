@@ -135,11 +135,15 @@ def main():
                     browser_page.on('websocket', lambda socket: None if is_local(socket.url) else remote_requests.append(socket.url))
                     owner_url = next(p['url'] for p in preview['pages'] if urlparse(p['url']).hostname.split('.')[0] == 'attitudes')
                     browser_page.goto(owner_url)
-                    # S394 (S387 R1.2): a remote WebSocket opened by the page counts as a remote request.
-                    browser_page.evaluate('() => { try { new WebSocket("ws://127.0.0.2:9/s394"); } catch (_) {} }')
-                    browser_page.wait_for_timeout(300)
-                    assert remote_requests == ['ws://127.0.0.2:9/s394'], remote_requests
-                    remote_requests.clear()
+                    # S394 (S387 R1.2): the host's CSP refuses a remote WebSocket before it connects,
+                    # and the listener above would record one that got through.
+                    violation = browser_page.evaluate('''() => new Promise(done => {
+                      document.addEventListener('securitypolicyviolation', event => done(event.effectiveDirective), { once: true });
+                      try { new WebSocket('ws://127.0.0.2:9/s394'); } catch (_) { done('thrown'); }
+                      setTimeout(() => done('none'), 2000); })''')
+                    assert violation in {'connect-src', 'thrown'}, violation
+                    browser_page.wait_for_timeout(100)
+                    assert not remote_requests, remote_requests
                     # S311 r2 D2.1: the opened legend reads as mark, name and meaning on normal lines above 480 px.
                     browser_page.get_by_role('button', name='How to read this').click()
                     for scheme in ('light', 'dark'):
