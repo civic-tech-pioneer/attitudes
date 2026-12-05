@@ -711,7 +711,7 @@ the data plane) is needed, and watane carries no attitude (Q3).
 | write the batch file | `watane:host/picked-folder@0.1.0`: `write`, `read`, `%list` in one folder watane makes for the mod (host 6.12 of `spec/design/grants/folder/SPEC.diff`) | designed (S372), to be built |
 | keys and locations of members | `watane:host/followed-keys@0.1.0`: `%list() -> list<followed-key { key, location, compromised }>` | on watane main (P16) |
 | fetch a member's file | `wasi:http/outgoing-handler` with `[http] hosts` in `mod.toml`: exact hostnames, at most 16 (pkg 4.5, host 6.8) | on watane main |
-| verify Ed25519 in the logic part | a reviewed crate on watane-dev's allowlist (Q7) | asked of watane |
+| verify Ed25519 in the logic part | `ed25519-compact`, default features off (Q7) | selected for attitudes; watane-dev 0.1.4 allowlist pending |
 
 The host interprets no batch and verifies nothing: attitudes does.
 
@@ -764,11 +764,12 @@ lists them.
   the OS and mods: its host signs on request after confirmation, while the
   mod checks the result and all remote batches. Watane-dev 0.1.4 adds the
   crate to its allowlist; the verifier's unit tests use RFC 8032 vectors.
-- **Q8 Which hosts a home fetches from.** `[http] hosts` names exact
-  hostnames in the release, at most 16. Default for ST5: the hosts of the
-  three members' channel locations, named before the build slice; any other
-  member is fetched by hand (`owner.offer`). A later watane grant to fetch
-  followed locations would remove the list.
+- **Q8 Which hosts a home fetches from (decided 2026-12-05, the deputy).**
+  Each automatic fetch derives its URL from that member's followed
+  location, as in 8.4. Watane's `[http] hosts` still names the exact
+  hostnames this release can reach, at most 16; a member outside that
+  release list is handed in by file through `owner.offer`. A later watane
+  grant to fetch followed locations would remove the fixed list.
 
 ## 10. Security boundaries
 

@@ -469,6 +469,128 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ac5_independent_signed_goldens_match_wire_and_keys() {
+        for bytes in [
+            include_bytes!("../../../tests/fixtures/sharing/convener-1.batch").as_slice(),
+            include_bytes!("../../../tests/fixtures/sharing/member-1.batch").as_slice(),
+        ] {
+            let file = decode_file(bytes).expect("file");
+            let batch = decode_payload(&file.payload).expect("payload");
+            assert_eq!(encode_payload(&batch).expect("encode"), file.payload);
+            assert_eq!(encode_file(&file).expect("encode file"), bytes);
+            verify(&batch.author, &file.asker, &file.payload, &file.signature)
+                .expect("independent signature");
+        }
+    }
+
+    #[test]
+    fn ac6_f_shr_10_rejects_attacker_goldens_in_order() {
+        // F-SHR-10: each attack is rejected before the held batch can change.
+        let alice = "8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy";
+        let bob = "47pjoycnsrfmxikm95jh13y88e8qnhzu5kungjpxyepgt7a8krpy";
+        let cleo = "9teh5dundno48dprx5eyrc8omyrbp5euze3o8mn77qetk1rooy1o";
+        let space = format!("shared:{alice}.00112233445566778899aabbccddeeff");
+        let members = vec![alice.into(), bob.into(), cleo.into()];
+        let followed = vec![
+            (alice.into(), false),
+            (bob.into(), false),
+            (cleo.into(), false),
+        ];
+        let check = |bytes, held| {
+            check_candidate(
+                &space,
+                Some("local/attitudes"),
+                alice,
+                None,
+                &members,
+                &followed,
+                held,
+                bytes,
+            )
+        };
+        let first = include_bytes!("../../../tests/fixtures/sharing/member-1.batch");
+        let second = include_bytes!("../../../tests/fixtures/sharing/member-2.batch");
+        let first_batch =
+            decode_payload(&decode_file(first).expect("first file").payload).expect("first batch");
+        let second_batch = decode_payload(&decode_file(second).expect("second file").payload)
+            .expect("second batch");
+        assert_eq!(
+            check(
+                second,
+                Some(Held {
+                    batch: &first_batch,
+                    bytes: first
+                })
+            ),
+            Ok(second_batch.clone())
+        );
+        assert_eq!(
+            check(
+                first,
+                Some(Held {
+                    batch: &second_batch,
+                    bytes: second
+                })
+            ),
+            Err("stale")
+        );
+        assert_eq!(
+            check(
+                include_bytes!("../../../tests/fixtures/sharing/member-1-equivocal.batch"),
+                Some(Held {
+                    batch: &first_batch,
+                    bytes: first
+                })
+            ),
+            Err("equivocation")
+        );
+        for (bytes, expected) in [
+            (
+                include_bytes!("../../../tests/fixtures/sharing/member-1-flipped.batch").as_slice(),
+                "bad_signature",
+            ),
+            (
+                include_bytes!("../../../tests/fixtures/sharing/member-1-other-space.batch")
+                    .as_slice(),
+                "foreign_space",
+            ),
+            (
+                include_bytes!("../../../tests/fixtures/sharing/member-1-as-cleo.batch").as_slice(),
+                "bad_signature",
+            ),
+            (
+                include_bytes!("../../../tests/fixtures/sharing/member-1-asker.batch").as_slice(),
+                "asker_mismatch",
+            ),
+            (
+                include_bytes!("../../../tests/fixtures/sharing/member-1-noncanonical.batch")
+                    .as_slice(),
+                "form",
+            ),
+            (
+                include_bytes!("../../../tests/fixtures/sharing/stranger-1.batch").as_slice(),
+                "not_member",
+            ),
+        ] {
+            assert_eq!(check(bytes, None), Err(expected));
+        }
+        let convener2 = include_bytes!("../../../tests/fixtures/sharing/convener-2.batch");
+        let convener2_batch =
+            decode_payload(&decode_file(convener2).expect("convener file").payload)
+                .expect("convener batch");
+        assert_eq!(
+            check(
+                include_bytes!("../../../tests/fixtures/sharing/convener-2-shrunk.batch"),
+                Some(Held {
+                    batch: &convener2_batch,
+                    bytes: convener2
+                })
+            ),
+            Err("roster_shrunk")
+        );
+    }
+
+    #[test]
     fn ac3_snapshot_form_roundtrips_and_rejects_trailing_bytes() {
         let alice = "8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy";
         let bob = "47pjoycnsrfmxikm95jh13y88e8qnhzu5kungjpxyepgt7a8krpy";

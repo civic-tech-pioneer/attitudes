@@ -2,6 +2,7 @@
 import { createMemo, createSignal, For, onMount, Show } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 import { parseValue } from './value';
+import SharedSpaces from './SharedSpaces';
 import { AggregateValue, AttitudeTable, AuthorVoice, FontCredits, InsideView, Legend, LensSwitch, Provenance, VoiceMark, Worklist, type Flow, type Lens, type WorkItem } from './kit';
 import { attitudeRows, lensFilter, lensName, spaceGraph, type Attitude } from './inside';
 
@@ -422,6 +423,7 @@ export default function App() {
   return <main>
     <header><p class="eyebrow">Attitudes / owner review</p><h1>Attitudes</h1><p>Agent proposals count as yours only after you confirm them.</p><Legend /></header>
     <section class="controls"><label for="space">Space</label><input id="space" value={space()} onInput={event => { setSpace(event.currentTarget.value); setDemoReady(false); setReplayStatus(''); setActionStatus(''); }} onKeyDown={event => { if (event.key === 'Enter') void refresh(); }} /><button classList={{ pri: drafts.length === 0 }} onClick={() => void refresh()}>Load space</button></section>
+    <SharedSpaces />
     <Show when={linkNote()}><p role="status">{linkNote()}</p></Show>
     <Show when={loadedSpace() !== space()}><p role="status">Load space before taking action.</p></Show>
     <Show when={error()}><p role="alert" class="error">{error()}</p></Show>

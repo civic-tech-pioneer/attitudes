@@ -1,0 +1,33 @@
+/** Shared space owner journey checks, owned by design/TECHNICAL.md 8 and 6. */
+// @vitest-environment jsdom
+import { afterEach, expect, test, vi } from 'vitest';
+import { render } from 'solid-js/web';
+import SharedSpaces from './SharedSpaces';
+
+afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); });
+
+test('ac1_F_SAF_3_public_warning_precedes_first_share', async () => {
+  window.watane = { call: async name => ({ ok: name === 'owner.followed' ? [{ key: 'bob', compromised: false }] : [] }), on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <SharedSpaces />, host);
+  await vi.waitFor(() => expect(host.textContent).toContain('bob'));
+  expect(host.textContent).toContain('A shared space is public');
+  expect(host.textContent).toContain('Make and share');
+  dispose();
+});
+
+test('ac2_F_SHR_1_create_passes_selected_followed_key_and_nonce', async () => {
+  const calls: { name: string; args: unknown }[] = [];
+  window.watane = { call: async (name, args) => { calls.push({ name, args }); return { ok: name === 'owner.followed' ? [{ key: 'bob', compromised: false }] : name === 'sharing.spaces' ? [] : 'shared:alice.00112233445566778899aabbccddeeff' }; }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <SharedSpaces />, host);
+  await vi.waitFor(() => expect(host.textContent).toContain('bob'));
+  const title = host.querySelector('#shared-title') as HTMLInputElement;
+  title.value = 'Q1 backlog'; title.dispatchEvent(new Event('input', { bubbles: true }));
+  (host.querySelector('input[type=checkbox]') as HTMLInputElement).click();
+  (Array.from(host.querySelectorAll('button')).find(button => button.textContent === 'Make and share') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(calls.some(call => call.name === 'owner.create-shared')).toBe(true));
+  const call = calls.find(call => call.name === 'owner.create-shared')?.args as { title: string; nonce: string; members: string[] };
+  expect(call.title).toBe('Q1 backlog'); expect(call.members).toEqual(['bob']); expect(call.nonce).toMatch(/^[a-f0-9]{32}$/);
+  dispose();
+});

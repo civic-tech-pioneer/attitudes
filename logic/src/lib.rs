@@ -11,6 +11,8 @@ use exports::mods::attitudes::{api, owner, sharing as sharing_api};
 use mods::agent::sessions;
 use mods::attitudes::changes;
 use serde_json::{Value, json};
+use wasi::http::{outgoing_handler, types as http_types};
+use wasi::io::streams::StreamError;
 use watane::host::{caller, followed_keys, identity_sign, picked_folder, state};
 
 struct Mod;
@@ -40,7 +42,7 @@ fn followed_list() -> Result<Vec<followed_keys::FollowedKey>, String> {
 }
 
 fn batch_key(space: &str, author: &str) -> String {
-    keyed("attitudes-v2-batch:", &format!("{space}:{author}"))
+    format!("{}:{author}", keyed("attitudes-v2-batch:", space))
 }
 
 fn held_file(space: &str, author: &str) -> Result<Option<(sharing::Batch, Vec<u8>)>, String> {
@@ -211,6 +213,126 @@ fn shared_current(
         (&a.author, &a.voice, &a.subject, &a.kind).cmp(&(&b.author, &b.voice, &b.subject, &b.kind))
     });
     Ok(out)
+}
+
+fn fetch_file(location: &str, space: &str) -> Result<Vec<u8>, String> {
+    let rest = location
+        .strip_prefix("https://")
+        .ok_or("host_not_allowed")?;
+    if rest.contains(['?', '#', '@']) {
+        return Err("host_not_allowed".into());
+    }
+    let (host, base) = rest.split_once('/').unwrap_or((rest, ""));
+    if host.is_empty()
+        || host.contains(':')
+        || !host
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-'))
+    {
+        return Err("host_not_allowed".into());
+    }
+    let path = format!(
+        "/{}{}/{}",
+        base,
+        if base.is_empty() || base.ends_with('/') {
+            ""
+        } else {
+            "/"
+        },
+        batch_path(space)?
+    );
+    let request = http_types::OutgoingRequest::new(http_types::Fields::new());
+    request
+        .set_scheme(Some(&http_types::Scheme::Https))
+        .map_err(|_| "unreachable")?;
+    request
+        .set_authority(Some(host))
+        .map_err(|_| "host_not_allowed")?;
+    request
+        .set_path_with_query(Some(&path))
+        .map_err(|_| "host_not_allowed")?;
+    let future = outgoing_handler::handle(request, None).map_err(|_| "host_not_allowed")?;
+    let response = loop {
+        if let Some(result) = future.get() {
+            break result
+                .map_err(|_| "unreachable")?
+                .map_err(|_| "unreachable")?;
+        }
+        future.subscribe().block();
+    };
+    if matches!(response.status(), 404 | 410) {
+        return Err("not_found".into());
+    }
+    if response.status() != 200 {
+        return Err("unreachable".into());
+    }
+    let body = response.consume().map_err(|_| "unreachable")?;
+    let stream = body.stream().map_err(|_| "unreachable")?;
+    let mut bytes = Vec::new();
+    loop {
+        match stream.blocking_read(66_001) {
+            Ok(chunk) => {
+                if chunk.is_empty() {
+                    break;
+                }
+                bytes.extend_from_slice(&chunk);
+                if bytes.len() > 66_000 {
+                    return Err("too_large".into());
+                }
+            }
+            Err(StreamError::Closed) => break,
+            Err(_) => return Err("unreachable".into()),
+        }
+    }
+    Ok(bytes)
+}
+
+fn ingest(
+    space: String,
+    bytes: Vec<u8>,
+    expected_author: Option<&str>,
+    followed: &[(String, bool)],
+) -> Result<String, String> {
+    let mut data = load()?;
+    let meta = shared_meta(&data, &space)?;
+    let file = sharing::decode_file(&bytes).map_err(str::to_string)?;
+    let candidate = sharing::decode_payload(&file.payload).map_err(str::to_string)?;
+    let author = &candidate.author;
+    let own = meta["own_key"].as_str().ok_or("corrupt_store")?;
+    let members = access_list_or_empty(&meta["members"])?;
+    let prior = held_file(&space, author)?;
+    let held = prior
+        .as_ref()
+        .map(|(batch, file)| sharing::Held { batch, bytes: file });
+    let known_asker = meta["asker"].as_str();
+    let checked = sharing::check_candidate(
+        &space,
+        known_asker,
+        own,
+        expected_author,
+        &members,
+        followed,
+        held,
+        &bytes,
+    )
+    .map_err(str::to_string)?;
+    if author == meta["convener"].as_str().ok_or("corrupt_store")? {
+        let (title, roster) = checked.roster.as_ref().ok_or("form")?;
+        data["shared_spaces"][&space]["title"] = json!(title);
+        data["shared_spaces"][&space]["members"] = json!(roster);
+        data["shared_spaces"][&space]["last_check"][own] =
+            json!({"state":"shared","reason":null,"seen":seen_ms()});
+        data["shared_spaces"][&space]["asker"] = json!(file.asker);
+        if roster.contains(&own.to_string()) {
+            data["shared_spaces"][&space]["joined"] = json!(true);
+        }
+    }
+    state::put(&batch_key(&space, author), &bytes);
+    data["shared_spaces"][&space]["last_check"][author] =
+        json!({"state":"shared","reason":null,"seen":seen_ms()});
+    save(&data)?;
+    changes::changed();
+    Ok("accepted".into())
 }
 
 fn load() -> Result<Data, String> {
@@ -1377,54 +1499,18 @@ impl owner::Guest for Mod {
         }
         data["shared_spaces"][&invite] = json!({"title":"","convener":convener,"own_key":own,"asker":null,"joined":false,"members":[],"last_check":{}});
         save(&data)?;
+        let _ = <Mod as sharing_api::Guest>::refresh(invite.clone());
         Ok(invite)
     }
     fn offer(space: String, bytes: Vec<u8>) -> Result<String, String> {
         if caller::identity() != "page" {
             return Err("owner_only".into());
         }
-        let mut data = load()?;
-        let meta = shared_meta(&data, &space)?;
-        let file = sharing::decode_file(&bytes).map_err(str::to_string)?;
-        let candidate = sharing::decode_payload(&file.payload).map_err(str::to_string)?;
-        let author = &candidate.author;
-        let own = meta["own_key"].as_str().ok_or("corrupt_store")?;
-        let members = access_list_or_empty(&meta["members"])?;
         let followed = followed_list()?
             .into_iter()
             .map(|entry| (entry.key, entry.compromised))
             .collect::<Vec<_>>();
-        let prior = held_file(&space, author)?;
-        let held = prior
-            .as_ref()
-            .map(|(batch, file)| sharing::Held { batch, bytes: file });
-        let known_asker = meta["asker"].as_str();
-        let checked = sharing::check_candidate(
-            &space,
-            known_asker,
-            own,
-            None,
-            &members,
-            &followed,
-            held,
-            &bytes,
-        )
-        .map_err(str::to_string)?;
-        if author == meta["convener"].as_str().ok_or("corrupt_store")? {
-            let (title, roster) = checked.roster.as_ref().ok_or("form")?;
-            data["shared_spaces"][&space]["title"] = json!(title);
-            data["shared_spaces"][&space]["members"] = json!(roster);
-            data["shared_spaces"][&space]["asker"] = json!(file.asker);
-            if roster.contains(&own.to_string()) {
-                data["shared_spaces"][&space]["joined"] = json!(true);
-            }
-        }
-        state::put(&batch_key(&space, author), &bytes);
-        data["shared_spaces"][&space]["last_check"][author] =
-            json!({"state":"shared","reason":null,"seen":seen_ms()});
-        save(&data)?;
-        changes::changed();
-        Ok("accepted".into())
+        ingest(space, bytes, None, &followed)
     }
     fn publish(space: String) -> Result<owner::SharedBatch, String> {
         if caller::identity() != "page" {
@@ -1649,8 +1735,64 @@ impl sharing_api::Guest for Mod {
         shared_readable(&data, &space)?;
         member_info(&space, &shared_meta(&data, &space)?)
     }
-    fn refresh(_space: String) -> Result<sharing_api::SpaceInfo, String> {
-        Err("not_ready".into())
+    fn refresh(space: String) -> Result<sharing_api::SpaceInfo, String> {
+        let data = load()?;
+        shared_readable(&data, &space)?;
+        let followed = followed_list()?;
+        let trust = followed
+            .iter()
+            .map(|entry| (entry.key.clone(), entry.compromised))
+            .collect::<Vec<_>>();
+        let mut visited = std::collections::BTreeSet::new();
+        let mut outcomes = Vec::new();
+        for _ in 0..2 {
+            let meta = shared_meta(&load()?, &space)?;
+            let mut keys = vec![owned(&meta, "convener")?];
+            keys.extend(access_list_or_empty(&meta["members"])?);
+            let own = owned(&meta, "own_key")?;
+            for key in keys {
+                if key == own || !visited.insert(key.clone()) {
+                    continue;
+                }
+                let outcome = if let Some(entry) = followed.iter().find(|entry| entry.key == key) {
+                    if entry.compromised {
+                        Err("compromised".into())
+                    } else if let Some(location) = &entry.location {
+                        fetch_file(location, &space)
+                            .and_then(|bytes| ingest(space.clone(), bytes, Some(&key), &trust))
+                    } else {
+                        Err("no_location".into())
+                    }
+                } else {
+                    Err("not_followed".into())
+                };
+                outcomes.push((key, outcome));
+            }
+        }
+        let mut data = load()?;
+        for (key, outcome) in outcomes {
+            if outcome.is_ok()
+                || outcome
+                    .as_ref()
+                    .err()
+                    .is_some_and(|code| code == "unchanged")
+            {
+                data["shared_spaces"][&space]["last_check"][&key]["state"] = json!("shared");
+                data["shared_spaces"][&space]["last_check"][&key]["reason"] = json!(null);
+            } else if let Err(code) = outcome {
+                let state = if code == "equivocation" || code == "compromised" {
+                    "excluded"
+                } else if held_file(&space, &key)?.is_some() {
+                    "silent"
+                } else {
+                    "missing"
+                };
+                data["shared_spaces"][&space]["last_check"][&key]["state"] = json!(state);
+                data["shared_spaces"][&space]["last_check"][&key]["reason"] = json!(code);
+            }
+        }
+        save(&data)?;
+        member_info(&space, &shared_meta(&data, &space)?)
     }
     fn pending(space: String, kinds: Vec<String>) -> Result<Vec<api::Attitude>, String> {
         authorize(&space, &kinds, false)?;
@@ -1821,17 +1963,20 @@ impl sharing_api::Guest for Mod {
         }
         attitudes
             .sort_by(|a, b| (&a.voice, &a.subject, &a.kind).cmp(&(&b.voice, &b.subject, &b.kind)));
+        let next_seq = previous
+            .as_ref()
+            .map_or(Ok(1), |batch| batch.seq.checked_add(1).ok_or("form"))?;
         let batch = sharing::Batch {
             space: space.clone(),
             author: own.clone(),
-            seq: previous
-                .as_ref()
-                .map_or(1, |batch| batch.seq.saturating_add(1)),
+            seq: next_seq,
             roster: previous.as_ref().and_then(|batch| batch.roster.clone()),
             subjects,
             attitudes,
         };
         let file = sign_batch(&batch)?;
+        data["shared_spaces"][&space]["last_check"][&own] =
+            json!({"state":"shared","reason":null,"seen":seen_ms()});
         save(&data)?;
         state::put(&batch_key(&space, &own), &file);
         let written = publish_bytes(&space, &file);
