@@ -758,13 +758,12 @@ lists them.
 - **Q5 One store or per capability.** Default one `attitudes` mod, so
   subjects travel (A2). Per-capability stores would need a cross-mod
   subject scheme instead.
-- **Q7 Where the Ed25519 check runs.** Default: in the logic part, with a
-  reviewed pure-Rust crate (`ed25519-compact`, default features off, the
-  oracle of watane's log 4.4 tests) added to watane-dev's allowlist: an ask
-  to watane. Else the attitudes page verifies with WebCrypto Ed25519 and
-  hands the verdict to the logic through an owner call, so a batch is
-  accepted only while the page is open. The build slice waits for the
-  answer; the checks of 8.4 are the same either way.
+- **Q7 Where the Ed25519 check runs (decided 2026-12-05, the human).**
+  Attitudes verifies each batch in its logic part with `ed25519-compact`
+  (pure Rust, default features off). Watane remains a thin layer between
+  the OS and mods: its host signs on request after confirmation, while the
+  mod checks the result and all remote batches. Watane-dev 0.1.4 adds the
+  crate to its allowlist; the verifier's unit tests use RFC 8032 vectors.
 - **Q8 Which hosts a home fetches from.** `[http] hosts` names exact
   hostnames in the release, at most 16. Default for ST5: the hosts of the
   three members' channel locations, named before the build slice; any other
