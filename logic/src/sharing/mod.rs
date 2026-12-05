@@ -465,15 +465,15 @@ pub fn verify(
 }
 
 #[cfg(test)]
+mod goldens;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn ac5_independent_signed_goldens_match_wire_and_keys() {
-        for bytes in [
-            include_bytes!("../../../tests/fixtures/sharing/convener-1.batch").as_slice(),
-            include_bytes!("../../../tests/fixtures/sharing/member-1.batch").as_slice(),
-        ] {
+        for bytes in [goldens::CONVENER_1.as_slice(), goldens::MEMBER_1.as_slice()] {
             let file = decode_file(bytes).expect("file");
             let batch = decode_payload(&file.payload).expect("payload");
             assert_eq!(encode_payload(&batch).expect("encode"), file.payload);
@@ -508,8 +508,8 @@ mod tests {
                 bytes,
             )
         };
-        let first = include_bytes!("../../../tests/fixtures/sharing/member-1.batch");
-        let second = include_bytes!("../../../tests/fixtures/sharing/member-2.batch");
+        let first = goldens::MEMBER_1;
+        let second = goldens::MEMBER_2;
         let first_batch =
             decode_payload(&decode_file(first).expect("first file").payload).expect("first batch");
         let second_batch = decode_payload(&decode_file(second).expect("second file").payload)
@@ -536,7 +536,7 @@ mod tests {
         );
         assert_eq!(
             check(
-                include_bytes!("../../../tests/fixtures/sharing/member-1-equivocal.batch"),
+                goldens::MEMBER_1_EQUIVOCAL,
                 Some(Held {
                     batch: &first_batch,
                     bytes: first
@@ -545,42 +545,22 @@ mod tests {
             Err("equivocation")
         );
         for (bytes, expected) in [
-            (
-                include_bytes!("../../../tests/fixtures/sharing/member-1-flipped.batch").as_slice(),
-                "bad_signature",
-            ),
-            (
-                include_bytes!("../../../tests/fixtures/sharing/member-1-other-space.batch")
-                    .as_slice(),
-                "foreign_space",
-            ),
-            (
-                include_bytes!("../../../tests/fixtures/sharing/member-1-as-cleo.batch").as_slice(),
-                "bad_signature",
-            ),
-            (
-                include_bytes!("../../../tests/fixtures/sharing/member-1-asker.batch").as_slice(),
-                "asker_mismatch",
-            ),
-            (
-                include_bytes!("../../../tests/fixtures/sharing/member-1-noncanonical.batch")
-                    .as_slice(),
-                "form",
-            ),
-            (
-                include_bytes!("../../../tests/fixtures/sharing/stranger-1.batch").as_slice(),
-                "not_member",
-            ),
+            (goldens::MEMBER_1_FLIPPED.as_slice(), "bad_signature"),
+            (goldens::MEMBER_1_OTHER_SPACE.as_slice(), "foreign_space"),
+            (goldens::MEMBER_1_AS_CLEO.as_slice(), "bad_signature"),
+            (goldens::MEMBER_1_ASKER.as_slice(), "asker_mismatch"),
+            (goldens::MEMBER_1_NONCANONICAL.as_slice(), "form"),
+            (goldens::STRANGER_1.as_slice(), "not_member"),
         ] {
             assert_eq!(check(bytes, None), Err(expected));
         }
-        let convener2 = include_bytes!("../../../tests/fixtures/sharing/convener-2.batch");
+        let convener2 = goldens::CONVENER_2;
         let convener2_batch =
             decode_payload(&decode_file(convener2).expect("convener file").payload)
                 .expect("convener batch");
         assert_eq!(
             check(
-                include_bytes!("../../../tests/fixtures/sharing/convener-2-shrunk.batch"),
+                goldens::CONVENER_2_SHRUNK,
                 Some(Held {
                     batch: &convener2_batch,
                     bytes: convener2

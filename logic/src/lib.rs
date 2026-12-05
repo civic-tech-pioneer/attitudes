@@ -305,7 +305,7 @@ fn ingest(
         .as_ref()
         .map(|(batch, file)| sharing::Held { batch, bytes: file });
     let known_asker = meta["asker"].as_str();
-    let checked = sharing::check_candidate(
+    let checked = match sharing::check_candidate(
         &space,
         known_asker,
         own,
@@ -314,8 +314,30 @@ fn ingest(
         followed,
         held,
         &bytes,
-    )
-    .map_err(str::to_string)?;
+    ) {
+        Ok(batch) => batch,
+        Err("unchanged") => {
+            data["shared_spaces"][&space]["last_check"][author]["state"] = json!("shared");
+            data["shared_spaces"][&space]["last_check"][author]["reason"] = json!(null);
+            save(&data)?;
+            return Ok("unchanged".into());
+        }
+        Err(code) => {
+            if author == own || members.contains(author) {
+                let state_name = if code == "equivocation" || code == "compromised" {
+                    "excluded"
+                } else if prior.is_some() {
+                    "silent"
+                } else {
+                    "missing"
+                };
+                data["shared_spaces"][&space]["last_check"][author]["state"] = json!(state_name);
+                data["shared_spaces"][&space]["last_check"][author]["reason"] = json!(code);
+                save(&data)?;
+            }
+            return Err(code.into());
+        }
+    };
     if author == meta["convener"].as_str().ok_or("corrupt_store")? {
         let (title, roster) = checked.roster.as_ref().ok_or("form")?;
         data["shared_spaces"][&space]["title"] = json!(title);
@@ -477,10 +499,7 @@ fn role_attitude(
         return Err("agent_voice_not_shared".into());
     }
     require_role_grants(data, identity, space, role)?;
-    if !array(data, "subjects")?
-        .iter()
-        .any(|s| s["id"] == item && s["space"] == space && s["kind"] == role["item_kind"])
-    {
+    if subject_kind(data, space, item)? != str_field(role, "item_kind")? {
         return Err("subject_missing".into());
     }
     if value.len() > 4096 {
@@ -680,6 +699,25 @@ fn api_attitude(entry: &Data) -> Result<api::Attitude, String> {
     })
 }
 
+fn subject_kind(data: &Data, space: &str, id: &str) -> Result<String, String> {
+    if let Some(item) = array(data, "subjects")?
+        .iter()
+        .find(|item| item["id"] == id)
+    {
+        if item["space"] != space {
+            return Err("subject_missing".into());
+        }
+        return owned(item, "kind");
+    }
+    if space.starts_with("shared:") {
+        let item = <Mod as api::Guest>::get(id.into())?.ok_or("subject_missing")?;
+        if item.space == space {
+            return Ok(item.kind);
+        }
+    }
+    Err("subject_missing".into())
+}
+
 fn authorize(space: &str, kinds: &[String], write: bool) -> Result<(), String> {
     access::require(&read_access()?, &caller::identity(), space, kinds, write)
 }
@@ -761,14 +799,7 @@ fn append(
         return Err("invalid_kind".into());
     }
     let mut data = load()?;
-    let subject_entry = array(&data, "subjects")?
-        .iter()
-        .find(|s| s["id"] == subject)
-        .ok_or("subject_missing")?;
-    if subject_entry["space"] != space {
-        return Err("subject_missing".into());
-    }
-    authorize(&space, &[owned(subject_entry, "kind")?], false)?;
+    authorize(&space, &[subject_kind(&data, &space, &subject)?], false)?;
     let seq = next(&mut data)?;
     let id = format!("a:{seq}");
     let author = "self";
@@ -1024,14 +1055,24 @@ impl api::Guest for Mod {
         }
         let mut data = load()?;
         for reference in &refs {
-            let item = array(&data, "subjects")?
+            if let Some(item) = array(&data, "subjects")?
                 .iter()
                 .find(|s| s["id"] == *reference)
-                .ok_or("reference_missing")?;
-            if item["space"] != space {
+            {
+                if item["space"] != space {
+                    return Err("reference_missing".into());
+                }
+                authorize(&space, &[owned(item, "kind")?], false)?;
+            } else if space.starts_with("shared:") {
+                let item =
+                    <Mod as api::Guest>::get(reference.clone())?.ok_or("reference_missing")?;
+                if item.space != space {
+                    return Err("reference_missing".into());
+                }
+                authorize(&space, &[item.kind], false)?;
+            } else {
                 return Err("reference_missing".into());
             }
-            authorize(&space, &[owned(item, "kind")?], false)?;
         }
         let id = if let Some(key) = shared_key {
             format!("{kind}:{key}.{}", next(&mut data)?)
@@ -1073,6 +1114,9 @@ impl api::Guest for Mod {
                         }));
                     }
                 }
+            }
+            if sharing::decode_key(maker).is_ok() {
+                return Ok(None);
             }
         }
         let Some(subject) = read_subject(&id)? else {
@@ -1131,11 +1175,7 @@ impl api::Guest for Mod {
         }
         authorize(&space, std::slice::from_ref(&kind), true)?;
         let mut data = load()?;
-        let item = array(&data, "subjects")?
-            .iter()
-            .find(|s| s["id"] == subject && s["space"] == space)
-            .ok_or("subject_missing")?;
-        authorize(&space, &[owned(item, "kind")?], false)?;
+        authorize(&space, &[subject_kind(&data, &space, &subject)?], false)?;
         let seq = next(&mut data)?;
         array_mut(&mut data, "logs")?.push(json!({"id": format!("a:{seq}"), "space": space,
             "subject": subject, "kind": kind, "voice": voice, "author": "self",
@@ -1895,10 +1935,17 @@ impl sharing_api::Guest for Mod {
             if value.len() > 4096 || (basis != "opinion" && basis != "assessment") {
                 return Err("form".into());
             }
-            let subject_record =
-                <Mod as api::Guest>::get(subject.clone())?.ok_or("subject_missing")?;
-            if subject_record.space != space {
-                return Err("subject_missing".into());
+            if let Some(local) = array(&data, "subjects")?
+                .iter()
+                .find(|item| item["id"] == subject && item["space"] == space)
+            {
+                authorize(&space, &[owned(local, "kind")?], false)?;
+            } else {
+                let subject_record =
+                    <Mod as api::Guest>::get(subject.clone())?.ok_or("subject_missing")?;
+                if subject_record.space != space {
+                    return Err("subject_missing".into());
+                }
             }
             let seq = next(&mut data)?;
             array_mut(&mut data, "logs")?.push(json!({"id":format!("a:{seq}"),"space":space,"author":"self","voice":"self","subject":subject,"kind":kind,"value":value,"basis":basis,"prov":{"capability":identity,"space":space,"source":source},"seq":seq,"state":state_name}));
