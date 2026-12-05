@@ -14,7 +14,8 @@ LEGACY_KIT = '8cf96f593cfbbe52ad906a0d0cfe18069a5f0baa'
 
 def matches_legacy(consumer, name, target):
     # Rating and ranking pin this exact pre-S384 copy until their own wiring slices.
-    if consumer.resolve() == ROOT or consumer.name != 'ui-src' or consumer.parent.name not in {'rating', 'ranking'} or name != 'index.tsx':
+    consumer = consumer.resolve()
+    if consumer == ROOT or consumer.name != 'ui-src' or consumer.parent.name not in {'rating', 'ranking'} or name != 'index.tsx':
         return False
     old = subprocess.check_output(['git', 'show', f'{LEGACY_KIT}:ui-kit/src/{name}'], cwd=ROOT)
     return target.read_bytes() == old
