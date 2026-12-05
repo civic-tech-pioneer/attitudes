@@ -235,6 +235,7 @@ def main():
             person_item = mcp(preview, 'role-item', {'space': SPACE})
             page(preview, 'attitudes', 'api.claim', {'space': SPACE, 'worklist': WORK,
                  'item': person_item, 'ttl': 60_000})
+            # F-WRK-2, F-WRK-3: the role reads the same demo item but skips the person's active claim.
             assert mcp(preview, 'role-run', {'space': SPACE, 'item': person_item}) == 'error:already_claimed'
             session = mcp(preview, 'role-run', {'space': SPACE, 'item': item})
             assert session == 'mock-1', session
