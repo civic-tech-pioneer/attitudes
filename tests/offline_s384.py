@@ -15,7 +15,7 @@ for path in files:
         bad = re.search(r'@import\b|url\(\s*["\']?(?:(?:https?|wss?):)?//', source, re.I)
     else:
         namespaces = {'http://www.w3.org/1998/Math/MathML', 'http://www.w3.org/2000/svg'}
-        bad = next((match for match in re.finditer(r'''(["'`])((?:https?|wss?)://[^"'`]+)\1''', source, re.I)
+        bad = next((match for match in re.finditer(r'''(["'`])((?:(?:https?|wss?):)?//[^"'`]+)\1''', source, re.I)
                     if match.group(2) not in namespaces), None)
     assert bad is None, f'remote reference in {path}: {bad.group(0) if bad else ""}'
 print('S384 offline assets: local references only')

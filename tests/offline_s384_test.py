@@ -22,8 +22,14 @@ class OfflineScanTest(unittest.TestCase):
             'template_fetch': ('js', 'fetch(`https://example.test/data`)'),
             'dynamic_import': ('js', 'import("https://example.test/mod.js")'),
             'beacon': ('js', 'navigator.sendBeacon("https://example.test/ping")'),
+            'protocol_relative_fetch': ('js', 'fetch("//example.test/a")'),
+            'protocol_relative_websocket': ('js', 'new WebSocket(`//example.test/socket`)'),
+            'protocol_relative_import': ('js', 'import("//example.test/mod.js")'),
+            'protocol_relative_beacon': ('js', 'navigator.sendBeacon("//example.test/ping")'),
             'unquoted_script': ('html', '<script src=https://example.test/a.js></script>'),
+            'protocol_relative_script': ('html', '<script src=//example.test/a.js></script>'),
             'css_import': ('css', '@import "https://example.test/a.css";'),
+            'protocol_relative_css': ('css', 'body { background: url(//example.test/a.png); }'),
         }
         for label, (kind, source) in cases.items():
             with self.subTest(label=label), tempfile.TemporaryDirectory() as temp:
