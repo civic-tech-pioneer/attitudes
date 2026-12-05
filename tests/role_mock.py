@@ -121,17 +121,25 @@ def main():
                     browser_page = browser.new_page()
                     # F-SAF-2: the installed page and its claim/demo path stay on the local host.
                     remote_requests = []
+                    def is_local(url):
+                        host = urlparse(url).hostname or ''
+                        return host.endswith('.localhost') or host in {'localhost', '127.0.0.1'} or url.startswith('data:')
                     def local_only(route):
-                        if not ((urlparse(route.request.url).hostname or '').endswith('.localhost') or
-                                urlparse(route.request.url).hostname in {'localhost', '127.0.0.1'} or
-                                route.request.url.startswith('data:')):
+                        if not is_local(route.request.url):
                             remote_requests.append(route.request.url)
                             route.abort()
                         else:
                             route.continue_()
                     browser_page.route('**/*', local_only)
+                    # S394 (#104, S387 R1.2): route() does not see WebSockets; record every remote one too.
+                    browser_page.on('websocket', lambda socket: None if is_local(socket.url) else remote_requests.append(socket.url))
                     owner_url = next(p['url'] for p in preview['pages'] if urlparse(p['url']).hostname.split('.')[0] == 'attitudes')
                     browser_page.goto(owner_url)
+                    # S394 (S387 R1.2): a remote WebSocket opened by the page counts as a remote request.
+                    browser_page.evaluate('() => { try { new WebSocket("ws://127.0.0.2:9/s394"); } catch (_) {} }')
+                    browser_page.wait_for_timeout(300)
+                    assert remote_requests == ['ws://127.0.0.2:9/s394'], remote_requests
+                    remote_requests.clear()
                     # S311 r2 D2.1: the opened legend reads as mark, name and meaning on normal lines above 480 px.
                     browser_page.get_by_role('button', name='How to read this').click()
                     for scheme in ('light', 'dark'):

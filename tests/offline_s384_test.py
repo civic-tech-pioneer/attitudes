@@ -53,6 +53,7 @@ class OfflineScanTest(unittest.TestCase):
                     (root / 'assets/remote.mjs').write_text(source)
                 result = self.scan(root)
                 self.assertNotEqual(result.returncode, 0, f'{label} escaped the scan')
+                self.assertIn('remote reference', result.stderr, f'{label} failed for another reason')
 
 
 if __name__ == '__main__':
