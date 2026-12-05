@@ -1,0 +1,40 @@
+"""Mutation fixtures for the offline asset guard (TECHNICAL 6, F-SAF-2)."""
+import pathlib
+import subprocess
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+SCAN = ROOT / 'tests/offline_s384.py'
+
+
+class OfflineScanTest(unittest.TestCase):
+    def scan(self, root):
+        return subprocess.run(['python3', str(SCAN), str(root)], capture_output=True, text=True)
+
+    def test_ac2_F_SAF_2_current_build_is_local(self):
+        result = self.scan(ROOT / 'ui')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_ac2_F_SAF_2_remote_forms_are_rejected(self):
+        cases = {
+            'websocket': ('js', 'new WebSocket("wss://example.test/socket")'),
+            'template_fetch': ('js', 'fetch(`https://example.test/data`)'),
+            'dynamic_import': ('js', 'import("https://example.test/mod.js")'),
+            'beacon': ('js', 'navigator.sendBeacon("https://example.test/ping")'),
+            'unquoted_script': ('html', '<script src=https://example.test/a.js></script>'),
+            'css_import': ('css', '@import "https://example.test/a.css";'),
+        }
+        for label, (kind, source) in cases.items():
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as temp:
+                root = pathlib.Path(temp)
+                (root / 'assets').mkdir()
+                (root / 'index.html').write_text(source if kind == 'html' else '<script src="/watane.js"></script>')
+                (root / 'assets/index.js').write_text(source if kind == 'js' else 'const local = true;')
+                (root / 'assets/index.css').write_text(source if kind == 'css' else 'body {}')
+                result = self.scan(root)
+                self.assertNotEqual(result.returncode, 0, f'{label} escaped the scan')
+
+
+if __name__ == '__main__':
+    unittest.main()

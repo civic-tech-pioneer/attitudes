@@ -184,6 +184,11 @@ def main():
                     assert browser_page.locator('button.pri').count() <= 1
                     browser_page.get_by_role('button', name='Mark as demo').click()
                     browser_page.get_by_role('button', name='Unmark demo').wait_for()
+                    # S293: role rows keep the same DOM control through an action and its host changed event.
+                    browser_page.get_by_role('button', name='Enable role').click()
+                    browser_page.get_by_role('button', name='Disable role').wait_for()
+                    browser_page.get_by_role('status').filter(has_text='Enabled role').wait_for()
+                    assert browser_page.evaluate('document.activeElement?.textContent?.trim()') == 'Disable role'
                     browser_page.locator('#cassette').set_input_files(str(ROLE / 'cassette.json'))
                     browser_page.locator('#demo-item').fill(browser_claim_item)
                     browser_page.locator('.kit-worklist button').click()
@@ -217,11 +222,6 @@ def main():
                     assert all(layer[2] >= 0 and layer[3] <= 375 for layer in layers), layers
                     narrow = browser_page.evaluate('() => ({ page: document.documentElement.scrollWidth, viewport: innerWidth })')
                     assert narrow['page'] <= narrow['viewport'], narrow
-                    # S293: role rows keep the same DOM control through an action and its host changed event.
-                    browser_page.get_by_role('button', name='Enable role').click()
-                    browser_page.get_by_role('button', name='Disable role').wait_for()
-                    browser_page.get_by_role('status').filter(has_text='Enabled role').wait_for()
-                    assert browser_page.evaluate('document.activeElement?.textContent?.trim()') == 'Disable role'
                     assert not remote_requests, remote_requests
                 finally:
                     browser.close()

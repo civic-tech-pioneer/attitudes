@@ -8,12 +8,14 @@ files = [root / 'index.html', *root.glob('assets/*.css'), *root.glob('assets/*.j
 assert files and all(path.exists() for path in files), 'built page is missing'
 for path in files:
     source = path.read_text()
-    # Font licences may quote URLs, so inspect only runnable references.
+    # Font licences are separate .txt assets; runnable HTML/CSS/JS has no remote URL.
     if path.suffix == '.html':
-        bad = re.search(r'(?:src|href)=["\'](?:https?:)?//', source, re.I)
+        bad = re.search(r'\b(?:src|href)\s*=\s*["\']?(?:(?:https?|wss?):)?//', source, re.I)
     elif path.suffix == '.css':
-        bad = re.search(r'url\(\s*["\']?(?:https?:)?//', source, re.I)
+        bad = re.search(r'@import\b|url\(\s*["\']?(?:(?:https?|wss?):)?//', source, re.I)
     else:
-        bad = re.search(r'\b(?:fetch|WebSocket|EventSource|XMLHttpRequest)\s*\(\s*["\'](?:https?:)?//', source)
+        namespaces = {'http://www.w3.org/1998/Math/MathML', 'http://www.w3.org/2000/svg'}
+        bad = next((match for match in re.finditer(r'''(["'`])((?:https?|wss?)://[^"'`]+)\1''', source, re.I)
+                    if match.group(2) not in namespaces), None)
     assert bad is None, f'remote reference in {path}: {bad.group(0) if bad else ""}'
 print('S384 offline assets: local references only')
