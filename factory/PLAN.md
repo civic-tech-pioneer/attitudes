@@ -6,6 +6,15 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
+### S394 attitudes: approve what a mod asked for in one click, and S387 polish (upkeep lane; #105, #104)
+Sketched 2026-12-05 11:40 UTC by Deputy Rock. Builder Claude (rule 3: S392, S393 Codex), reviewer Codex. Upkeep: exempt from the size rule; no spec-check (no requirement changes). Protects: core (1), polish (2, 3).
+1. core: on the Attitudes page, a mod's request can be granted in one click: "Approve all requested" grants exactly the kinds that mod requested and no other; the per-kind boxes stay for a partial grant; nothing is granted before the click. Seen by the human on 2026-12-05: local/deliberation's 16 kinds took 16 ticks (#105).
+2. polish: the worklist guidance has its test; the old "Enter an item ID" line hides when the hint shows, and the hint shows only when a listed role's item kind matches the typed id; the offline scanner test asserts "remote reference" in stderr (#104 P1.1 to P1.3).
+3. polish: design/TECHNICAL.md: the offline heuristic note moves to section 10 beside F-SAF, without the false "aborts every non-local request" (WebSockets); R2.1 gets a unique id citing W6.4; the accepted R1.1 (static scan shapes) and R1.2 (WebSocket not checked by the runtime replay) are recorded there, or R1.2 fixed cheaply with page.on('websocket') (#104 P1.4, P1.5).
+- Touches: ui-src/src (App, the grant view, tests), ui/ (built), tests/ (offline scanner test, role mock), design/TECHNICAL.md. Not the shared kit's files, so the kit copies in other projects stay in sync. Interfaces: none change (the grant is the existing call, once per kind or in one batch of the same calls). Fixes #105, #104.
+- `deputy compares` the Attitudes approval view at 375 and 1280 px against main.
+
+
 ## Done
 
 ## Deputy decisions
