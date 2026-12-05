@@ -325,6 +325,10 @@ the rating and ranking worklist wiring slices when each copies the current kit.
   access is the intersection of the current declaration and approval for that
   operation and space. Missing entries are refused. Widening a declaration
   does not widen an approval; withdrawal applies to the next call.
+  Each card offers "Approve all requested" (S394): one `owner.approve` with
+  exactly the declared read and write kinds the card shows, in the loaded
+  space; the per-kind boxes and "Approve selected" remain for a partial grant.
+  Nothing is approved before the click.
 - `subject(space, type, title, body, refs) -> id`, `get(id)`; `state(space,
   subject, kind, value, basis, prov, voice)`, `draft(space, subject, kind,
   value, basis, prov, voice)`, `retract(space, subject,
