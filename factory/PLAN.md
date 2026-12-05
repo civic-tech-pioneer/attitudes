@@ -6,16 +6,6 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
-### S384 attitudes: the worklist pattern, taken in place, and offline (main line, #97)
-Sketched 2026-12-05 06:15 UTC by Deputy Scissors. Builder Codex, reviewer Claude. spec-check: Sonnet survey at 07a22c7 (no Codex confirm): no contradiction; gaps are that F-WRK-2 has no mechanism, SHW-5 has no placement rule, and attitudes owns no worklist (each capability does, via C2/C3 `worklist(scale, lens, taker?)`). Smaller than 1,500 lines on purpose: it settles the shared pattern before rating and ranking wire it.
-1. design/TECHNICAL.md gains a worklist section: a capability's worklist is always visible on its page and an item is taken in place by a C1 `claim`; a person and a role read the same list for the same space and lens (the `taker` argument only marks what that taker may take or has claimed, it never reorders or hides another's items); what a claimed row shows to others. Any C1/C2/C3 signature change it needs is named as such and stops the slice (BLOCKED) for the deputy. F-WRK-2, F-SHW-5.
-2. The kit's `Worklist` takes an item in place through a claim (no navigation), shows a row claimed by someone else as taken, and offers it again once the claim lapses; kit tests show each red under its mutation; the copies in ui/ and the capabilities' `copy-ui-kit --check` stay in step. F-SHW-5, F-WRK-3.
-3. On a real watane with attitudes' demo space, a person and a role take from one list: the role skips what the person claimed, and a role the participant has not allowed cannot take what the person can. F-WRK-2, F-WRK-4.
-4. With the network blocked, attitudes installs, runs its demo, takes a claim and runs a role; the page makes no network request and loads no remote asset (a check in the gate). F-SAF-2. Fixes #97 when 1 to 4 hold.
-- Touches: design/TECHNICAL.md (worklist section), ui-kit/src, ui-src/src (kit copy, page, tests), ui/, tests/; logic/ only if a claimed row needs its claimer. Interfaces: none change (C1 `claim`/`claims` exist); a needed change is BLOCKED, not built.
-- Leaves out: wiring rating's and ranking's worklist asides to claims (their next slices, on this pattern); #53.
-
-
 ## Done
 
 ## Deputy decisions
