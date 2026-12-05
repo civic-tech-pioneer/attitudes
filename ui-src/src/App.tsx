@@ -78,6 +78,8 @@ export default function App() {
   const [cassetteFile, setCassetteFile] = createSignal<File | null>(null);
   const [demoItem, setDemoItem] = createSignal('');
   const demoRole = createMemo(() => roles.find(role => role.enabled && demoItem().trim().startsWith(`${role['item-kind']}:`)));
+  // S394 (#104 P1.2): hint only when a listed role has the typed id's kind but none of them is enabled.
+  const demoHint = createMemo(() => { const item = demoItem().trim(); return !!item && !demoRole() && roles.some(role => item.startsWith(`${role['item-kind']}:`)); });
   const demoWork = createMemo<WorkItem[]>(() => {
     const item = demoItem().trim(); const role = demoRole();
     if (!role || !item || loadedSpace() !== space()) return [];
@@ -442,8 +444,8 @@ export default function App() {
       <div class="demo-actions"><button disabled={blocked('demo:mark', loadedSpace() !== space())} aria-disabled={running('demo:mark')} data-focus="demo:mark" onClick={(event) => void markDemo(event.currentTarget)}>{demoReady() ? 'Unmark demo' : 'Mark as demo'}</button>
         <button disabled={blocked('demo:replay', loadedSpace() !== space() || !demoReady() || !cassetteFile() || !demoItem().trim())} aria-disabled={running('demo:replay')} data-focus="demo:replay" onClick={(event) => void replayCassette(event.currentTarget)}>Replay cassette</button></div>
       <Show when={claimsError()}><p role="alert">{claimsError()}</p></Show>
-      <Worklist items={demoWork()} onTake={takeDemo} emptyMessage={demoItem().trim() && !demoRole() ? 'Enable a matching role to show this item in the worklist.' : undefined} />
-      <Show when={demoWork().length === 0}><p class="empty">Enter an item ID from a listed role to see its demo work.</p></Show>
+      <Worklist items={demoWork()} onTake={takeDemo} emptyMessage={demoHint() ? 'Enable a matching role to show this item in the worklist.' : undefined} />
+      <Show when={demoWork().length === 0 && !demoHint()}><p class="empty">Enter an item ID from a listed role to see its demo work.</p></Show>
       <Show when={replayStatus()}><p role="status">{replayStatus()}</p></Show>
     </section>
     <h2 id="drafts" tabindex="-1">Pending drafts</h2><Show when={drafts.length === 0}><p class="empty">No pending drafts in this space.</p></Show><ul id="draft-list"><For each={drafts}>{(draft, index) => <li><article>
