@@ -712,11 +712,11 @@ the data plane) is needed, and watane carries no attitude (Q3).
 
 | Need | watane interface | State |
 |---|---|---|
-| sign a batch after the person's yes | `watane:host/identity-sign@0.1.0`: `own-public-key`, `sign(purpose, bytes) -> signed { asker, signature }`; message `watane/mod-sign/1` (log 4.4) | designed and built on watane `slice/S390` (P17) |
-| write the batch file | `watane:host/picked-folder@0.1.0`: `write`, `read`, `%list` in one folder watane makes for the mod (host 6.12 of `spec/design/grants/folder/SPEC.diff`) | designed (S372), to be built |
+| sign a batch after the person's yes | `watane:host/identity-sign@0.1.0`: `own-public-key`, `sign(purpose, bytes) -> signed { asker, signature }`; message `watane/mod-sign/1` (log 4.4) | on watane main (`55bf3c42`, P17) |
+| write the batch file | `watane:host/picked-folder@0.1.0`: `write`, `read`, `%list` in one folder watane makes for the mod (host 6.12 of `spec/design/grants/folder/SPEC.diff`) | built on watane `slice/S391`, awaiting merge before 0.1.4 |
 | keys and locations of members | `watane:host/followed-keys@0.1.0`: `%list() -> list<followed-key { key, location, compromised }>` | on watane main (P16) |
 | fetch a member's file | `watane:host/https-stream@0.1.0` with `[http] hosts` in `mod.toml`: exact hostnames, at most 16 (pkg 4.5, host 6.8) | on watane main; corrects the S396 `wasi:http` table entry to the linked runtime interface (civic-tech-pioneer/watane#438) |
-| verify Ed25519 in the logic part | `ed25519-compact`, default features off (Q7) | selected for attitudes; watane-dev 0.1.4 allowlist pending |
+| verify Ed25519 in the logic part | `ed25519-compact`, default features off (Q7) | `=2.6.1` on watane main allowlist (S398); 0.1.4 pin pending |
 
 The host interprets no batch and verifies nothing: attitudes does. The
 `https-stream` response arrives asynchronously through `stream-sink`;
@@ -777,7 +777,9 @@ lists them.
   location, as in 8.4. Watane's `[http] hosts` still names the exact
   hostnames this release can reach, at most 16; a member outside that
   release list is handed in by file through `owner.offer`. A later watane
-  grant to fetch followed locations would remove the fixed list.
+  grant to fetch followed locations would remove the fixed list. Until
+  civic-tech-pioneer/watane#438, the ST5 demo hands batches from outside
+  those fixture grants in through `owner.offer`.
 
 ## 10. Security boundaries
 
@@ -849,6 +851,9 @@ in the space, and it can never be `self`.
   Not protected S3: a key in the roster names no person; the convener and the members check keys outside watane. An invite names its convener's key; a person who follows a different key under the same name joins that space.
   Not protected S4: a shared space is public (Q4), and a location may be private or LAN (watane AR3, AR4).
   Not protected S5: a `local/attitudes` asker names no publisher; any folder mod with that slug on a member's home can ask that member for a batch signature, with the person's yes.
+  Not protected R1.1 (accepted): a capability with an approved write scope can ask for a signature on an unchanged batch through an empty share; the person can refuse the prompt. A zero-write-scope capability now receives `not_granted` before prompting.
+  Not protected R1.2 (accepted): `sign_batch` verifies the returned signature but does not require the returned asker to match the space asker; a later share under another asker is refused by readers with `asker_mismatch`.
+  Not protected R1.3 (accepted): a person can offer a batch signed by this home's own key before that key appears in the roster (8.4 step 7); the person must hand in their own file.
   Not protected S6: a member's own batches restart at `seq` 1 when its home loses the space's state and its folder; others then hold its older, higher batch as newer. The member offers their last file to recover.
   Not protected S7: an equivocation is found only by a home that saw both batches; homes that saw one count it.
 - **Aggregate ownership (F-AGG-4).** `logic/src/access.rs` and `wit/attitudes.wit` hold C1 declaration and per-space approval; `attitudes-agg/`, `scripts/copy-agg.py`, and `tests/fixtures/aggregate/logic/src/attitudes_agg/` hold deterministic evaluation and copy integrity. A capability may use only its approved C1 reads.

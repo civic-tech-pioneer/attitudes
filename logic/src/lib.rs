@@ -154,37 +154,36 @@ fn shared_current(
     let meta = shared_meta(&data, space)?;
     let mut keys = vec![owned(&meta, "convener")?];
     keys.extend(access_list_or_empty(&meta["members"])?);
-    let mut out = Vec::new();
+    let mut batches = std::collections::BTreeMap::new();
     for key in keys {
-        if meta["last_check"][&key]["state"] == "excluded" {
-            continue;
+        if meta["last_check"][&key]["state"] != "excluded"
+            && let Some((batch, _)) = held_file(space, &key)?
+        {
+            batches.insert(key, batch);
         }
-        let Some((batch, _)) = held_file(space, &key)? else {
-            continue;
-        };
+    }
+    let mut subjects_by_id = std::collections::BTreeMap::new();
+    for batch in batches.values() {
+        for subject in &batch.subjects {
+            subjects_by_id.insert(subject.id.clone(), subject.kind.clone());
+        }
+    }
+    let access = read_access()?;
+    let identity = caller::identity();
+    let mut out = Vec::new();
+    for (key, batch) in batches {
         for (index, item) in batch.attitudes.iter().enumerate() {
             if !kinds.contains(&item.kind)
                 || subjects.is_some_and(|selection| !selection.contains(&item.subject))
             {
                 continue;
             }
-            let subject_kind = if let Some((maker, _)) = item
-                .subject
-                .rsplit_once(':')
-                .and_then(|(kind, suffix)| suffix.split_once('.').map(|(maker, _)| (maker, kind)))
-            {
-                held_file(space, maker)?.and_then(|(maker_batch, _)| {
-                    maker_batch
-                        .subjects
-                        .into_iter()
-                        .find(|subject| subject.id == item.subject)
-                        .map(|subject| subject.kind)
-                })
-            } else {
-                None
+            let Some(subject_kind) = subjects_by_id.get(&item.subject) else {
+                continue;
             };
-            let subject_kind = subject_kind.ok_or("subject_missing")?;
-            authorize(space, &[subject_kind], false)?;
+            if !access::can_read(&access, &identity, space, subject_kind) {
+                continue;
+            }
             out.push(api::Attitude {
                 id: format!("{key}/{}/{}", batch.seq, index),
                 space: space.into(),
@@ -240,6 +239,14 @@ fn fetch_url(location: &str, space: &str) -> Result<String, String> {
     Ok(format!("https://{host}{path}"))
 }
 
+fn fetch_start_error(error: watane::host::claude_types::StartError) -> String {
+    match error {
+        watane::host::claude_types::StartError::Destination => "host_not_allowed",
+        _ => "unreachable",
+    }
+    .into()
+}
+
 fn fetch_start(
     location: &str,
     space: &str,
@@ -248,16 +255,60 @@ fn fetch_start(
 ) -> Result<(), String> {
     let url = fetch_url(location, space)?;
     let request = json!({"url":url,"method":"GET"}).to_string();
-    let stream = https_stream::start(&request).map_err(|error| match error {
-        watane::host::claude_types::StartError::Destination => "host_not_allowed",
-        _ => "unreachable",
-    })?;
+    let stream = https_stream::start(&request).map_err(fetch_start_error)?;
     let context = json!({"space":space,"author":key,"status":null,"body":[],"trust":trust});
     state::put(
         &format!("attitudes-fetch:{stream}"),
         &serde_json::to_vec(&context).map_err(|_| "encode_error")?,
     );
     Ok(())
+}
+
+fn accept_fetch_items(context: &mut Value, items: Vec<streams::Item>) -> bool {
+    for item in items {
+        if item.seq == 1 {
+            match serde_json::from_slice::<Value>(&item.body) {
+                Ok(head) => context["status"] = head["status"].clone(),
+                Err(_) => {
+                    context["error"] = json!("unreachable");
+                    break;
+                }
+            }
+        } else {
+            let Some(body) = context["body"].as_array_mut() else {
+                break;
+            };
+            if body.len() + item.body.len() > 66_000 {
+                context["error"] = json!("too_large");
+                break;
+            }
+            body.extend(item.body.into_iter().map(|byte| json!(byte)));
+        }
+    }
+    context["error"] == "too_large"
+}
+
+type FetchBody = (Vec<u8>, Vec<(String, bool)>);
+
+fn fetch_body(context: &Value, result: Result<(), String>) -> Result<FetchBody, String> {
+    result?;
+    match context["status"].as_u64() {
+        Some(200) => {}
+        Some(404 | 410) => return Err("not_found".into()),
+        _ => return Err("unreachable".into()),
+    }
+    let body = context["body"].as_array().ok_or("unreachable")?;
+    let bytes = body
+        .iter()
+        .map(|n| {
+            n.as_u64()
+                .and_then(|n| u8::try_from(n).ok())
+                .ok_or("unreachable")
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let trust = serde_json::from_value::<Vec<(String, bool)>>(context["trust"].clone())
+        .map_err(|_| "unreachable")?;
+    Ok((bytes, trust))
 }
 
 fn fetch_result(stream: &str, result: Result<(), String>) {
@@ -272,43 +323,22 @@ fn fetch_result(stream: &str, result: Result<(), String>) {
     else {
         return;
     };
-    let outcome = result
-        .and_then(|()| match context["status"].as_u64() {
-            Some(200) => Ok(()),
-            Some(404 | 410) => Err("not_found".into()),
-            _ => Err("unreachable".into()),
-        })
-        .and_then(|()| {
-            let body = context["body"].as_array().ok_or("unreachable")?;
-            let bytes = body
-                .iter()
-                .map(|n| {
-                    n.as_u64()
-                        .and_then(|n| u8::try_from(n).ok())
-                        .ok_or("unreachable")
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            let trust = serde_json::from_value::<Vec<(String, bool)>>(context["trust"].clone())
-                .map_err(|_| "unreachable")?;
-            ingest(space.into(), bytes, Some(author), &trust).map(|_| ())
-        });
-    if let Ok(mut data) = load() {
-        let code = outcome.err();
-        let held = held_file(space, author).ok().flatten().is_some();
-        let state_name = match code.as_deref() {
-            None => "shared",
-            Some("compromised" | "equivocation") => "excluded",
-            Some(_) if held => "silent",
-            Some(_) => "missing",
-        };
-        data["shared_spaces"][space]["last_check"][author] =
-            json!({"state":state_name,"reason":code,"seen":seen_ms()});
+    let outcome = fetch_body(&context, result)
+        .and_then(|(bytes, trust)| ingest(space.into(), bytes, Some(author), &trust).map(|_| ()));
+    if let Err(code) = outcome
+        && let Ok(mut data) = load()
+    {
+        record_check(
+            &mut data,
+            space,
+            author,
+            &code,
+            held_file(space, author).ok().flatten().is_some(),
+        );
         let _ = save(&data);
-        if code.is_some() {
-            changes::changed();
-        }
+        changes::changed();
     }
-    state::put(&store_key, &[]);
+    state::delete(&store_key);
 }
 
 impl exports::watane::host::stream_sink::Guest for Mod {
@@ -320,24 +350,8 @@ impl exports::watane::host::stream_sink::Guest for Mod {
         let Ok(mut context) = serde_json::from_slice::<Value>(&bytes) else {
             return streams::SinkOutcome::Taken;
         };
-        for item in items {
-            if item.seq == 1 {
-                let Ok(head) = serde_json::from_slice::<Value>(&item.body) else {
-                    context["error"] = json!("unreachable");
-                    break;
-                };
-                context["status"] = head["status"].clone();
-            } else {
-                let Some(body) = context["body"].as_array_mut() else {
-                    break;
-                };
-                if body.len() + item.body.len() > 66_000 {
-                    context["error"] = json!("too_large");
-                    streams::cancel(&s);
-                    break;
-                }
-                body.extend(item.body.into_iter().map(|byte| json!(byte)));
-            }
+        if accept_fetch_items(&mut context, items) {
+            streams::cancel(&s);
         }
         if let Ok(encoded) = serde_json::to_vec(&context) {
             state::put(&store_key, &encoded);
@@ -365,6 +379,23 @@ impl exports::watane::host::stream_sink::Guest for Mod {
     }
 }
 
+fn record_check(data: &mut Data, space: &str, key: &str, code: &str, held: bool) {
+    let prior = &data["shared_spaces"][space]["last_check"][key];
+    if prior["state"] == "excluded" {
+        return;
+    }
+    let seen = prior["seen"].clone();
+    let state_name = if matches!(code, "equivocation" | "compromised") {
+        "excluded"
+    } else if held {
+        "silent"
+    } else {
+        "missing"
+    };
+    data["shared_spaces"][space]["last_check"][key] =
+        json!({"state":state_name,"reason":code,"seen":seen});
+}
+
 fn ingest(
     space: String,
     bytes: Vec<u8>,
@@ -381,6 +412,9 @@ fn ingest(
     let convener = owned(&meta, "convener")?;
     if !members.contains(&convener) {
         members.push(convener);
+    }
+    if meta["last_check"][author]["state"] == "excluded" {
+        return Err("excluded".into());
     }
     let prior = held_file(&space, author)?;
     let held = prior
@@ -405,16 +439,16 @@ fn ingest(
             return Ok("unchanged".into());
         }
         Err(code) => {
-            if author == own || members.contains(author) {
-                let state_name = if code == "equivocation" || code == "compromised" {
-                    "excluded"
-                } else if prior.is_some() {
-                    "silent"
-                } else {
-                    "missing"
-                };
-                data["shared_spaces"][&space]["last_check"][author]["state"] = json!(state_name);
-                data["shared_spaces"][&space]["last_check"][author]["reason"] = json!(code);
+            // An unverified offer cannot blame the author named in its payload.
+            if expected_author.is_some() || matches!(code, "equivocation" | "compromised") {
+                let target = expected_author.unwrap_or(author);
+                record_check(
+                    &mut data,
+                    &space,
+                    target,
+                    code,
+                    held_file(&space, target)?.is_some(),
+                );
                 save(&data)?;
             }
             return Err(code.into());
@@ -1842,6 +1876,74 @@ impl owner::Guest for Mod {
     }
 }
 
+fn share_scope(
+    data: &Data,
+    space: &str,
+    identity: &str,
+    previous: Option<&sharing::Batch>,
+    changes: &[sharing_api::ShareChange],
+) -> Result<std::collections::BTreeSet<String>, String> {
+    let scope = if identity == "page" {
+        let mut all = std::collections::BTreeSet::new();
+        for entry in array(data, "subjects")? {
+            if entry["space"] == space {
+                all.insert(owned(entry, "kind")?);
+            }
+        }
+        for entry in array(data, "logs")? {
+            if entry["space"] == space {
+                all.insert(owned(entry, "kind")?);
+            }
+        }
+        for change in changes {
+            let kind = match change {
+                sharing_api::ShareChange::State(item) => &item.kind,
+                sharing_api::ShareChange::Retract(item) => &item.kind,
+            };
+            all.insert(kind.clone());
+        }
+        if let Some(batch) = previous {
+            for entry in &batch.attitudes {
+                all.insert(entry.kind.clone());
+            }
+            for entry in &batch.subjects {
+                all.insert(entry.kind.clone());
+            }
+        }
+        all
+    } else {
+        access_list_or_empty(&data["approvals"][identity][space]["writes"])?
+            .into_iter()
+            .collect()
+    };
+    Ok(scope)
+}
+
+fn retained_outside_scope(
+    previous: Option<&sharing::Batch>,
+    scope: &std::collections::BTreeSet<String>,
+) -> (Vec<sharing::Subject>, Vec<sharing::Attitude>) {
+    previous.map_or_else(
+        || (Vec::new(), Vec::new()),
+        |batch| {
+            (
+                batch
+                    .subjects
+                    .iter()
+                    .filter(|item| !scope.contains(&item.kind))
+                    .cloned()
+                    .collect(),
+                batch
+                    .attitudes
+                    .iter()
+                    .filter(|item| !scope.contains(&item.kind))
+                    .cloned()
+                    .collect(),
+            )
+        },
+    )
+}
+
 impl sharing_api::Guest for Mod {
     fn spaces() -> Result<Vec<String>, String> {
         let data = load()?;
@@ -1892,23 +1994,20 @@ impl sharing_api::Guest for Mod {
         }
         let mut data = load()?;
         for (key, outcome) in outcomes {
-            let code = outcome.err();
-            if code.is_none() {
-                data["shared_spaces"][&space]["last_check"][&key]["reason"] = json!("fetching");
+            if data["shared_spaces"][&space]["last_check"][&key]["state"] == "excluded" {
                 continue;
             }
-            let Some(code) = code else {
-                continue;
-            };
-            let state = if code == "compromised" {
-                "excluded"
-            } else if held_file(&space, &key)?.is_some() {
-                "silent"
+            if let Err(code) = outcome {
+                record_check(
+                    &mut data,
+                    &space,
+                    &key,
+                    &code,
+                    held_file(&space, &key)?.is_some(),
+                );
             } else {
-                "missing"
-            };
-            data["shared_spaces"][&space]["last_check"][&key] =
-                json!({"state":state,"reason":code,"seen":seen_ms()});
+                data["shared_spaces"][&space]["last_check"][&key]["reason"] = json!("fetching");
+            }
         }
         save(&data)?;
         member_info(&space, &shared_meta(&data, &space)?)
@@ -1919,6 +2018,8 @@ impl sharing_api::Guest for Mod {
         let meta = shared_meta(&data, &space)?;
         let own = owned(&meta, "own_key")?;
         let previous = held_file(&space, &own)?.map(|(batch, _)| batch);
+        let access = read_access()?;
+        let identity = caller::identity();
         let mut found = std::collections::BTreeSet::new();
         let mut out = Vec::new();
         for entry in array(&data, "logs")?.iter().rev() {
@@ -1931,6 +2032,13 @@ impl sharing_api::Guest for Mod {
             }
             let subject = owned(entry, "subject")?;
             if !found.insert((subject.clone(), kind.clone())) {
+                continue;
+            }
+            let subject_kind = match subject_kind(&data, &space, &subject) {
+                Ok(kind) => kind,
+                Err(_) => continue,
+            };
+            if !access::can_read(&access, &identity, &space, &subject_kind) {
                 continue;
             }
             let held = previous.as_ref().and_then(|batch| {
@@ -1959,32 +2067,10 @@ impl sharing_api::Guest for Mod {
         let own = owned(&meta, "own_key")?;
         let identity = caller::identity();
         let previous = held_file(&space, &own)?.map(|(batch, _)| batch);
-        let scope = if identity == "page" {
-            let mut all = std::collections::BTreeSet::new();
-            for entry in array(&data, "subjects")? {
-                if entry["space"] == space {
-                    all.insert(owned(entry, "kind")?);
-                }
-            }
-            for entry in array(&data, "logs")? {
-                if entry["space"] == space {
-                    all.insert(owned(entry, "kind")?);
-                }
-            }
-            if let Some(batch) = &previous {
-                for entry in &batch.attitudes {
-                    all.insert(entry.kind.clone());
-                }
-                for entry in &batch.subjects {
-                    all.insert(entry.kind.clone());
-                }
-            }
-            all
-        } else {
-            access_list_or_empty(&data["approvals"][&identity][&space]["writes"])?
-                .into_iter()
-                .collect()
-        };
+        let scope = share_scope(&data, &space, &identity, previous.as_ref(), &changes)?;
+        if identity != "page" && scope.is_empty() {
+            return Err("not_granted".into());
+        }
         for change in changes {
             let (subject, kind, value, basis, source, state_name) = match change {
                 sharing_api::ShareChange::State(item) => (
@@ -2026,14 +2112,7 @@ impl sharing_api::Guest for Mod {
             let seq = next(&mut data)?;
             array_mut(&mut data, "logs")?.push(json!({"id":format!("a:{seq}"),"space":space,"author":"self","voice":"self","subject":subject,"kind":kind,"value":value,"basis":basis,"prov":{"capability":identity,"space":space,"source":source},"seq":seq,"state":state_name}));
         }
-        let mut subjects = previous.as_ref().map_or_else(Vec::new, |batch| {
-            batch
-                .subjects
-                .iter()
-                .filter(|item| !scope.contains(&item.kind))
-                .cloned()
-                .collect()
-        });
+        let (mut subjects, mut attitudes) = retained_outside_scope(previous.as_ref(), &scope);
         for item in array(&data, "subjects")? {
             if item["space"] != space {
                 continue;
@@ -2056,14 +2135,6 @@ impl sharing_api::Guest for Mod {
             });
         }
         subjects.sort_by(|a, b| a.id.cmp(&b.id));
-        let mut attitudes = previous.as_ref().map_or_else(Vec::new, |batch| {
-            batch
-                .attitudes
-                .iter()
-                .filter(|item| !scope.contains(&item.kind))
-                .cloned()
-                .collect()
-        });
         let mut found = std::collections::BTreeSet::new();
         for entry in array(&data, "logs")?.iter().rev() {
             if entry["space"] != space || entry["voice"] != "self" || entry["author"] != "self" {
@@ -2122,6 +2193,86 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn f_shr_8_capability_share_scope_keeps_other_kinds() {
+        let space = "shared:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.00112233445566778899aabbccddeeff";
+        let score = "local/rating#rating.score";
+        let other = "local/rating#rating.other";
+        let mut previous = sharing::decode_payload(
+            &sharing::decode_file(sharing::goldens::MEMBER_1)
+                .expect("file")
+                .payload,
+        )
+        .expect("batch");
+        let mut extra = previous.attitudes[0].clone();
+        extra.kind = other.into();
+        previous.attitudes.push(extra);
+        let data = json!({"approvals":{"local/rating":{space:{"writes":[score]}}},"subjects":[],"logs":[]});
+        let scope = share_scope(&data, space, "local/rating", Some(&previous), &[]).expect("scope");
+        assert!(scope.contains(score));
+        assert!(!scope.contains(other));
+        let (_, retained) = retained_outside_scope(Some(&previous), &scope);
+        assert_eq!(retained.len(), 1);
+        assert_eq!(retained[0].kind, other);
+        let empty = share_scope(&data, space, "local/ungranted", Some(&previous), &[])
+            .expect("empty scope");
+        assert!(empty.is_empty());
+    }
+
+    #[test]
+    fn f_shr_7_exclusion_is_sticky_and_silence_preserves_seen() {
+        let mut data = json!({"shared_spaces":{"s":{"last_check":{"bob":{"state":"excluded","reason":"equivocation","seen":123},"cleo":{"state":"shared","reason":null,"seen":456}}}}});
+        record_check(&mut data, "s", "bob", "bad_signature", true);
+        assert_eq!(
+            data["shared_spaces"]["s"]["last_check"]["bob"],
+            json!({"state":"excluded","reason":"equivocation","seen":123})
+        );
+        record_check(&mut data, "s", "cleo", "not_found", true);
+        assert_eq!(
+            data["shared_spaces"]["s"]["last_check"]["cleo"],
+            json!({"state":"silent","reason":"not_found","seen":456})
+        );
+    }
+
+    #[test]
+    fn f_shr_5_stream_chunks_status_limits_and_trust_snapshot() {
+        assert_eq!(
+            fetch_start_error(watane::host::claude_types::StartError::Destination),
+            "host_not_allowed"
+        );
+        let mut context = json!({"status":null,"body":[],"trust":[["bob",false]]});
+        let head = streams::Item {
+            seq: 1,
+            body: br#"{"status":200,"headers":{}}"#.to_vec(),
+        };
+        let body = streams::Item {
+            seq: 2,
+            body: vec![1, 2, 3],
+        };
+        assert!(!accept_fetch_items(&mut context, vec![head, body]));
+        assert_eq!(
+            fetch_body(&context, Ok(())),
+            Ok((vec![1, 2, 3], vec![("bob".into(), false)]))
+        );
+        assert_eq!(
+            fetch_body(&context, Err("unreachable".into())),
+            Err("unreachable".into())
+        );
+        context["status"] = json!(404);
+        assert_eq!(fetch_body(&context, Ok(())), Err("not_found".into()));
+        context["status"] = json!(302);
+        assert_eq!(fetch_body(&context, Ok(())), Err("unreachable".into()));
+        context["status"] = json!(200);
+        assert!(accept_fetch_items(
+            &mut context,
+            vec![streams::Item {
+                seq: 3,
+                body: vec![0; 66_000]
+            }]
+        ));
+        assert_eq!(context["error"], "too_large");
+    }
 
     #[test]
     fn f_shr_5_followed_location_derives_only_https_batch_url() {

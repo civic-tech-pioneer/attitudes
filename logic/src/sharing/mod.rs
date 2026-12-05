@@ -465,7 +465,7 @@ pub fn verify(
 }
 
 #[cfg(test)]
-mod goldens;
+pub(crate) mod goldens;
 
 #[cfg(test)]
 mod tests {
