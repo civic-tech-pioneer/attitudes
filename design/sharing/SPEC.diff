@@ -1,5 +1,5 @@
 diff --git a/design/FUNCTIONAL.md b/design/FUNCTIONAL.md
-index 7ffc845..5c00cd2 100644
+index 7ffc845..aefdb82 100644
 --- a/design/FUNCTIONAL.md
 +++ b/design/FUNCTIONAL.md
 @@ -21,6 +21,12 @@ What the attitude layer does, without technology. `VISION.md` says why,
@@ -34,12 +34,12 @@ index 7ffc845..5c00cd2 100644
 +
 +- **F-SHR-1** A convener makes a shared space with a title and invites people they follow; the invite is a short text the convener hands over. The convener can invite more people later.
 +- **F-SHR-2** A person joins with an invite from a convener they follow, if the convener invited them; joining signs nothing.
-+- **F-SHR-3** A member shares: their current attitudes in the space, with their agent voices, go out as one batch after one confirmation in the watane app. Nothing is shared without it, and a refusal changes nothing.
++- **F-SHR-3** A member shares: their current attitudes in the space, in their own voice, go out as one batch after one confirmation in the watane app. Nothing is shared without it, and a refusal changes nothing. Agent voices in a shared space wait for TECHNICAL Q2: an agent drafts there, and only what the participant confirms is shared.
 +- **F-SHR-4** A member's batch is written as a file that the member publishes on their own web host, beside their channel.
-+- **F-SHR-5** A home fetches each member's newest batch from that member's location, and accepts it only when it is signed by that member's followed key, belongs to this space, and is newer than the one it holds. A batch can also be handed in as a file, with the same checks.
-+- **F-SHR-6** A member's current attitudes in a shared space are those of their newest accepted batch. Every home that holds the same batches shows the same aggregates, and says which batch of each member it used.
++- **F-SHR-5** A home fetches each member's newest batch from that member's location, and accepts it only when its author is a member this home follows, it is signed by that member's followed key, belongs to this space, and is newer than the one it holds. A batch can also be handed in as a file, with the same checks.
++- **F-SHR-6** A member's current attitudes in a shared space are those of their newest accepted batch. Every home that holds the same batches, byte for byte, and excludes the same members shows the same aggregates, and says which batch of each member it used.
 +- **F-SHR-7** Each member is shown as shared (with when this home received their newest batch), missing, silent or excluded, with the reason in plain words.
-+- **F-SHR-8** A capability reads a shared space's members and their current attitudes through the attitudes interface, hears when a new batch arrives, and asks for a share in one confirmation, within its grants (F-SAF-1).
++- **F-SHR-8** A capability reads a shared space's members and their current attitudes through the attitudes interface, hears when a new batch arrives, and asks for a share in one confirmation, within its grants (F-SAF-1): it reads only the kinds it may read, and its share sends only changes of the kinds it may write, never another capability's pending changes.
 +- **F-SHR-9** Subjects travel with the batch of the member who made them, so a member who joins later sees the scale and its entries.
 +- **F-SHR-10** A member's batch is never changed by anyone else: a forged, altered, replayed, older or other-space batch, or one that names another member as its author, is refused and shown as the reason.
  
@@ -62,7 +62,7 @@ index 7ffc845..5c00cd2 100644
  drafts "Alice: support for 'ship weekly'". Alice confirms it; it becomes her
  attitude, marked agent-assisted.
 diff --git a/design/TECHNICAL.md b/design/TECHNICAL.md
-index f15daa9..4c921b1 100644
+index a8fda0a..8185e19 100644
 --- a/design/TECHNICAL.md
 +++ b/design/TECHNICAL.md
 @@ -51,7 +51,7 @@ R1.2 accepted risk: the v1 JSON write source remains limited to 4 MiB and JSON n
@@ -74,7 +74,7 @@ index f15daa9..4c921b1 100644
  | `voice` | `self` for the attitudes page, `agent:<full capability mod identity>` for a direct capability call, or `agent:<identity>/<role>/<profile>` for a role; external agents call the capability's interface |
  | `subject` | a subject id |
  | `kind` | canonical `<full caller identity>#<capability>.<name>`; the latter part is its presentation. The full identity owns a kind it declares for writing, so two publishers with the same slug keep distinct kinds |
-@@ -363,9 +363,9 @@ the rating and ranking worklist wiring slices when each copies the current kit.
+@@ -368,9 +368,9 @@ the rating and ranking worklist wiring slices when each copies the current kit.
    states it; capability and agent calls specify a basis explicitly.
  - Attitudes derives voice from the authenticated host caller identity and
    rejects a mismatched voice argument. Only the attitudes page may state or
@@ -87,17 +87,17 @@ index f15daa9..4c921b1 100644
    a declared role uses `agent:<identity>/<role>/<profile>`. MCP agents reach a capability through its tools; C1 sees the
    capability's authenticated mod identity. The capability may state in its
    mod voice or draft for the participant, whose confirmation happens on the page.
-@@ -374,6 +374,9 @@ the rating and ranking worklist wiring slices when each copies the current kit.
+@@ -379,6 +379,9 @@ the rating and ranking worklist wiring slices when each copies the current kit.
    grants.
  - Event `changed()` carries no space or kind: watane sends the same event values
    to every subscriber. Subscribers re-read through checked calls.
-+- Shared spaces add the interface `sharing` and five owner calls (C10,
++- Shared spaces add the interface `sharing` and six owner calls (C10,
 +  section 8.6); on a shared space `current`, `get` and `history` read the
 +  members' held batches (8.5).
  
  An MCP agent reaches a capability through its own MCP toolset. The capability
  mod calls C1 with its authenticated host caller identity; it cannot substitute
-@@ -412,19 +415,279 @@ host, `/mcp/<toolset>`), within the consent the participant gave
+@@ -417,19 +420,315 @@ host, `/mcp/<toolset>`), within the consent the participant gave
  
  ## 8. Sharing (stage 5)
  
@@ -110,7 +110,7 @@ index f15daa9..4c921b1 100644
 +share; every home that holds the same batches computes the same aggregates.
 +This section covers ST5: about three members, one convener, invites and
 +joins. Leaves, removals, re-invites, lenses over remote authors and agent
-+voices outside the participant's batch (Q2) come later. The design record
++voices in a shared space (Q2) come later. The design record
 +is `design/sharing/DESIGN.md`.
 +Realises: F-SHR-1, F-SHR-2, F-SHR-3, F-SHR-4, F-SHR-5, F-SHR-6, F-SHR-7, F-SHR-8, F-SHR-9, F-SHR-10, F-AGT-6, F-SAF-3.
 +
@@ -179,11 +179,14 @@ index f15daa9..4c921b1 100644
 +  its author made in the space, and only those: each id's key part starts
 +  with `<author>.`. A member who joins later reads the scale and its entries
 +  from their makers' batches.
-+- **Voices travel inside the participant's batch** (Q2 default): `self`,
-+  `agent:<identity>` and `agent:<identity>/<role>/<profile>` as stored,
-+  except voices the member muted in the space (F-AGT-4). Drafts never
-+  travel; a confirmed draft travels as the `self` attitude it became, with
-+  its `agent-assisted:` source.
++- **Only the participant's own voice travels** (Q2 stays open). Every
++  attitude of a batch has voice `self`; a decoder refuses any other voice
++  (`form`). In a shared space C1 refuses `state` in an agent voice, direct
++  or by role (`agent_voice_not_shared`); an agent drafts there instead
++  (F-AGT-2). Drafts never travel; a confirmed draft travels as the `self`
++  attitude it became, with its `agent-assisted:` source. The form keeps the
++  `voice` field, so a later answer to Q2 needs a new version byte only if
++  it changes what a reader accepts.
 +- **Signature.** The member's home asks
 +  `watane:host/identity-sign@0.1.0` `sign(purpose, bytes)` with purpose
 +  `attitudes/space-batch/1` and the payload. watane signs
@@ -194,26 +197,43 @@ index f15daa9..4c921b1 100644
 +
 +### 8.3 Share and publish
 +
-+`sharing.share(space, changes)` (8.6) states each change in the `self`
-+voice, builds the payload from the space's local current attitudes, the
-+subjects this member made there and, for the convener, the roster, with
-+`seq` one above the member's newest batch, and asks for the signature. One
-+share is one confirmation. A refusal, a missing identity or a batch over
-+the limit fails the call, so nothing is stored (F-RUN-8). On a signature,
-+attitudes checks it as a reader would (8.4) against its own key, stores the
-+batch as the member's newest, and writes the file through
-+`watane:host/picked-folder@0.1.0` `write` at
-+`attitudes/<convener key>.<nonce>.batch`. A failed write still keeps the
-+signed batch (`written: false`); `sharing.publish` writes it again without
-+asking. The person copies the folder's `attitudes/` beside their published
++`sharing.share(space, changes)` (8.6) builds the next batch in memory,
++from the caller's **share scope**: the kinds it may write in the space (its
++approved writes; every kind for the attitudes page). The new batch holds,
++for each kind in the scope, the local current `self` attitudes and the
++subjects this member made, with `changes` applied as `self` statements;
++for each kind outside the scope, exactly the attitudes and subjects of the
++member's newest batch (none before the first). The roster is the newest
++batch's; only `owner.create-shared` and `owner.invite` change it. `seq` is
++one above the member's newest batch. A capability therefore never sends
++another kind's pending change, and its share never drops another kind's
++shared attitudes.
++
++Staging: until the signature is back and verified, `share` writes nothing.
++It encodes the payload, checks the 65,536-byte limit (`batch_too_large`),
++asks `identity-sign.sign`, and verifies the result as a reader would (8.4)
++against its own key. Only then does it commit, in one state write: the
++changes appended to the local log as `self` statements, and the batch
++stored as the member's newest. A refusal, a missing identity, an oversized
++batch or a failed check returns its error before that write, so the local
++log, the pending changes and the held batches are byte for byte as before.
++`create-shared` and `invite` stage the same way. After the commit,
++attitudes writes the file through `watane:host/picked-folder@0.1.0`
++`write` at `attitudes/<convener key>.<nonce>.batch`. A failed file write
++still keeps the signed batch (`written: false`); `owner.publish` writes it
++again without asking; it is the page's alone, because the file carries
++every kind of the batch. The person copies the folder's `attitudes/` beside their published
 +channel, so that its URL is the member's followed location followed by
 +`attitudes/<convener key>.<nonce>.batch`. Publishing to a host is the
 +person's own step: no watane grant uploads it.
 +
-+Local writes in a shared space (`state`, `draft`, `retract`, role
-+completion, owner confirmation) change the local log as in a local space;
-+they are pending until the next share. `sharing.pending(space)` lists the
-+local current attitudes that differ from the member's newest batch.
++Local writes in a shared space (`state` and `retract` in the `self`
++voice, `draft`, owner confirmation) change the local log as in a local
++space; they are pending until a share whose scope holds their kind.
++`sharing.pending(space, kinds)` lists, for the given kinds, the local
++current `self` attitudes that differ from the member's newest batch; every
++kind must be an approved read of the caller (`not_granted`), as for
++`api.current`.
 +
 +### 8.4 Fetch and check
 +
@@ -229,10 +249,13 @@ index f15daa9..4c921b1 100644
 +   asker (`asker_mismatch`).
 +2. The payload decodes strictly (8.2, `form`).
 +3. Its `space` is this space (`foreign_space`).
-+4. Its `author` is the key the file was fetched for, or, offered, a member
-+   (`wrong_author`, `not_member`). Its own key is accepted only by offer.
-+5. The author is not marked `compromised` in the followed list
-+   (`compromised`).
++4. Its `author` is the key the file was fetched for (`wrong_author`), or,
++   offered, a member (`not_member`). This home's own key, from
++   `own-public-key`, is accepted only by offer.
++5. Any other author is a key in this call's `followed-keys.list()`
++   (`not_followed`), not marked `compromised` there (`compromised`); its
++   key for step 6 is that followed key. A member someone unfollowed is
++   refused here, fetched or offered, and its held batch stays as it was.
 +6. The signature verifies, strictly, over the log 4.4 message built from
 +   the envelope's asker, the purpose `attitudes/space-batch/1` and the
 +   payload, under the author's key (`bad_signature`). Attitudes verifies in
@@ -257,8 +280,10 @@ index f15daa9..4c921b1 100644
 +  nothing pending: `author` is the member's key, `state` is `stated`, `seq`
 +  the batch's, `id` `<author>/<seq>/<index>`, `prov` the batch's capability
 +  and source with this space, sorted by author, voice, subject and kind. The
-+  read checks of section 7 apply. Two homes holding the same `(author, seq)`
-+  set return the same list (F-AGG-1); `sharing.members` names that set.
++  read checks of section 7 apply, per kind. Two homes that hold the same
++  accepted batch bytes for every author and exclude the same authors return
++  the same list (F-AGG-1); `sharing.members` names each author's `seq`, and
++  two batches with one `seq` but other bytes are S7.
 +- `api.get(id)` resolves a shared subject from the held batch of its maker;
 +  a subject whose maker has no held batch reads as `none`.
 +- `api.history` on a shared space returns the held batches' entries, each
@@ -272,16 +297,18 @@ index f15daa9..4c921b1 100644
 +
 +### 8.6 The interface (C10)
 +
-+C10 extends C1: one new interface `sharing` in `mods:attitudes@0.1.0`, and
-+owner calls. `api`, `owner` and `changes` keep every existing signature.
++C10 extends C1: one new interface `sharing` in `mods:attitudes@0.1.0`,
++exported by the world `attitudes` beside `api` and `owner`, and six owner
++calls. `api`, `owner` and `changes` keep every existing signature.
 +
 +```wit
 +interface sharing {
++  use api.{attitude};
 +  enum member-state { shared, silent, missing, excluded }
 +  record member {
 +    key: string,
 +    convener: bool,
-+    own: bool,
++    this-home: bool,
 +    state: member-state,
 +    seq: option<u64>,
 +    seen: option<u64>,
@@ -318,27 +345,35 @@ index f15daa9..4c921b1 100644
 +  spaces: func() -> result<list<string>, string>;
 +  members: func(space: string) -> result<space-info, string>;
 +  refresh: func(space: string) -> result<space-info, string>;
-+  pending: func(space: string) -> result<list<attitude>, string>;
++  pending: func(space: string, kinds: list<string>) -> result<list<attitude>, string>;
 +  share: func(space: string, changes: list<share-change>) -> result<shared-batch, string>;
-+  publish: func(space: string) -> result<shared-batch, string>;
 +}
 +```
 +
-+`sharing` uses `api.attitude`. A capability calls `spaces`, `members`,
-+`refresh` and `pending` with an approved read of some kind in the space
-+(`spaces` lists only those); `share` and `publish` need approved writes of
-+every kind in `changes` and at least one write in the space. The page calls
-+all of them. `share` stamps each change `self`, with the caller's identity
-+as capability: the person's yes in the app is the source guarantee (Q6).
++```wit
++// added to world attitudes
++export sharing;
++```
++
++Grants, per kind (F-SAF-1). A capability calls `spaces`, `members` and
++`refresh` with an approved read of some kind in the space (`spaces` lists
++only those); these return keys, states and `seq`, never an attitude.
++`pending` returns only the kinds asked, each an approved read. `share`
++needs an approved write of every kind in `changes`, and sends only its
++share scope (8.3). The page calls all of them, with every kind. `share`
++stamps each change `self`, with the caller's identity as capability: the
++person's yes in the app is the source guarantee (Q6).
 +
 +```wit
 +// added to interface owner
-+record followed { key: string, location: option<string>, compromised: bool }
-+followed: func() -> result<list<followed>, string>;
++use sharing.{shared-batch};
++record followed-key { key: string, location: option<string>, compromised: bool }
++followed: func() -> result<list<followed-key>, string>;
 +create-shared: func(title: string, nonce: string, members: list<string>) -> result<string, string>;
 +invite: func(space: string, members: list<string>) -> result<shared-batch, string>;
 +join: func(invite: string) -> result<string, string>;
 +offer: func(space: string, bytes: list<u8>) -> result<string, string>;
++publish: func(space: string) -> result<shared-batch, string>;
 +```
 +
 +`create-shared` and `invite` sign one convener batch each. `offer` returns
@@ -347,7 +382,8 @@ index f15daa9..4c921b1 100644
 +`not_convener`, `space_exists`, `invite_invalid`, `nonce_invalid`,
 +`too_many_members`, `member_not_followed`, `batch_too_large`, `refused`,
 +`no_identity`, `own_head_unconfirmed`, `compromised`, `sign_unavailable`,
-+`sign_invalid`, `nothing_signed`, `not_granted`, and the codes of 8.4.
++`sign_invalid`, `nothing_signed`, `not_granted`,
++`agent_voice_not_shared`, and the codes of 8.4.
 +`changes.changed()` fires when a share or a check stores a batch.
 +
 +### 8.7 What sharing uses from watane
@@ -387,7 +423,7 @@ index f15daa9..4c921b1 100644
  
  ## 9. Open questions
  
-@@ -435,23 +698,37 @@ What sharing needs from watane, each a V7 ask:
+@@ -440,23 +739,37 @@ What sharing needs from watane, each a V7 ask:
  - **Q2 Agent voices when shared.** Inside the participant's confirmed batch
    (stage 5 default), or a delegated key that publishes without asking.
    The second weakens a security check: the human decides.
@@ -437,13 +473,13 @@ index f15daa9..4c921b1 100644
  
  ## 10. Security boundaries
  
-@@ -513,4 +790,12 @@ in the space, and it can never be `self`.
-   Not protected R4.5: capability replay needs no demo mark; recorded attitudes remain in aggregates.
+@@ -522,4 +835,12 @@ in the space, and it can never be `self`.
+   Not protected R1.4 (S387 R1.1, accepted): the static scan misses other shapes of a remote URL (concatenation around `//`, a quote inside the URL, `${}` in a template literal, `https:host`, encodings such as `\x2f` or `atob`); only the replay of the paths it drives catches them.
  - **Voice and confirmation (F-AGT-1, F-AGT-2, F-AGT-3).** `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/value.ts`, `ui-src/src/App.tsx`, and `ui/` hold authenticated voice attribution and owner only confirmation.
    Not protected F-AGT-1: `enable-role` binds identity and name, not the declaration shown; a redeclaration between render and click is not protected.
-+- **Shared batches (F-SHR-3, F-SHR-5, F-SHR-6).** `logic/src/sharing/`, `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `mod.toml` (`[http] hosts`), `tests/sharing*.json`, and `tests/fixtures/sharing/` hold the batch form, the share and its one confirmation, and the checks of 8.4: strict form, own space, expected author, roster, asker, signature under the followed key, and order by `seq`. A change to these files must keep every check, in that order, before a batch is stored or read.
++- **Shared batches (F-SHR-3, F-SHR-5, F-SHR-6).** `logic/src/sharing/`, `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `mod.toml` (`[http] hosts`), `tests/sharing*.json`, and `tests/fixtures/sharing/` hold the batch form, the share and its one confirmation, its share scope and staging (8.3), and the checks of 8.4: strict form, asker, own space, expected author, followed and not compromised, signature under the followed key, roster, and order by `seq`. A change to these files must keep every check, in that order, before a batch is stored or read, and keep every C10 read and share within the caller's approved kinds.
 +  Not protected S1: a member's static host, or the member, can withhold newer batches; a home then counts the newest it holds and shows its `seq` and `seen`. Homes agree only when they hold the same `(author, seq)` set.
-+  Not protected S2: the app shows the asker, purpose, length and digest, not the attitudes; a granted capability can put values into the person's batch that its page did not show. The person's yes covers them; the attitudes page lists each own batch after it is signed.
++  Not protected S2: the app shows the asker, purpose, length and digest, not the attitudes; a granted capability can put values of the kinds it may write into the person's batch that its page did not show. The person's yes covers them; the attitudes page lists each own batch after it is signed.
 +  Not protected S3: a key in the roster names no person; the convener and the members check keys outside watane. An invite names its convener's key; a person who follows a different key under the same name joins that space.
 +  Not protected S4: a shared space is public (Q4), and a location may be private or LAN (watane AR3, AR4).
 +  Not protected S5: a `local/attitudes` asker names no publisher; any folder mod with that slug on a member's home can ask that member for a batch signature, with the person's yes.
