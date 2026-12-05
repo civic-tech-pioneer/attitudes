@@ -162,6 +162,29 @@ remains labelled `recorded`.
 
 ## 6. Pages
 
+### Worklist pattern (S384 design)
+
+Each capability owns its worklist aggregate; attitudes owns the claim store,
+not a worklist. A capability page keeps its list visible beside the active
+work area, and above it at phone width. The page and a role ask the same
+capability for the same space and lens. A taker view may mark which rows that
+taker may take or has taken, but must preserve the shared rows and order.
+Each row retains its item identity, need, reason and priority. Taking a row
+claims its item through C1 in place; it does not navigate away. The row stays
+visible to others, marked taken with its holder and expiry, and becomes
+available again after the claim lapses. A failed claim leaves the row visible
+and reports the error beside it. Roles skip active claims and still require
+participant enablement and the usual grants. This realizes F-WRK-2,
+F-WRK-3, F-WRK-4 and F-SHW-5.
+
+The current C2 and C3 contracts cannot carry the page's take action to C1.
+Their pages call only their own capability interfaces (section 6,
+Management and use); neither interface exports a claim operation. C1
+`api.claim` identifies the immediate caller as holder, and its `claim-record`
+has no person or role identity. The C2/C3 public signatures need a way to
+claim an identified work item and report its holder to satisfy this pattern.
+This is a cross-project interface decision and blocks the S384 build.
+
 - **One kit.** A shared UI kit (tokens, components for subjects, authors
   and voices, lens switch, worklist, provenance popover, the inside view)
   lives in this repository and is copied into each capability's `ui/` at
