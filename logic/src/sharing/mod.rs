@@ -473,7 +473,11 @@ mod tests {
 
     #[test]
     fn ac5_independent_signed_goldens_match_wire_and_keys() {
-        for bytes in [goldens::CONVENER_1.as_slice(), goldens::MEMBER_1.as_slice()] {
+        for bytes in [
+            goldens::CONVENER_1.as_slice(),
+            goldens::CONVENER_EMPTY.as_slice(),
+            goldens::MEMBER_1.as_slice(),
+        ] {
             let file = decode_file(bytes).expect("file");
             let batch = decode_payload(&file.payload).expect("payload");
             assert_eq!(encode_payload(&batch).expect("encode"), file.payload);

@@ -31,3 +31,25 @@ test('ac2_F_SHR_1_create_passes_selected_followed_key_and_nonce', async () => {
   expect(call.title).toBe('Q1 backlog'); expect(call.members).toEqual(['bob']); expect(call.nonce).toMatch(/^[a-f0-9]{32}$/);
   dispose();
 });
+
+test('f_shr_5_and_7_refresh_on_load_and_show_stream_result_on_change', async () => {
+  const calls: string[] = [];
+  let status = 'fetching';
+  const space = 'shared:alice.00112233445566778899aabbccddeeff';
+  window.watane = { call: async name => {
+    calls.push(name);
+    if (name === 'owner.followed') return { ok: [] };
+    if (name === 'sharing.spaces') return { ok: [space] };
+    if (name === 'sharing.members') return { ok: { space, title: 'Q1', convener: 'alice', joined: true, members: [{ key: 'bob', convener: false, 'this-home': false, state: 'missing', reason: status }] } };
+    if (name === 'owner.access') return { ok: [] };
+    return { ok: null };
+  }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const { createSignal } = await import('solid-js');
+  const [changed, setChanged] = createSignal(0);
+  const dispose = render(() => <SharedSpaces changed={changed()} />, host);
+  await vi.waitFor(() => expect(calls).toContain('sharing.refresh'));
+  status = 'host_not_allowed'; setChanged(1);
+  await vi.waitFor(() => expect(host.textContent).toContain('host not allowed'));
+  dispose();
+});

@@ -1,6 +1,6 @@
 name = "Attitudes"
 summary = "One local store of subjects, attitudes and drafts."
 
-# Fixture hosts for S397; replace with the three participants' publication hosts before delivery.
+# Fixture and preview hosts for S397. Other followed locations require owner.offer.
 [http]
 hosts = ["alice.example", "bob.example", "cleo.example"]

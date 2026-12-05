@@ -1,5 +1,5 @@
 /** Shared space owner controls, owned by design/TECHNICAL.md sections 6 and 8. */
-import { createSignal, For, onMount, Show } from 'solid-js';
+import { createEffect, createSignal, For, onMount, Show, untrack } from 'solid-js';
 
 type Followed = { key: string; location?: string; compromised: boolean };
 type Member = { key: string; convener: boolean; 'this-home': boolean; state: 'shared' | 'silent' | 'missing' | 'excluded'; seq?: number; seen?: number; reason?: string };
@@ -15,7 +15,7 @@ async function call<T>(name: string, args: Record<string, unknown> = {}): Promis
 
 const showReason = (reason?: string) => reason?.replaceAll('_', ' ') ?? '';
 
-export default function SharedSpaces() {
+export default function SharedSpaces(props: { changed?: number }) {
   const [followed, setFollowed] = createSignal<Followed[]>([]);
   const [spaces, setSpaces] = createSignal<SpaceInfo[]>([]);
   const [pending, setPending] = createSignal<Record<string, number>>({});
@@ -26,11 +26,17 @@ export default function SharedSpaces() {
   const [busy, setBusy] = createSignal(false);
   const [message, setMessage] = createSignal('');
 
+  const memberCounts = new Map<string, number>();
   const reload = async () => {
     const [keys, names] = await Promise.all([call<Followed[]>('owner.followed'), call<string[]>('sharing.spaces')]);
     setFollowed(keys ?? []);
     const rows = await Promise.all((names ?? []).map(space => call<SpaceInfo>('sharing.members', { space })));
     setSpaces(rows);
+    for (const row of rows) {
+      const previous = memberCounts.get(row.space);
+      memberCounts.set(row.space, row.members.length);
+      if (previous !== undefined && row.members.length > previous) void call('sharing.refresh', { space: row.space }).catch(error => setMessage(String(error)));
+    }
     const counts: Record<string, number> = {};
     for (const row of rows) {
       const access = await call<Access[]>('owner.access', { space: row.space });
@@ -39,7 +45,10 @@ export default function SharedSpaces() {
     }
     setPending(counts);
   };
-  onMount(() => { void reload().catch(error => setMessage(String(error))); });
+  onMount(() => {
+    void reload().then(() => Promise.all(spaces().map(row => call('sharing.refresh', { space: row.space })))).catch(error => setMessage(String(error)));
+  });
+  createEffect(() => { if ((props.changed ?? 0) > 0 && untrack(() => spaces().length) > 0) void reload().catch(error => setMessage(String(error))); });
   const run = async (action: () => Promise<void>) => {
     setBusy(true); setMessage('');
     try { await action(); await reload(); } catch (error) { setMessage(error instanceof Error ? showReason(error.message) : String(error)); }
@@ -53,7 +62,7 @@ export default function SharedSpaces() {
   });
   const join = () => run(async () => { const space = await call<string>('owner.join', { invite: invite().trim() }); setMessage(`Joining ${space}. Fetch its convener's batch to finish.`); setInvite(''); });
   const share = (space: string) => run(async () => { const batch = await call<{ seq: number; written: boolean }>('sharing.share', { space, changes: [] }); setMessage(`Shared batch ${batch.seq}${batch.written ? ' to the picked folder' : '; write the signed batch from Publish again'}.`); });
-  const fetchSpace = (space: string) => run(async () => { await call('sharing.refresh', { space }); setMessage('Checked members’ newest batches.'); });
+  const fetchSpace = (space: string) => run(async () => { await call('sharing.refresh', { space }); setMessage('Fetching members’ newest batches. Results appear as they arrive.'); });
   const offer = (space: string) => run(async () => {
     const chosen = file(); if (!chosen) return;
     const bytes = Array.from(new Uint8Array(await chosen.arrayBuffer()));

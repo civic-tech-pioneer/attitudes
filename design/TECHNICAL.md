@@ -554,10 +554,15 @@ kind must be an approved read of the caller (`not_granted`), as for
 `sharing.refresh(space)` reads `followed-keys.list()` once and, for each
 member other than this home, builds the URL from that key's `location`: an
 `https` URL without query or fragment, with one `/` added when it lacks
-one. A request goes out only when the location's host is one of the mod's
-`[http] hosts` (Q8); redirects are not followed; a body above 66,000 bytes
-is refused. `owner.offer(space, bytes)` hands a file in by hand and passes
-the same checks from step 1. Each candidate, in this order:
+one. It starts a `watane:host/https-stream` GET for each reachable member,
+records `fetching`, and returns; the exported `stream-sink` accepts the
+response head and body and completes the check on stream end. The stream
+reaches only hosts in the mod's `[http] hosts` (Q8); a location outside
+that list gets `host_not_allowed` and can be supplied through `owner.offer`.
+Redirects are not followed; a body above 66,000 bytes is refused. The
+stream keeps the followed trust snapshot from the `refresh` call for its
+check. `owner.offer(space, bytes)` hands a file in by hand and passes the
+same checks from step 1. Each candidate, in this order:
 
 1. The envelope parses strictly (`form`); the asker equals the space's
    asker (`asker_mismatch`).
@@ -710,10 +715,13 @@ the data plane) is needed, and watane carries no attitude (Q3).
 | sign a batch after the person's yes | `watane:host/identity-sign@0.1.0`: `own-public-key`, `sign(purpose, bytes) -> signed { asker, signature }`; message `watane/mod-sign/1` (log 4.4) | designed and built on watane `slice/S390` (P17) |
 | write the batch file | `watane:host/picked-folder@0.1.0`: `write`, `read`, `%list` in one folder watane makes for the mod (host 6.12 of `spec/design/grants/folder/SPEC.diff`) | designed (S372), to be built |
 | keys and locations of members | `watane:host/followed-keys@0.1.0`: `%list() -> list<followed-key { key, location, compromised }>` | on watane main (P16) |
-| fetch a member's file | `wasi:http/outgoing-handler` with `[http] hosts` in `mod.toml`: exact hostnames, at most 16 (pkg 4.5, host 6.8) | on watane main |
+| fetch a member's file | `watane:host/https-stream@0.1.0` with `[http] hosts` in `mod.toml`: exact hostnames, at most 16 (pkg 4.5, host 6.8) | on watane main; corrects the S396 `wasi:http` table entry to the linked runtime interface (civic-tech-pioneer/watane#438) |
 | verify Ed25519 in the logic part | `ed25519-compact`, default features off (Q7) | selected for attitudes; watane-dev 0.1.4 allowlist pending |
 
-The host interprets no batch and verifies nothing: attitudes does.
+The host interprets no batch and verifies nothing: attitudes does. The
+`https-stream` response arrives asynchronously through `stream-sink`;
+watane issue civic-tech-pioneer/watane#438 tracks the outdated `wasi:http`
+assumption in S396.
 
 ### 8.8 Previews and contract tests
 

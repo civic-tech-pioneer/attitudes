@@ -11,9 +11,9 @@ use exports::mods::attitudes::{api, owner, sharing as sharing_api};
 use mods::agent::sessions;
 use mods::attitudes::changes;
 use serde_json::{Value, json};
-use wasi::http::{outgoing_handler, types as http_types};
-use wasi::io::streams::StreamError;
-use watane::host::{caller, followed_keys, identity_sign, picked_folder, state};
+use watane::host::{
+    caller, followed_keys, https_stream, identity_sign, picked_folder, state, streams,
+};
 
 struct Mod;
 
@@ -215,7 +215,7 @@ fn shared_current(
     Ok(out)
 }
 
-fn fetch_file(location: &str, space: &str) -> Result<Vec<u8>, String> {
+fn fetch_url(location: &str, space: &str) -> Result<String, String> {
     let rest = location
         .strip_prefix("https://")
         .ok_or("host_not_allowed")?;
@@ -231,60 +231,138 @@ fn fetch_file(location: &str, space: &str) -> Result<Vec<u8>, String> {
     {
         return Err("host_not_allowed".into());
     }
-    let path = format!(
-        "/{}{}/{}",
-        base,
-        if base.is_empty() || base.ends_with('/') {
-            ""
-        } else {
-            "/"
-        },
-        batch_path(space)?
-    );
-    let request = http_types::OutgoingRequest::new(http_types::Fields::new());
-    request
-        .set_scheme(Some(&http_types::Scheme::Https))
-        .map_err(|_| "unreachable")?;
-    request
-        .set_authority(Some(host))
-        .map_err(|_| "host_not_allowed")?;
-    request
-        .set_path_with_query(Some(&path))
-        .map_err(|_| "host_not_allowed")?;
-    let future = outgoing_handler::handle(request, None).map_err(|_| "host_not_allowed")?;
-    let response = loop {
-        if let Some(result) = future.get() {
-            break result
-                .map_err(|_| "unreachable")?
-                .map_err(|_| "unreachable")?;
-        }
-        future.subscribe().block();
+    let base = base.trim_matches('/');
+    let path = if base.is_empty() {
+        format!("/{}", batch_path(space)?)
+    } else {
+        format!("/{base}/{}", batch_path(space)?)
     };
-    if matches!(response.status(), 404 | 410) {
-        return Err("not_found".into());
+    Ok(format!("https://{host}{path}"))
+}
+
+fn fetch_start(
+    location: &str,
+    space: &str,
+    key: &str,
+    trust: &[(String, bool)],
+) -> Result<(), String> {
+    let url = fetch_url(location, space)?;
+    let request = json!({"url":url,"method":"GET"}).to_string();
+    let stream = https_stream::start(&request).map_err(|error| match error {
+        watane::host::claude_types::StartError::Destination => "host_not_allowed",
+        _ => "unreachable",
+    })?;
+    let context = json!({"space":space,"author":key,"status":null,"body":[],"trust":trust});
+    state::put(
+        &format!("attitudes-fetch:{stream}"),
+        &serde_json::to_vec(&context).map_err(|_| "encode_error")?,
+    );
+    Ok(())
+}
+
+fn fetch_result(stream: &str, result: Result<(), String>) {
+    let store_key = format!("attitudes-fetch:{stream}");
+    let Some(bytes) = state::get(&store_key) else {
+        return;
+    };
+    let Ok(context) = serde_json::from_slice::<Value>(&bytes) else {
+        return;
+    };
+    let (Some(space), Some(author)) = (context["space"].as_str(), context["author"].as_str())
+    else {
+        return;
+    };
+    let outcome = result
+        .and_then(|()| match context["status"].as_u64() {
+            Some(200) => Ok(()),
+            Some(404 | 410) => Err("not_found".into()),
+            _ => Err("unreachable".into()),
+        })
+        .and_then(|()| {
+            let body = context["body"].as_array().ok_or("unreachable")?;
+            let bytes = body
+                .iter()
+                .map(|n| {
+                    n.as_u64()
+                        .and_then(|n| u8::try_from(n).ok())
+                        .ok_or("unreachable")
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let trust = serde_json::from_value::<Vec<(String, bool)>>(context["trust"].clone())
+                .map_err(|_| "unreachable")?;
+            ingest(space.into(), bytes, Some(author), &trust).map(|_| ())
+        });
+    if let Ok(mut data) = load() {
+        let code = outcome.err();
+        let held = held_file(space, author).ok().flatten().is_some();
+        let state_name = match code.as_deref() {
+            None => "shared",
+            Some("compromised" | "equivocation") => "excluded",
+            Some(_) if held => "silent",
+            Some(_) => "missing",
+        };
+        data["shared_spaces"][space]["last_check"][author] =
+            json!({"state":state_name,"reason":code,"seen":seen_ms()});
+        let _ = save(&data);
+        if code.is_some() {
+            changes::changed();
+        }
     }
-    if response.status() != 200 {
-        return Err("unreachable".into());
-    }
-    let body = response.consume().map_err(|_| "unreachable")?;
-    let stream = body.stream().map_err(|_| "unreachable")?;
-    let mut bytes = Vec::new();
-    loop {
-        match stream.blocking_read(66_001) {
-            Ok(chunk) => {
-                if chunk.is_empty() {
+    state::put(&store_key, &[]);
+}
+
+impl exports::watane::host::stream_sink::Guest for Mod {
+    fn items(s: String, items: Vec<streams::Item>) -> streams::SinkOutcome {
+        let store_key = format!("attitudes-fetch:{s}");
+        let Some(bytes) = state::get(&store_key) else {
+            return streams::SinkOutcome::Taken;
+        };
+        let Ok(mut context) = serde_json::from_slice::<Value>(&bytes) else {
+            return streams::SinkOutcome::Taken;
+        };
+        for item in items {
+            if item.seq == 1 {
+                let Ok(head) = serde_json::from_slice::<Value>(&item.body) else {
+                    context["error"] = json!("unreachable");
+                    break;
+                };
+                context["status"] = head["status"].clone();
+            } else {
+                let Some(body) = context["body"].as_array_mut() else {
+                    break;
+                };
+                if body.len() + item.body.len() > 66_000 {
+                    context["error"] = json!("too_large");
+                    streams::cancel(&s);
                     break;
                 }
-                bytes.extend_from_slice(&chunk);
-                if bytes.len() > 66_000 {
-                    return Err("too_large".into());
-                }
+                body.extend(item.body.into_iter().map(|byte| json!(byte)));
             }
-            Err(StreamError::Closed) => break,
-            Err(_) => return Err("unreachable".into()),
         }
+        if let Ok(encoded) = serde_json::to_vec(&context) {
+            state::put(&store_key, &encoded);
+        }
+        streams::SinkOutcome::Taken
     }
-    Ok(bytes)
+    fn ended(s: String, outcome: streams::Outcome) {
+        let store_key = format!("attitudes-fetch:{s}");
+        let error = state::get(&store_key)
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .and_then(|v| v["error"].as_str().map(str::to_string));
+        let result = if let Some(error) = error {
+            Err(if error == "too_large" {
+                "too_large"
+            } else {
+                "unreachable"
+            }
+            .into())
+        } else if matches!(outcome, streams::Outcome::Closed) {
+            Ok(())
+        } else {
+            Err("unreachable".into())
+        };
+        fetch_result(&s, result);
+    }
 }
 
 fn ingest(
@@ -299,7 +377,11 @@ fn ingest(
     let candidate = sharing::decode_payload(&file.payload).map_err(str::to_string)?;
     let author = &candidate.author;
     let own = meta["own_key"].as_str().ok_or("corrupt_store")?;
-    let members = access_list_or_empty(&meta["members"])?;
+    let mut members = access_list_or_empty(&meta["members"])?;
+    let convener = owned(&meta, "convener")?;
+    if !members.contains(&convener) {
+        members.push(convener);
+    }
     let prior = held_file(&space, author)?;
     let held = prior
         .as_ref()
@@ -1786,53 +1868,47 @@ impl sharing_api::Guest for Mod {
             .iter()
             .map(|entry| (entry.key.clone(), entry.compromised))
             .collect::<Vec<_>>();
-        let mut visited = std::collections::BTreeSet::new();
+        let meta = shared_meta(&data, &space)?;
+        let mut keys = vec![owned(&meta, "convener")?];
+        keys.extend(access_list_or_empty(&meta["members"])?);
+        let own = owned(&meta, "own_key")?;
         let mut outcomes = Vec::new();
-        for _ in 0..2 {
-            let meta = shared_meta(&load()?, &space)?;
-            let mut keys = vec![owned(&meta, "convener")?];
-            keys.extend(access_list_or_empty(&meta["members"])?);
-            let own = owned(&meta, "own_key")?;
-            for key in keys {
-                if key == own || !visited.insert(key.clone()) {
-                    continue;
-                }
-                let outcome = if let Some(entry) = followed.iter().find(|entry| entry.key == key) {
-                    if entry.compromised {
-                        Err("compromised".into())
-                    } else if let Some(location) = &entry.location {
-                        fetch_file(location, &space)
-                            .and_then(|bytes| ingest(space.clone(), bytes, Some(&key), &trust))
-                    } else {
-                        Err("no_location".into())
-                    }
-                } else {
-                    Err("not_followed".into())
-                };
-                outcomes.push((key, outcome));
+        for key in keys {
+            if key == own {
+                continue;
             }
+            let outcome = if let Some(entry) = followed.iter().find(|entry| entry.key == key) {
+                if entry.compromised {
+                    Err("compromised".into())
+                } else if let Some(location) = &entry.location {
+                    fetch_start(location, &space, &key, &trust)
+                } else {
+                    Err("no_location".into())
+                }
+            } else {
+                Err("not_followed".into())
+            };
+            outcomes.push((key, outcome));
         }
         let mut data = load()?;
         for (key, outcome) in outcomes {
-            if outcome.is_ok()
-                || outcome
-                    .as_ref()
-                    .err()
-                    .is_some_and(|code| code == "unchanged")
-            {
-                data["shared_spaces"][&space]["last_check"][&key]["state"] = json!("shared");
-                data["shared_spaces"][&space]["last_check"][&key]["reason"] = json!(null);
-            } else if let Err(code) = outcome {
-                let state = if code == "equivocation" || code == "compromised" {
-                    "excluded"
-                } else if held_file(&space, &key)?.is_some() {
-                    "silent"
-                } else {
-                    "missing"
-                };
-                data["shared_spaces"][&space]["last_check"][&key]["state"] = json!(state);
-                data["shared_spaces"][&space]["last_check"][&key]["reason"] = json!(code);
+            let code = outcome.err();
+            if code.is_none() {
+                data["shared_spaces"][&space]["last_check"][&key]["reason"] = json!("fetching");
+                continue;
             }
+            let Some(code) = code else {
+                continue;
+            };
+            let state = if code == "compromised" {
+                "excluded"
+            } else if held_file(&space, &key)?.is_some() {
+                "silent"
+            } else {
+                "missing"
+            };
+            data["shared_spaces"][&space]["last_check"][&key] =
+                json!({"state":state,"reason":code,"seen":seen_ms()});
         }
         save(&data)?;
         member_info(&space, &shared_meta(&data, &space)?)
@@ -2046,6 +2122,28 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn f_shr_5_followed_location_derives_only_https_batch_url() {
+        let space = "shared:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.00112233445566778899aabbccddeeff";
+        let url = fetch_url("https://alice.example/demo/", space).expect("url");
+        assert_eq!(
+            url,
+            format!(
+                "https://alice.example/demo/{}",
+                batch_path(space).expect("path")
+            )
+        );
+        for location in [
+            "http://alice.example/",
+            "https://alice.example:444/",
+            "https://a@alice.example/",
+            "https://alice.example/?q=1",
+            "https://alice.example/#frag",
+        ] {
+            assert_eq!(fetch_url(location, space), Err("host_not_allowed".into()));
+        }
+    }
 
     fn recording<'a>(
         store: &'a BTreeMap<String, Vec<u8>>,
