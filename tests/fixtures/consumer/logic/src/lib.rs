@@ -2,7 +2,7 @@
 #![expect(unsafe_code, reason = "wit-bindgen generates component ABI exports")]
 wit_bindgen::generate!({ path: "../wit", world: "attitudes-consumer", generate_all });
 use exports::mods::attitudes_consumer::probe::Guest;
-use mods::attitudes::api;
+use mods::attitudes::{api, sharing};
 use watane::host::state;
 impl exports::mods::attitudes::changes::Guest for Consumer {
     fn changed() {
@@ -22,6 +22,54 @@ const SCORE: &str = "local/attitudes-consumer#rating.score";
 const WORK: &str = "local/attitudes-consumer#rating.todo";
 const SPACE: &str = "s236-conformance";
 impl Guest for Consumer {
+    fn c10_spaces() -> Vec<String> {
+        sharing::spaces().unwrap_or_else(|code| vec![format!("error:{code}")])
+    }
+    fn c10_pending(space: String, kinds: Vec<String>) -> Vec<String> {
+        match sharing::pending(&space, &kinds) {
+            Ok(rows) => rows
+                .into_iter()
+                .map(|row| {
+                    format!(
+                        "{}:{}:{}",
+                        row.subject,
+                        row.kind,
+                        row.value.first().copied().unwrap_or(0)
+                    )
+                })
+                .collect(),
+            Err(code) => vec![format!("error:{code}")],
+        }
+    }
+    fn c10_current(space: String, kinds: Vec<String>) -> Vec<String> {
+        match api::current(&space, &kinds, None) {
+            Ok(rows) => rows
+                .into_iter()
+                .map(|row| {
+                    format!(
+                        "{}:{}:{}",
+                        row.subject,
+                        row.kind,
+                        row.value.first().copied().unwrap_or(0)
+                    )
+                })
+                .collect(),
+            Err(code) => vec![format!("error:{code}")],
+        }
+    }
+    fn c10_share(space: String, subject: String, kind: String, value: Vec<u8>) -> String {
+        let changes = vec![sharing::ShareChange::State(sharing::ShareStatement {
+            subject,
+            kind,
+            value,
+            basis: "opinion".into(),
+            source: "consumer C10 probe".into(),
+        })];
+        match sharing::share(&space, &changes) {
+            Ok(batch) => format!("ok:{}:{}:{}", batch.seq, batch.bytes, batch.written),
+            Err(code) => format!("error:{code}"),
+        }
+    }
     fn ping() -> bool {
         true
     }

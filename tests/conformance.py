@@ -69,6 +69,15 @@ def main():
         assert mcp(preview, 'denial-code', {'space': SPACE}) == 'not_granted'
         rows = page(preview, 'owner.access', {'space': SPACE})
         assert len(rows) == 1 and rows[0]['identity'] == IDENTITY and not rows[0]['approved-reads']
+        # C10 capability calls use the same per-kind approval boundary as C1 reads.
+        assert mcp(preview, 'c10-spaces') == []
+        assert mcp(preview, 'c10-pending', {'space': SPACE, 'kinds': [SCORE]}) == ['error:not_granted']
+        assert mcp(preview, 'c10-current', {'space': SPACE, 'kinds': [SCORE]}) == ['error:not_granted']
+        approve(preview, SPACE, [ITEM], [ITEM])
+        assert mcp(preview, 'c10-current', {'space': SPACE, 'kinds': [ITEM]}) == []
+        assert mcp(preview, 'c10-current', {'space': SPACE, 'kinds': [SCORE]}) == ['error:not_granted']
+        assert mcp(preview, 'c10-pending', {'space': SPACE, 'kinds': [SCORE]}) == ['error:not_granted']
+        assert mcp(preview, 'c10-share', {'space': SPACE, 'subject': subject, 'kind': SCORE, 'value': [1]}) == 'error:not_shared'
         approve(preview, SPACE, [ITEM, COMPARE, SCORE, WORK], [ITEM, COMPARE, SCORE, WORK])
         # F-ATT-5: the provider rejects an unknown basis; the consumer also checks stored bases.
         assert mcp(preview, 'voice-refusals', {'space': SPACE, 'subject': subject}) == ['invalid_voice'] * 4 + ['invalid_basis']

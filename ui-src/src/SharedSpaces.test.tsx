@@ -1,0 +1,97 @@
+/** Shared space owner journey checks, owned by design/TECHNICAL.md 8 and 6. */
+// @vitest-environment jsdom
+import { afterEach, expect, test, vi } from 'vitest';
+import { render } from 'solid-js/web';
+import SharedSpaces from './SharedSpaces';
+
+afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); });
+
+test('ac1_F_SAF_3_public_warning_precedes_first_share', async () => {
+  window.watane = { call: async name => ({ ok: name === 'owner.followed' ? [{ key: 'bob', compromised: false }] : [] }), on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <SharedSpaces />, host);
+  await vi.waitFor(() => expect(host.textContent).toContain('bob'));
+  expect(host.textContent).toContain('A shared space is public');
+  expect(host.textContent).toContain('Make and share');
+  dispose();
+});
+
+test('ac2_F_SHR_1_create_passes_selected_followed_key_and_nonce', async () => {
+  const calls: { name: string; args: unknown }[] = [];
+  window.watane = { call: async (name, args) => { calls.push({ name, args }); return { ok: name === 'owner.followed' ? [{ key: 'bob', compromised: false }] : name === 'sharing.spaces' ? [] : 'shared:alice.00112233445566778899aabbccddeeff' }; }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <SharedSpaces />, host);
+  await vi.waitFor(() => expect(host.textContent).toContain('bob'));
+  const title = host.querySelector('#shared-title') as HTMLInputElement;
+  title.value = 'Q1 backlog'; title.dispatchEvent(new Event('input', { bubbles: true }));
+  (host.querySelector('input[type=checkbox]') as HTMLInputElement).click();
+  (Array.from(host.querySelectorAll('button')).find(button => button.textContent === 'Make and share') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(calls.some(call => call.name === 'owner.create-shared')).toBe(true));
+  const call = calls.find(call => call.name === 'owner.create-shared')?.args as { title: string; nonce: string; members: string[] };
+  expect(call.title).toBe('Q1 backlog'); expect(call.members).toEqual(['bob']); expect(call.nonce).toMatch(/^[a-f0-9]{32}$/);
+  dispose();
+});
+
+test('f_shr_5_and_7_refresh_on_load_and_show_stream_result_on_change', async () => {
+  const calls: string[] = [];
+  let status = 'fetching';
+  const space = 'shared:alice.00112233445566778899aabbccddeeff';
+  window.watane = { call: async name => {
+    calls.push(name);
+    if (name === 'owner.followed') return { ok: [] };
+    if (name === 'sharing.spaces') return { ok: [space] };
+    if (name === 'sharing.members') return { ok: { space, title: 'Q1', convener: 'alice', joined: true, members: [{ key: 'bob', convener: false, 'this-home': false, state: 'missing', reason: status }] } };
+    if (name === 'owner.access') return { ok: [] };
+    return { ok: null };
+  }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const { createSignal } = await import('solid-js');
+  const [changed, setChanged] = createSignal(0);
+  const dispose = render(() => <SharedSpaces changed={changed()} />, host);
+  await vi.waitFor(() => expect(calls).toContain('sharing.refresh'));
+  status = 'host_not_allowed'; setChanged(1);
+  await vi.waitFor(() => expect(host.textContent).toContain('This web address is not allowed; give a batch file instead'));
+  dispose();
+});
+
+test('write file again publishes the held batch without sharing again', async () => {
+  const space = 'shared:alice.00112233445566778899aabbccddeeff';
+  const calls: string[] = [];
+  window.watane = { call: async name => {
+    calls.push(name);
+    if (name === 'owner.followed' || name === 'owner.access') return { ok: [] };
+    if (name === 'sharing.spaces') return { ok: [space] };
+    if (name === 'sharing.members') return { ok: { space, title: 'Q1', convener: 'alice', joined: true, members: [] } };
+    if (name === 'owner.publish') return { ok: { seq: 2, written: true } };
+    return { ok: null };
+  }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <SharedSpaces />, host);
+  const button = await vi.waitFor(() => {
+    const found = Array.from(host.querySelectorAll('button')).find(item => item.textContent === 'Write file again');
+    expect(found).toBeTruthy(); return found as HTMLButtonElement;
+  });
+  button.click();
+  await vi.waitFor(() => expect(host.textContent).toContain('Wrote batch 2 to the picked folder.'));
+  expect(calls).toContain('owner.publish');
+  expect(calls).not.toContain('sharing.share');
+  dispose();
+});
+
+test('preview explains that sharing needs a watane identity', async () => {
+  window.watane = { call: async name => {
+    if (name === 'owner.followed') return { ok: [{ key: 'bob', compromised: false }] };
+    if (name === 'sharing.spaces') return { ok: [] };
+    if (name === 'owner.create-shared') return { err: 'no_identity' };
+    return { ok: null };
+  }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <SharedSpaces />, host);
+  await vi.waitFor(() => expect(host.textContent).toContain('bob'));
+  const title = host.querySelector('#shared-title') as HTMLInputElement;
+  title.value = 'Q1'; title.dispatchEvent(new Event('input', { bubbles: true }));
+  (host.querySelector('input[type=checkbox]') as HTMLInputElement).click();
+  (Array.from(host.querySelectorAll('button')).find(button => button.textContent === 'Make and share') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(host.textContent).toContain('Sharing needs your watane identity.'));
+  dispose();
+});

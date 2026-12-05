@@ -17,9 +17,14 @@ interface probe {
   relay: func(space: string, item: string, request: string) -> string;
   replay: func(space: string, name: string, item: string) -> string;
   make-item: func(space: string) -> string;
+  c10-spaces: func() -> list<string>;
+  c10-pending: func(space: string, kinds: list<string>) -> list<string>;
+  c10-current: func(space: string, kinds: list<string>) -> list<string>;
+  c10-share: func(space: string, subject: string, kind: string, value: list<u8>) -> string;
 }
 world attitudes-consumer {
   import mods:attitudes/api@0.1.0;
+  import mods:attitudes/sharing@0.1.0;
   import watane:host/state@0.1.0;
   export probe;
   export mods:attitudes/changes@0.1.0;

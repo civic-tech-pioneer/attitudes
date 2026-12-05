@@ -75,7 +75,62 @@ interface api {
   claims: func(space: string) -> result<list<claim-record>, string>;
 }
 
+interface sharing {
+  use api.{attitude};
+  enum member-state { shared, silent, missing, excluded }
+  record member {
+    key: string,
+    convener: bool,
+    this-home: bool,
+    state: member-state,
+    seq: option<u64>,
+    seen: option<u64>,
+    reason: option<string>,
+  }
+  record space-info {
+    space: string,
+    title: string,
+    convener: string,
+    asker: option<string>,
+    joined: bool,
+    members: list<member>,
+  }
+  record share-statement {
+    subject: string,
+    kind: string,
+    value: list<u8>,
+    basis: string,
+    source: string,
+  }
+  record share-target {
+    subject: string,
+    kind: string,
+  }
+  variant share-change {
+    state(share-statement),
+    retract(share-target),
+  }
+  record shared-batch {
+    seq: u64,
+    bytes: u32,
+    written: bool,
+  }
+  spaces: func() -> result<list<string>, string>;
+  members: func(space: string) -> result<space-info, string>;
+  refresh: func(space: string) -> result<space-info, string>;
+  pending: func(space: string, kinds: list<string>) -> result<list<attitude>, string>;
+  share: func(space: string, changes: list<share-change>) -> result<shared-batch, string>;
+}
+
 interface owner {
+  use sharing.{shared-batch};
+  record followed-key { key: string, location: option<string>, compromised: bool }
+  followed: func() -> result<list<followed-key>, string>;
+  create-shared: func(title: string, nonce: string, members: list<string>) -> result<string, string>;
+  invite: func(space: string, members: list<string>) -> result<shared-batch, string>;
+  join: func(invite: string) -> result<string, string>;
+  offer: func(space: string, bytes: list<u8>) -> result<string, string>;
+  publish: func(space: string) -> result<shared-batch, string>;
   retract: func(space: string, id: string) -> result<_, string>;
   enable-role: func(space: string, identity: string, name: string, enabled: bool) -> result<_, string>;
   demo-space: func(space: string, enabled: bool) -> result<_, string>;

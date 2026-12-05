@@ -3,8 +3,15 @@ package mods:attitudes@0.1.0;
 world attitudes {
   import watane:host/state@0.1.0;
   import watane:host/caller@0.1.0;
+  import watane:host/identity-sign@0.1.0;
+  import watane:host/followed-keys@0.1.0;
+  import watane:host/picked-folder@0.1.0;
+  import watane:host/https-stream@0.1.0;
+  import watane:host/streams@0.1.0;
+  export watane:host/stream-sink@0.1.0;
   import mods:agent/sessions@0.1.0;
   import changes;
   export api;
+  export sharing;
   export owner;
 }

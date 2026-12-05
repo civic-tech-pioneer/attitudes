@@ -47,6 +47,7 @@ if [ -f wit/world.wit ]; then
   step python3 tests/role_mock.py
   step python3 tests/regress_s329_r4.py
   step python3 tests/regress_s340.py
+  step python3 tests/regress_s397_c10.py
   if [ -d "$NODE_MODULES_TEMP/node_modules" ]; then mv "$NODE_MODULES_TEMP/node_modules" ui-src/node_modules; fi
 fi
 if [ -f ui-src/package.json ]; then
