@@ -18,18 +18,10 @@ Contracts, verbatim. C9 (watane provides, attitudes consumes): "Need-level only,
 - spec-check: not run before this sketch (the slice's output is the spec diff; the reviewer checks it against the chain, as for watane's S372).
 - Leaves out: leaves, removals, re-invites, lenses over remote authors, agent voices in a shared space (Q2), any rating code (P20 waits on P18).
 
-### S394 attitudes: approve what a mod asked for in one click, and S387 polish (upkeep lane; #105, #104)
-Sketched 2026-12-05 11:40 UTC by Deputy Rock. Builder Claude (rule 3: S392, S393 Codex), reviewer Codex. Upkeep: exempt from the size rule; no spec-check (no requirement changes). Protects: core (1), polish (2, 3).
-1. core: on the Attitudes page, a mod's request can be granted in one click: "Approve all requested" grants exactly the kinds that mod requested and no other; the per-kind boxes stay for a partial grant; nothing is granted before the click. Seen by the human on 2026-12-05: local/deliberation's 16 kinds took 16 ticks (#105).
-2. polish: the worklist guidance has its test; the old "Enter an item ID" line hides when the hint shows, and the hint shows only when a listed role's item kind matches the typed id; the offline scanner test asserts "remote reference" in stderr (#104 P1.1 to P1.3).
-3. polish: design/TECHNICAL.md: the offline heuristic note moves to section 10 beside F-SAF, without the false "aborts every non-local request" (WebSockets); R2.1 gets a unique id citing W6.4; the accepted R1.1 (static scan shapes) and R1.2 (WebSocket not checked by the runtime replay) are recorded there, or R1.2 fixed cheaply with page.on('websocket') (#104 P1.4, P1.5).
-- Touches: ui-src/src (App, the grant view, tests), ui/ (built), tests/ (offline scanner test, role mock), design/TECHNICAL.md. Not the shared kit's files, so the kit copies in other projects stay in sync. Interfaces: none change (the grant is the existing call, once per kind or in one batch of the same calls). Fixes #105, #104.
-- `deputy compares` the Attitudes approval view at 375 and 1280 px against main.
-
-
 ## Done
 
 ## Deputy decisions
+- 2026-12-05 (Deputy Scissors) S394 r1: accepted the test-proof risk at tests/role_mock.py:144 (any WebSocket constructor error passes as a CSP refusal; real-host replay passed) -> #110; approval view compared with main at 375/1280: one extra wrapped row at 375, just as good. undo: #110.
 - 2026-12-05 Paper, S387: accepted R1.1 (static offline scan misses more URL shapes; same class as S384 R2.2) and R1.2 (runtime replay does not see WebSockets; attacker outside the threat model; nothing ships); user-sim rejection rested on R1.1; merged; polish #104.
 
 - 2026-12-05 (Deputy Scissors) S384: sketched as a design-first slice under the size rule, on a Sonnet survey instead of a full spec-check (no Codex confirm). Undo: cheap (docs, kit, tests).
