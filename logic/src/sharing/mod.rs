@@ -42,8 +42,81 @@ pub struct File {
     pub payload: Vec<u8>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Held<'a> {
+    pub batch: &'a Batch,
+    pub bytes: &'a [u8],
+}
+
+/// Checks a candidate before any store mutation. `expected_author` is set
+/// only for a fetch; an offered file may name any roster member.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "ordered 8.4 checks need the candidate and its trust context"
+)]
+pub fn check_candidate(
+    space: &str,
+    asker: Option<&str>,
+    own_key: &str,
+    expected_author: Option<&str>,
+    members: &[String],
+    followed: &[(String, bool)],
+    held: Option<Held<'_>>,
+    bytes: &[u8],
+) -> Result<Batch, &'static str> {
+    let file = decode_file(bytes)?;
+    if asker.is_some_and(|known| known != file.asker) {
+        return Err("asker_mismatch");
+    }
+    let batch = decode_payload(&file.payload)?;
+    if batch.space != space {
+        return Err("foreign_space");
+    }
+    if let Some(expected) = expected_author {
+        if batch.author != expected {
+            return Err("wrong_author");
+        }
+    } else if batch.author != own_key && !members.contains(&batch.author) {
+        return Err("not_member");
+    }
+    if batch.author != own_key {
+        let (_, compromised) = followed
+            .iter()
+            .find(|(key, _)| key == &batch.author)
+            .ok_or("not_followed")?;
+        if *compromised {
+            return Err("compromised");
+        }
+    }
+    verify(&batch.author, &file.asker, &file.payload, &file.signature)?;
+    if batch.author != own_key && !members.contains(&batch.author) {
+        return Err("not_member");
+    }
+    if let Some(previous) = &held {
+        if let (Some((_, former)), Some((_, current))) = (&previous.batch.roster, &batch.roster)
+            && former.iter().any(|key| !current.contains(key))
+        {
+            return Err("roster_shrunk");
+        }
+        if batch.seq < previous.batch.seq {
+            return Err("stale");
+        }
+        if batch.seq == previous.batch.seq {
+            return if bytes == previous.bytes {
+                Err("unchanged")
+            } else {
+                Err("equivocation")
+            };
+        }
+    }
+    Ok(batch)
+}
+
 fn push_str(out: &mut Vec<u8>, value: &str) -> Result<(), &'static str> {
-    if value.chars().any(|character| character.is_control()) {
+    if value
+        .chars()
+        .any(|character| character.is_control() || crate::access::format_character(character))
+    {
         return Err("form");
     }
     let len = u16::try_from(value.len()).map_err(|_| "form")?;
@@ -63,12 +136,18 @@ pub fn encode_payload(batch: &Batch) -> Result<Vec<u8>, &'static str> {
     if batch.seq == 0 || decode_key(&batch.author).is_err() || !batch.space.starts_with("shared:") {
         return Err("form");
     }
-    let convener = batch
+    let (convener, nonce) = batch
         .space
         .strip_prefix("shared:")
         .and_then(|s| s.split_once('.'))
-        .ok_or("form")?
-        .0;
+        .ok_or("form")?;
+    if nonce.len() != 32
+        || !nonce
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err("form");
+    }
     if decode_key(convener).is_err() || batch.roster.is_some() != (batch.author == convener) {
         return Err("form");
     }
@@ -187,7 +266,10 @@ impl<'a> Reader<'a> {
     fn string(&mut self) -> Result<String, &'static str> {
         let len = usize::from(self.u16()?);
         let string = std::str::from_utf8(self.take(len)?).map_err(|_| "form")?;
-        if string.chars().any(|c| c.is_control()) {
+        if string
+            .chars()
+            .any(|c| c.is_control() || crate::access::format_character(c))
+        {
             return Err("form");
         }
         Ok(string.to_string())
@@ -421,6 +503,68 @@ mod tests {
         let bytes = encode_file(&file).expect("file");
         assert_eq!(bytes.len(), 399);
         assert_eq!(decode_file(&bytes), Ok(file));
+    }
+
+    #[test]
+    fn ac4_candidate_rejects_forgery_and_replay() {
+        let seed = [
+            0x9d, 0x61, 0xb1, 0x9d, 0xef, 0xfd, 0x5a, 0x60, 0xba, 0x84, 0x4a, 0xf4, 0x92, 0xec,
+            0x2c, 0xc4, 0x44, 0x49, 0xc5, 0x69, 0x7b, 0x32, 0x69, 0x19, 0x70, 0x3b, 0xac, 0x03,
+            0x1c, 0xae, 0x7f, 0x60,
+        ];
+        let pair = ed25519_compact::KeyPair::from_seed(ed25519_compact::Seed::new(seed));
+        let own = encode_key(pair.pk.as_ref());
+        let alice = "8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy";
+        let space = format!("shared:{alice}.00112233445566778899aabbccddeeff");
+        let batch = Batch {
+            space: space.clone(),
+            author: own.clone(),
+            seq: 1,
+            roster: None,
+            subjects: vec![],
+            attitudes: vec![],
+        };
+        let payload = encode_payload(&batch).expect("payload");
+        let signature = pair.sk.sign(
+            signed_message("local/attitudes", &payload).expect("message"),
+            None,
+        );
+        let bytes = encode_file(&File {
+            asker: "local/attitudes".into(),
+            signature: signature.as_ref().to_vec(),
+            payload,
+        })
+        .expect("file");
+        let members = vec![own.clone()];
+        let followed = vec![(own.clone(), false)];
+        let check = |candidate: &[u8], held| {
+            check_candidate(
+                &space,
+                Some("local/attitudes"),
+                alice,
+                None,
+                &members,
+                &followed,
+                held,
+                candidate,
+            )
+        };
+        assert_eq!(check(&bytes, None), Ok(batch.clone()));
+        assert_eq!(
+            check(
+                &bytes,
+                Some(Held {
+                    batch: &batch,
+                    bytes: &bytes
+                })
+            ),
+            Err("unchanged")
+        );
+        let mut forged = bytes.clone();
+        // Flip a signature byte while keeping the envelope and payload valid.
+        let signature_start = b"attitudes-batch/1\n".len() + 2 + "local/attitudes".len();
+        forged[signature_start] ^= 1;
+        assert_eq!(check(&forged, None), Err("bad_signature"));
     }
 
     #[test]
