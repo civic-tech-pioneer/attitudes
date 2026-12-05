@@ -575,6 +575,58 @@ mod tests {
     }
 
     #[test]
+    fn f_shr_7_trust_and_expected_author_refuse_before_storing() {
+        let alice = "8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy";
+        let bob = "47pjoycnsrfmxikm95jh13y88e8qnhzu5kungjpxyepgt7a8krpy";
+        let cleo = "9teh5dundno48dprx5eyrc8omyrbp5euze3o8mn77qetk1rooy1o";
+        let space = format!("shared:{alice}.00112233445566778899aabbccddeeff");
+        let members: Vec<String> = vec![alice.into(), bob.into(), cleo.into()];
+        let held_bytes = goldens::MEMBER_1;
+        let held_batch =
+            decode_payload(&decode_file(held_bytes).expect("file").payload).expect("batch");
+        let check = |expected: Option<&str>, followed: &[(String, bool)]| {
+            check_candidate(
+                &space,
+                Some("local/attitudes"),
+                cleo,
+                expected,
+                &members,
+                followed,
+                Some(Held {
+                    batch: &held_batch,
+                    bytes: held_bytes,
+                }),
+                goldens::MEMBER_2,
+            )
+        };
+        let trusted = vec![(alice.to_string(), false), (bob.to_string(), false)];
+        assert!(check(None, &trusted).is_ok());
+        assert_eq!(check(Some(cleo), &trusted), Err("wrong_author"));
+        assert_eq!(
+            check(None, &[(alice.to_string(), false)]),
+            Err("not_followed")
+        );
+        assert_eq!(
+            check(None, &[(alice.to_string(), false), (bob.to_string(), true)]),
+            Err("compromised")
+        );
+        let roster_less: Vec<String> = vec![alice.into(), cleo.into()];
+        assert_eq!(
+            check_candidate(
+                &space,
+                Some("local/attitudes"),
+                cleo,
+                Some(bob),
+                &roster_less,
+                &trusted,
+                None,
+                goldens::MEMBER_2
+            ),
+            Err("not_member")
+        );
+    }
+
+    #[test]
     fn ac3_snapshot_form_roundtrips_and_rejects_trailing_bytes() {
         let alice = "8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy";
         let bob = "47pjoycnsrfmxikm95jh13y88e8qnhzu5kungjpxyepgt7a8krpy";
