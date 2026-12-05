@@ -1,0 +1,50 @@
+{
+  "fakes": {
+    "watane:host/identity-sign": {
+      "own-public-key": {
+        "ok": "8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy"
+      },
+      "sign": {
+        "err": "refused"
+      }
+    },
+    "watane:host/followed-keys": {
+      "list": {
+        "ok": [
+          {
+            "key": "47pjoycnsrfmxikm95jh13y88e8qnhzu5kungjpxyepgt7a8krpy",
+            "location": null,
+            "compromised": false
+          },
+          {
+            "key": "9teh5dundno48dprx5eyrc8omyrbp5euze3o8mn77qetk1rooy1o",
+            "location": null,
+            "compromised": false
+          }
+        ]
+      }
+    }
+  },
+  "steps": [
+    {
+      "call": "owner.create-shared",
+      "args": {
+        "title": "Q1 backlog",
+        "nonce": "00112233445566778899aabbccddeeff",
+        "members": [
+          "47pjoycnsrfmxikm95jh13y88e8qnhzu5kungjpxyepgt7a8krpy",
+          "9teh5dundno48dprx5eyrc8omyrbp5euze3o8mn77qetk1rooy1o"
+        ]
+      },
+      "returns": {
+        "err": "refused"
+      }
+    },
+    {
+      "call": "sharing.spaces",
+      "returns": {
+        "ok": []
+      }
+    }
+  ]
+}

@@ -320,8 +320,6 @@ fn ingest(
         let (title, roster) = checked.roster.as_ref().ok_or("form")?;
         data["shared_spaces"][&space]["title"] = json!(title);
         data["shared_spaces"][&space]["members"] = json!(roster);
-        data["shared_spaces"][&space]["last_check"][own] =
-            json!({"state":"shared","reason":null,"seen":seen_ms()});
         data["shared_spaces"][&space]["asker"] = json!(file.asker);
         if roster.contains(&own.to_string()) {
             data["shared_spaces"][&space]["joined"] = json!(true);
@@ -475,6 +473,9 @@ fn role_attitude(
     let kind = str_field(role, "output_kind")?.to_string();
     let basis = str_field(role, "basis")?.to_string();
     let mode = str_field(role, "mode")?;
+    if space.starts_with("shared:") && mode == "stated" {
+        return Err("agent_voice_not_shared".into());
+    }
     require_role_grants(data, identity, space, role)?;
     if !array(data, "subjects")?
         .iter()
@@ -1459,6 +1460,8 @@ impl owner::Guest for Mod {
         };
         let bytes = sign_batch(&batch)?;
         data["shared_spaces"][&space]["members"] = json!(roster);
+        data["shared_spaces"][&space]["last_check"][own] =
+            json!({"state":"shared","reason":null,"seen":seen_ms()});
         state::put(&batch_key(&space, own), &bytes);
         save(&data)?;
         let written = publish_bytes(&space, &bytes);

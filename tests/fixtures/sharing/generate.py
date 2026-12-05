@@ -48,6 +48,7 @@ def batch(author, seq, roster=None, subjects=(), attitudes=(), space=SPACE, sign
 
 CONVENER = batch('alice', 1, ('Q1 backlog', sorted([KEYS['bob'], KEYS['cleo']])),
     [(SUBJECT, 'local/rating#rating.item', 'Ship weekly', '', [], 'local/rating')])
+CONVENER_EMPTY = batch('alice', 1, ('Q1 backlog', sorted([KEYS['bob'], KEYS['cleo']])))
 MEMBER = batch('bob', 1, attitudes=[('self', SUBJECT, 'local/rating#rating.score', b'\x07', 0, 'local/rating', '')])
 MEMBER2 = batch('bob', 2, attitudes=[('self', SUBJECT, 'local/rating#rating.score', b'\x08', 0, 'local/rating', '')])
 OTHER_SPACE = batch('bob', 1, attitudes=[('self', SUBJECT, 'local/rating#rating.score', b'\x07', 0, 'local/rating', '')], space=SPACE[:-1] + '0')
@@ -62,7 +63,7 @@ FLIPPED = (MEMBER[0], MEMBER[1], MEMBER[2][:35] + bytes([MEMBER[2][35] ^ 1]) + M
 if __name__ == '__main__':
     assert KEYS['bob'] == '47pjoycnsrfmxikm95jh13y88e8qnhzu5kungjpxyepgt7a8krpy'
     assert KEYS['alice'] == '8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy'
-    cases = [('convener-1', CONVENER), ('convener-2', CONVENER2), ('convener-2-shrunk', CONVENER2_SHRUNK), ('member-1', MEMBER), ('member-2', MEMBER2), ('member-1-flipped', FLIPPED), ('member-1-other-space', OTHER_SPACE), ('member-1-as-cleo', AS_CLEO), ('member-1-equivocal', EQUIVOCAL), ('member-1-asker', OTHER_ASKER), ('stranger-1', STRANGER), ('member-1-noncanonical', NONCANONICAL)]
+    cases = [('convener-1', CONVENER), ('convener-empty', CONVENER_EMPTY), ('convener-2', CONVENER2), ('convener-2-shrunk', CONVENER2_SHRUNK), ('member-1', MEMBER), ('member-2', MEMBER2), ('member-1-flipped', FLIPPED), ('member-1-other-space', OTHER_SPACE), ('member-1-as-cleo', AS_CLEO), ('member-1-equivocal', EQUIVOCAL), ('member-1-asker', OTHER_ASKER), ('stranger-1', STRANGER), ('member-1-noncanonical', NONCANONICAL)]
     for name, (payload, signature, file) in cases:
         (OUT / f'{name}.batch').write_bytes(file)
         print(name, len(payload), len(file), signature.hex())
