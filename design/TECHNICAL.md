@@ -162,7 +162,7 @@ remains labelled `recorded`.
 
 ## 6. Pages
 
-### Worklist pattern (S384 design)
+### Worklist pattern
 
 Each capability owns its worklist aggregate; attitudes owns the claim store,
 not a worklist. A capability page keeps its list visible beside the active
@@ -176,16 +176,23 @@ lapses. A failed claim leaves the row visible and reports the error beside it.
 Roles skip active claims and still require participant enablement and grants.
 This realizes F-WRK-2, F-WRK-3, F-WRK-4 and F-SHW-5.
 
-In S384, the attitudes owner page calls C1 `api.claim` directly for a demo
-item; `run-role` records a role's claim with its session (section 5). The
-page reads `claims(space)` to mark active rows taken. Known limit: `claims`
-does not identify the human claimer separately, so a taken row does not name
-who took it. A later rating or ranking slice will let its capability page
-take through its own capability, which calls C1 as itself. That interface
-change is not built in S384; Door C, decided when rating and ranking wire it.
-Their copied kit remains pinned to the pre-S384 index component for that
-interval; `copy-ui-kit.py --check` accepts only that exact prior Git blob for
-those two consumers, or the current source, so drift still fails.
+The attitudes owner page calls C1 `api.claim` directly for a demo item from
+an enabled role in the loaded space; `run-role` records a role's claim with
+its session (section 5). The page reads `claims(space)` to mark active rows
+taken. A capability page takes through its own capability, which calls C1 as
+itself. Door C: rating and ranking decide that interface when their worklist
+asides are wired; no C2/C3 claim signature is fixed here.
+
+Known limit W6.1: `claims` does not identify the human claimer separately,
+so a taken row does not name who took it.
+Known limit W6.2: after a plain reload the owner page can offer a typed demo
+item from another space if an enabled role matches its kind. Take then fails
+beside the row and stores no claim.
+
+Rating and ranking's copied kit pins the pre-S384 index component.
+`copy-ui-kit.py --check` accepts only that exact prior Git blob for those two
+consumers, or the current source, so drift fails. Remove this legacy pin in
+the rating and ranking worklist wiring slices when each copies the current kit.
 
 - **One kit.** A shared UI kit (tokens, components for subjects, authors
   and voices, lens switch, worklist, provenance popover, the inside view)

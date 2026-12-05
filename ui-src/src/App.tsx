@@ -77,7 +77,7 @@ export default function App() {
   const [demoReady, setDemoReady] = createSignal(false);
   const [cassetteFile, setCassetteFile] = createSignal<File | null>(null);
   const [demoItem, setDemoItem] = createSignal('');
-  const demoRole = createMemo(() => roles.find(role => demoItem().trim().startsWith(`${role['item-kind']}:`)));
+  const demoRole = createMemo(() => roles.find(role => role.enabled && demoItem().trim().startsWith(`${role['item-kind']}:`)));
   const demoWork = createMemo<WorkItem[]>(() => {
     const item = demoItem().trim(); const role = demoRole();
     if (!role || !item || loadedSpace() !== space()) return [];
