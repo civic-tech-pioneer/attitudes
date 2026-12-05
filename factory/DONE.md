@@ -206,3 +206,14 @@ Sketched 2026-12-05 06:15 UTC by Deputy Scissors. Builder Codex, reviewer Claude
 - Leaves out: wiring rating's and ranking's worklist asides to claims (their next slices, on this pattern); #53.
 
 Done 2026-12-05 (PR #100, rebase 725a51e): the worklist pattern is a TECHNICAL rule: a capability's worklist is taken in place by a C1 claim; on attitudes' own page a person and a role take from one list (the role skips the person's claim, a disabled role cannot take), a taken row shows as taken and is offered again when the claim lapses; attitudes runs offline with no remote request. Builder Codex, reviewer Claude, 2 rounds (r1 1/6, r2 0/3 approve; one BLOCKED answered in scope; accepted: W6.2 stale-space reload, static offline scan gaps, role pick order). Polish -> #101. In flight 06:20 to 07:40 UTC (~1.3 h). Next: rating and ranking wire their worklist asides to claims (needs a C2/C3 claim call: Door C).
+
+### S387 attitudes upkeep: S384's leftovers (upkeep lane, #101)
+Sketched 2026-12-05 08:20 UTC by Deputy Paper. Builder Codex, reviewer Claude. Upkeep: exempt from the size rule; no spec-check (upkeep). Protects: guard (1), polish (2 to 4).
+1. The offline gate (`tests/offline_s384.py`) refuses a protocol-relative URL (`//host/a`) and the other remote forms the S384 r2 review lists, each shown red by a fixture; the runtime route guard stays. F-SAF-2.
+2. With no enabled role matching an item's kind, the worklist says under its heading that enabling a matching role shows the row. F-WRK-2.
+3. A row a person has taken stays visible as theirs while their claim holds, even after the matching role is disabled (or, if that needs a C1 change, the limit is written under W6.2 instead: BLOCKED is not needed for that choice). F-WRK-3.
+4. R2.1 (the first enabled role of a kind takes the owner's demo claim, a foreign capability's role included) is either fixed by picking attitudes' own role or recorded in design/TECHNICAL.md known limits with an id. Fixes #101 when 1 to 4 hold.
+- Touches: tests/ (offline gate), ui-src/src (page, tests), ui/, design/TECHNICAL.md (known limits). Interfaces: none change.
+- Leaves out: rating's and ranking's worklist claim wiring (Door C, later).
+
+Done 2026-12-05 (PR #103, rebase 4e2ba24c): the offline gate refuses every remote form S384's review listed; the worklist says to enable a matching role when none is enabled; a taken row's lapse after disabling a role and the role pick order are documented limits (W6.3, W6.4). Builder Codex, reviewer Claude, 1 round (r1 0/5 approve; accepted R1.1, R1.2). Polish -> #104. In flight 07:50 to 08:25 UTC (~0.6 h).
