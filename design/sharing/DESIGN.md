@@ -4,9 +4,9 @@ Design record for P18's design half: ST5 has three people, each on their
 own watane, who rate one shared backlog in rating. Each sees every member's
 ratings, the aggregate and the split, and a member who has not shared is
 shown as missing. [SPEC.diff](SPEC.diff) is the proposed contract patch to
-`design/FUNCTIONAL.md` and `design/TECHNICAL.md`. It is not applied: the
-build slice applies it after S394 (PR #107, which edits TECHNICAL 10) has
-merged. No code changes here. Section numbers like "8.4" refer to the
+`design/FUNCTIONAL.md` and `design/TECHNICAL.md`, made against main after
+S394 (which edited TECHNICAL 10) merged; `git apply --check` passes there.
+It is not applied: the build slice applies it. No code changes here. Section numbers like "8.4" refer to the
 proposed TECHNICAL 8 in the patch, which is the normative text. This record
 gives the reasons, the checks against rating's needs, the security test and
 the contract tests.
@@ -42,7 +42,7 @@ slice ships, unless it says otherwise.
   in the space, not a delta. A static host keeps one file, so a reader that
   missed batches loses nothing, and current = newest per author needs no
   merge. Cost: each share re-sends everything, within P17's 64 KiB payload,
-  which fits ST5 (about 30 items, 3 dimensions, a few agent voices). Larger
+  which fits ST5 (about 30 items, 3 dimensions, one voice per member). Larger
   spaces need several files per batch: a later form version.
 - **D2 No clock in the signed bytes.** Order is `seq` alone, and the same
   state encodes to the same bytes. A golden payload can then be signed in
@@ -71,11 +71,17 @@ slice ships, unless it says otherwise.
   later rule.
 - **D6 A shared space reads only published batches, its own included.**
   `api.current` returns the held batches, never local pending changes, so
-  two homes with the same `(author, seq)` set compute the same aggregates
-  (A4, F-AGG-1). `sharing.pending` shows what the next share would add.
-- **D7 Agent voices ride in the participant's batch** (Q2 default; a
-  delegated key stays the human's question): non-muted voices, as stored.
-  Drafts never travel.
+  two homes that hold the same accepted batch bytes per author and exclude
+  the same authors compute the same aggregates (A4, F-AGG-1). Equal `seq`
+  with other bytes is S7. `sharing.pending` shows what the next share would
+  add, for the kinds the caller may read.
+- **D7 Only the participant's voice is shared** (the sketch: "Agent
+  voices in a shared space are not needed (Q2 stays open)"). Every attitude
+  of a batch is `self`; the decoder refuses another voice. In a shared
+  space C1 refuses `state` in an agent voice (`agent_voice_not_shared`), so
+  nothing is stated there that no batch could carry; agents draft, and a
+  confirmed draft travels as `self` with its `agent-assisted:` source. The
+  form keeps its `voice` field for whatever Q2 decides.
 - **D8 Hosts are a release list, with a manual way in.** `[http] hosts` is
   fixed at packaging. For ST5 the build slice lists the three members' hosts
   (Q8). `owner.offer` accepts a file handed in by the person and applies the
@@ -97,6 +103,22 @@ slice ships, unless it says otherwise.
 - **D12 Rosters only grow.** A convener batch whose roster drops a key
   earlier rosters held is refused (`roster_shrunk`), because removals come
   after ST5. Membership is the union of the convener's accepted rosters.
+- **D13 A share stays within the caller's kinds** (F-SAF-1, per kind).
+  A batch is a snapshot of every kind, so a share by a capability builds it
+  from two parts: for the kinds the caller may write (its share scope), the
+  local current attitudes and subjects with its changes; for every other
+  kind, the member's newest batch unchanged. A capability with a grant for
+  kind A thus never publishes kind B's pending change, nor drops kind B's
+  shared attitudes. `sharing.pending` takes kinds and returns only approved
+  reads. Rewriting the batch file (`publish`) is an owner call, because the
+  file carries every kind. `members`, `spaces` and `refresh` expose keys,
+  states and `seq`, never an attitude, and need a read of some kind in the
+  space.
+- **D14 A share writes nothing until its signature is verified.** The
+  batch is built in memory; size, sign and the self-check come first; then
+  one state write appends the changes to the local log and stores the
+  batch. A refusal, a missing identity or an oversized batch leaves the
+  local log, the pending changes and the held batches as they were.
 
 ## 3. Flows
 
@@ -118,11 +140,14 @@ Bob hands in her file (`owner.offer`).
 
 **Share.** Bob's rating page:
 `sharing.share(space, [state{item, score, [7], "opinion", ""}])`. Logic
-checks the grants and states the change as `self` in the local log. It
-builds the payload: Bob's local current attitudes in the space, his agent
-voices, and the subjects he made. `seq` is his newest + 1. Logic asks for a
-`sign`, and Bob says yes once. Logic verifies, stores, writes the file, and
-emits `changed`. On a no, the call fails `refused` and nothing is kept.
+checks the grants and builds the payload in memory, writing nothing yet:
+for rating's kinds, Bob's local current `self` attitudes with the change
+applied and the subjects he made; for any other kind, what his newest batch
+held. `seq` is his newest + 1. Logic asks for a `sign`, and Bob says yes
+once. Logic verifies, then in one state write appends the change to his
+local log and stores the batch; then it writes the file and emits
+`changed`. On a no, the call fails `refused`, and his log, pending changes
+and held batches are as before (D14).
 
 **Fetch.** A page, on load or on "Fetch now", or rating, calls
 `sharing.refresh(space)`. Logic reads `followed-keys.list()` once and does
@@ -180,18 +205,30 @@ roster, signed).
 
 ## 5. C10 against rating's needs (D20)
 
-C10 is the `sharing` interface and the five owner calls of 8.6. C1 `api`
+C10 is the `sharing` interface and the six owner calls of 8.6. C1 `api`
 keeps its signatures; on a shared space, `current`, `get` and `history`
 read the held batches (8.5).
 
 | D20 need | C10 | Check |
 |---|---|---|
-| the members, with whether and when each shared; a missing or silent member marked | `sharing.members(space)`: per member `key`, `convener`, `own`, `state` (`shared`, `silent`, `missing`, `excluded`), `seq`, `seen`, `reason` | met; "when" is `seen` on this home (D2) |
-| every sharing member's current ratings, newest by author, with author, voice, basis, state and provenance, verified before rating sees them | `api.current(space, kinds, subjects?)` returns only accepted batches; `author` = member key, `voice`, `basis`, `state` = `stated`, `prov` = batch capability and source, `seq` = batch | met; nothing unverified or pending enters (D6, 8.4) |
-| the same aggregate and lens contract over the members, equal to the last digit on every install | the aggregate contract is unchanged, over `api.current`; output is sorted and deterministic; `members` gives the `(author, seq)` set | met for homes holding the same set; S1 and S7 are the limits |
-| a person states as themselves and shares in one participant confirmation | `sharing.share(space, changes)`: `self` statements plus the share, one `identity-sign.sign` | met; S2 is the limit |
+| the members, with whether and when each shared; a missing or silent member marked | `sharing.members(space)`: per member `key`, `convener`, `this-home`, `state` (`shared`, `silent`, `missing`, `excluded`), `seq`, `seen`, `reason` | met; "when" is `seen` on this home (D2) |
+| every sharing member's current ratings, newest by author, with author, voice, basis, state and provenance, verified before rating sees them | `api.current(space, kinds, subjects?)` returns only accepted batches; `author` = member key, `voice` (always `self`, D7), `basis`, `state` = `stated`, `prov` = batch capability and source, `seq` = batch | met; nothing unverified or pending enters (D6, 8.4) |
+| the same aggregate and lens contract over the members, equal to the last digit on every install | the aggregate contract is unchanged, over `api.current`; output is sorted and deterministic; `members` gives each author's `seq` | met for homes holding the same batch bytes and exclusions; S1 and S7 are the limits |
+| a person states as themselves and shares in one participant confirmation | `sharing.share(space, changes)`: `self` statements plus the share, one `identity-sign.sign`; it sends only rating's own kinds (D13) | met; S2 is the limit |
 | rating hears when a member's new batch arrives | `changes.changed()` after `refresh`, `offer` or `share` stores a batch | met once someone calls `refresh`; there is no push or timer in ST5 (rating's page calls `refresh` on load and on demand) |
 | the scale and its entries reach every member, also one who joins later | subjects travel in their maker's batch (D5); rating makes the scale and entries as subjects in the shared space, and the convener shares once | met; a value outside subjects (for example a scale's range) must sit in the subject's body |
+
+**The WIT is parsed, not only read.** The three `wit` blocks of 8.6 were
+added to a copy of `wit/` (`sharing` after `changes` in `attitudes.wit`,
+the owner lines inside `owner`, `export sharing;` in the world) and
+resolved with `wit-parser` 0.262, the copy vendored by watane-dev 0.1.3
+that `wit-bindgen` 0.63 uses: `Resolve::push_dir` on the folder, then
+`select_world("attitudes")`. It resolves: the world exports `api`,
+`sharing` and `owner`; `sharing` has 8 types (with `attitude` used from
+`api`) and 5 functions, `owner` 15 functions. Round 0's text did not:
+`own` is a WIT keyword, `followed` named both a record and a function,
+and `attitude` and `shared-batch` were used without `use`. The build slice
+compiles the same WIT through `wit-bindgen` (section 7).
 
 ## 6. Security test (TECHNICAL 10)
 
@@ -208,14 +245,17 @@ build-slice contract test over `owner.offer` with a golden from section 4.
 | Foreign-space batch: a real signed batch of another space | yes | step 3, the space id is inside the signed payload | `member-1-other-space` → `foreign_space` |
 | Signature made for another mod or purpose | yes | step 1 asker equals the space's; step 6 rebuilds the message with the fixed purpose; log 4.4 domain prefix | `member-1-asker` → `asker_mismatch`; a watane channel entry signature cannot verify (different prefix) |
 | A member impersonating another | yes | step 4 author = expected key; step 6 under that key; voices are scoped to the batch's author; D5 subject prefixes | `member-1-as-cleo` (author Cleo, signed by Bob) → `bad_signature`; Bob's genuine `member-1` served at Cleo's location → `wrong_author` (a unit test of the fetch path); a subject with another member's prefix → `form` |
-| A stranger | yes | step 7 membership, from the convener's signed rosters | `stranger-1` → `not_member` |
+| A stranger | yes | step 4 (offered) and step 7 membership, from the convener's signed rosters | `stranger-1` → `not_member` |
+| A member this home no longer follows, offered by hand | yes | step 5, the author must be in `followed-keys.list()` | the fake drops Cleo from the followed list; her valid signed batch offered → `not_followed`, her held batch unchanged |
+| A capability crossing its grants: read or share another kind | yes | D13, 8.3 and 8.6: per-kind reads, the share scope, `publish` owner-only | a fixture granted kind A only, with a kind B change pending: `pending(space, [B])` → `not_granted`; its `share` gives a batch whose kind B part equals the previous batch, and B stays pending |
+| A refused or failed share leaving partial state | yes | D14 staging | `sign` → `refused`, then `no-identity`, then an oversized batch: each fails, and the local log, `pending` and `current` equal their values before |
 | The convener silently removing a member | yes, refused | step 7 `roster_shrunk` (D12) | `convener-2-shrunk` → `roster_shrunk` |
 | Equivocation: two batches with one `seq` | partly | step 8 excludes the author on homes that see both | `member-1-equivocal` → `equivocation`, author `excluded`; S7 |
 | A compromised member key | yes, once watane flags it | step 5, `compromised` from `followed-keys` | the fake marks Bob compromised → `excluded` |
 | A static host withholding newer batches | no | S1 | — |
 | Non-canonical bytes giving two meanings | yes | step 2, strict decoder | `member-1-noncanonical` → `form` |
 | Oversized response | yes | the 66,000-byte cap before parsing | unit test |
-| A capability inserting values into the person's batch | no (S2) | the yes covers the digest; the share needs the capability's write grants in the space | — |
+| A capability inserting values into the person's batch | no (S2) | the yes covers the digest; the share carries only the kinds the capability may write (D13) | — |
 
 The "Not protected" lines S1 to S7 are in the patch's section 10, with a
 new boundary, **Shared batches**, that names the files holding these
@@ -236,12 +276,16 @@ host), and Harness's disposable folder for `watane:host/picked-folder`:
   file read back through the folder equals `convener-1`; `members` lists
   Bob and Cleo as `missing`; `sign` → `{"err":"refused"}` →
   `create-shared` fails `refused` and `sharing.spaces` stays empty.
+  `export sharing` in the world and every C10 call are exercised here, so
+  the build fails if the WIT of 8.6 does not resolve.
 - `tests/sharing_member.json` (F-SHR-2, F-SHR-3, F-SHR-6, F-SHR-8,
   F-SHR-9): as Bob, `join` → joining; `offer(convener-1)` → joined, the
   subject readable by `get`; a granted fixture capability calls `share` with
   value `07` → `seq` 1, and its file equals `member-1`; `api.current`
   returns that attitude with author Bob's key; an ungranted caller →
-  `not_granted`; `sign` → `no-identity` → `no_identity`.
+  `not_granted`; `sign` → `no-identity` → `no_identity`; `state` in an
+  agent voice → `agent_voice_not_shared`; the per-kind and staging rows of
+  section 6.
 - `tests/sharing_checks.json` (F-SHR-5, F-SHR-7, F-SHR-10): every row of
   section 6, each asserting the error code and that `members` and `current`
   are unchanged.
@@ -287,7 +331,7 @@ canvas before the build slice (TECHNICAL 6, Design first):
   shows a digest, is enough for a capability's `self` statements. The
   alternative, statements as drafts confirmed on the attitudes page, breaks
   D20's one confirmation.
-- Q2 stays open: agent voices ride in the participant's batch.
+- Q2 stays open: a shared space carries no agent voice in ST5 (D7).
 
 ## 10. What the build slice does, and waits for
 
@@ -299,4 +343,4 @@ store and reads (8.5); `sharing` and the owner calls; fetch; and the page.
 Its tests cite F-SHR-1 to F-SHR-10, F-AGT-6 and F-SAF-3.
 
 Left out, as the sketch says: leaves, removals, re-invites, lenses over
-remote authors, agent voices outside the batch (Q2), and any rating code.
+remote authors, agent voices in a shared space (Q2), and any rating code.
