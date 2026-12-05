@@ -110,6 +110,7 @@ def main():
             answer = json.dumps(CASSETTE['mock_answer'], separators=(',', ':'))
             page(preview, 'agent', 'script.install', {'profile': CASSETTE['profile'],
                  'subject': subject, 'answer': answer, 'failed': False})
+            browser_claim_item = mcp(preview, 'role-item', {'space': SPACE})
             with sync_playwright() as playwright:
                 local_chromium = Path('/usr/bin/chromium')
                 browser = playwright.chromium.launch(
@@ -118,6 +119,17 @@ def main():
                 )
                 try:
                     browser_page = browser.new_page()
+                    # F-SAF-2: the installed page and its claim/demo path stay on the local host.
+                    remote_requests = []
+                    def local_only(route):
+                        if not ((urlparse(route.request.url).hostname or '').endswith('.localhost') or
+                                urlparse(route.request.url).hostname in {'localhost', '127.0.0.1'} or
+                                route.request.url.startswith('data:')):
+                            remote_requests.append(route.request.url)
+                            route.abort()
+                        else:
+                            route.continue_()
+                    browser_page.route('**/*', local_only)
                     owner_url = next(p['url'] for p in preview['pages'] if urlparse(p['url']).hostname.split('.')[0] == 'attitudes')
                     browser_page.goto(owner_url)
                     # S311 r2 D2.1: the opened legend reads as mark, name and meaning on normal lines above 480 px.
@@ -173,6 +185,10 @@ def main():
                     browser_page.get_by_role('button', name='Mark as demo').click()
                     browser_page.get_by_role('button', name='Unmark demo').wait_for()
                     browser_page.locator('#cassette').set_input_files(str(ROLE / 'cassette.json'))
+                    browser_page.locator('#demo-item').fill(browser_claim_item)
+                    browser_page.locator('.kit-worklist button').click()
+                    browser_page.get_by_role('status').filter(has_text='Taken').wait_for()
+                    assert browser_page.locator('.kit-worklist button').inner_text() == 'Taken'
                     browser_page.locator('#demo-item').fill(item)
                     browser_page.get_by_role('button', name='Replay cassette').click()
                     browser_page.get_by_role('status').filter(has_text='Replayed').wait_for()
@@ -206,13 +222,14 @@ def main():
                     browser_page.get_by_role('button', name='Disable role').wait_for()
                     browser_page.get_by_role('status').filter(has_text='Enabled role').wait_for()
                     assert browser_page.evaluate('document.activeElement?.textContent?.trim()') == 'Disable role'
+                    assert not remote_requests, remote_requests
                 finally:
                     browser.close()
             rows = mcp(preview, 'role-current', {'space': SPACE, 'item': item})
             assert rows == [{'value': CASSETTE['answer'], 'source': 'recorded',
                 'voice': f'agent:{IDENTITY}/rater/fixture-rater', 'state': 'stated',
                 'basis': 'assessment'}], rows  # ac1: seeded cassette has recorded provenance
-            assert page(preview, 'attitudes', 'api.claims', {'space': SPACE}) == []
+            assert [claim['item'] for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE})] == [browser_claim_item]
             page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
                 'identity': IDENTITY, 'name': 'rater', 'enabled': True})
             person_item = mcp(preview, 'role-item', {'space': SPACE})
@@ -224,7 +241,7 @@ def main():
             assert page(preview, 'attitudes', 'api.claim', {'space': SPACE, 'worklist': WORK,
                 'item': item, 'ttl': 60_000}, expect_error=True) == 'already_claimed'
             claims = page(preview, 'attitudes', 'api.claims', {'space': SPACE})
-            assert len(claims) == 2 and any(claim['item'] == item for claim in claims)
+            assert len(claims) == 3 and any(claim['item'] == item for claim in claims)
             completed = mcp(preview, 'role-complete', {'space': SPACE, 'item': item})
             assert completed and not completed.startswith('error:'), completed
             rows = mcp(preview, 'role-current', {'space': SPACE, 'item': item})
@@ -237,6 +254,11 @@ def main():
             page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
                 'identity': IDENTITY, 'name': 'rater', 'enabled': False})
             assert all(claim['item'] != second for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
+            # F-WRK-4: the person can claim an unclaimed item while a disabled role cannot run it.
+            available = mcp(preview, 'role-item', {'space': SPACE})
+            assert mcp(preview, 'role-run', {'space': SPACE, 'item': available}) == 'error:role_disabled'
+            page(preview, 'attitudes', 'api.claim', {'space': SPACE, 'worklist': WORK,
+                 'item': available, 'ttl': 60_000})
             assert mcp(preview, 'role-complete', {'space': SPACE, 'item': second}) == 'error:role_disabled'
             print('role mock: recorded cassette and C5 session completion passed')
         finally:
