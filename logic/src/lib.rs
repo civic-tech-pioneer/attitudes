@@ -2221,6 +2221,38 @@ mod tests {
     }
 
     #[test]
+    fn f_shr_7_fetch_exclusion_uses_expected_member() {
+        assert_eq!(exclusion_target(Some("cleo"), "bob"), "cleo");
+        assert_eq!(exclusion_target(None, "bob"), "bob");
+        assert_eq!(blamed(Some("cleo"), "bob", "wrong_author"), Some("cleo"));
+        assert_eq!(blamed(None, "bob", "bad_signature"), None);
+    }
+
+    #[test]
+    fn f_shr_8_shared_subject_visibility_requires_both_kinds() {
+        let space = "shared:example";
+        let access = json!({"declarations":{"local/rating":{"reads":["local/rating#rating.score","local/rating#rating.item"],"writes":[]}},"approvals":{"local/rating":{space:{"reads":["local/rating#rating.score"],"writes":[]}}}});
+        assert!(!shared_subject_visible(
+            &access,
+            "local/rating",
+            space,
+            None
+        ));
+        assert!(!shared_subject_visible(
+            &access,
+            "local/rating",
+            space,
+            Some("local/rating#rating.item")
+        ));
+        assert!(shared_subject_visible(
+            &access,
+            "page",
+            space,
+            Some("local/rating#rating.item")
+        ));
+    }
+
+    #[test]
     fn f_shr_7_exclusion_is_sticky_and_silence_preserves_seen() {
         let mut data = json!({"shared_spaces":{"s":{"last_check":{"bob":{"state":"excluded","reason":"equivocation","seen":123},"cleo":{"state":"shared","reason":null,"seen":456}}}}});
         record_check(&mut data, "s", "bob", "bad_signature", true);

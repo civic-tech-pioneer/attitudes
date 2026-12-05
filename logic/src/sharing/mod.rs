@@ -713,6 +713,22 @@ mod tests {
     }
 
     #[test]
+    fn f_shr_10_decode_rejects_kind_delimiters_inside_batch() {
+        let mut convener = decode_payload(&decode_file(goldens::CONVENER_1).expect("file").payload)
+            .expect("batch");
+        let author = convener.author.clone();
+        convener.subjects[0].kind = "local/rating#rating:item.bad".into();
+        convener.subjects[0].id = format!("{}:{author}.1", convener.subjects[0].kind);
+        let payload = encode_payload(&convener).expect("wire");
+        assert_eq!(decode_payload(&payload), Err("form"));
+        let mut member =
+            decode_payload(&decode_file(goldens::MEMBER_1).expect("file").payload).expect("batch");
+        member.attitudes[0].kind = "local/rating#rating:score.bad".into();
+        let payload = encode_payload(&member).expect("wire");
+        assert_eq!(decode_payload(&payload), Err("form"));
+    }
+
+    #[test]
     fn form_refuses_bad_wire_versions_and_lengths() {
         let file = decode_file(goldens::MEMBER_1).unwrap();
         let mut payload = file.payload.clone();
