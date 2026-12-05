@@ -194,6 +194,9 @@ separately (W6.1), so the page cannot safely restore that row as theirs.
 Known limit W6.4 (S387, R2.1): when several enabled roles match a demo item's
 kind, the owner page picks the first role in identity order, which can belong
 to another capability. Its worklist then receives the owner's demo claim.
+The offline asset scan catches known remote URL forms in the built page but is
+a heuristic. The runtime replay aborts every non-local request and checks
+F-SAF-2.
 
 Rating and ranking's copied kit pins the pre-S384 index component.
 `copy-ui-kit.py --check` accepts only that exact prior Git blob for those two
@@ -462,6 +465,8 @@ Not protected R4.2: an owner-picked cassette can name another capability's role;
 the owner can replay it in a space they marked demo, using a file they chose.
 Capability replay is confined to its own created item and enabled role in a
 space without live attitudes.
+Not protected R2.1 (S384, documented S387): if several enabled roles share an
+item kind, the owner page's demo row claims under the first in identity order.
 Not protected A2.1: space names with outer whitespace made before S290 are
 not reachable from the owner page after it trims names; Remove revokes their
 approvals in every space.

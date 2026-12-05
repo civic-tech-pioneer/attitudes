@@ -26,10 +26,18 @@ class OfflineScanTest(unittest.TestCase):
             'protocol_relative_websocket': ('js', 'new WebSocket(`//example.test/socket`)'),
             'protocol_relative_import': ('js', 'import("//example.test/mod.js")'),
             'protocol_relative_beacon': ('js', 'navigator.sendBeacon("//example.test/ping")'),
+            'escaped_slashes': ('js', r'fetch("https:\/\/example.test/a")'),
+            'concatenated_url': ('js', 'fetch("https:" + "//example.test/a")'),
             'unquoted_script': ('html', '<script src=https://example.test/a.js></script>'),
             'protocol_relative_script': ('html', '<script src=//example.test/a.js></script>'),
+            'srcset': ('html', '<img srcset="https://example.test/a.png 1x">'),
+            'meta_refresh': ('html', '<meta http-equiv="refresh" content="0;url=https://example.test/">'),
+            'form_action': ('html', '<form action="https://example.test/send">'),
             'css_import': ('css', '@import "https://example.test/a.css";'),
             'protocol_relative_css': ('css', 'body { background: url(//example.test/a.png); }'),
+            'css_image_set': ('css', 'body { background: image-set("https://example.test/a.png"); }'),
+            'nested_js': ('nested_js', 'fetch("https://example.test/a")'),
+            'mjs': ('mjs', 'fetch("https://example.test/a")'),
         }
         for label, (kind, source) in cases.items():
             with self.subTest(label=label), tempfile.TemporaryDirectory() as temp:
@@ -38,6 +46,11 @@ class OfflineScanTest(unittest.TestCase):
                 (root / 'index.html').write_text(source if kind == 'html' else '<script src="/watane.js"></script>')
                 (root / 'assets/index.js').write_text(source if kind == 'js' else 'const local = true;')
                 (root / 'assets/index.css').write_text(source if kind == 'css' else 'body {}')
+                if kind == 'nested_js':
+                    (root / 'assets/nested').mkdir()
+                    (root / 'assets/nested/remote.js').write_text(source)
+                if kind == 'mjs':
+                    (root / 'assets/remote.mjs').write_text(source)
                 result = self.scan(root)
                 self.assertNotEqual(result.returncode, 0, f'{label} escaped the scan')
 
