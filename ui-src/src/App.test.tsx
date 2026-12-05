@@ -40,6 +40,31 @@ const button = (label: string) => Array.from(document.querySelectorAll('button')
 
 afterEach(() => { document.body.replaceChildren(); localStorage.clear(); vi.restoreAllMocks(); });
 
+test('ac1_F_SHW_5_demo_worklist_claims_in_place_and_marks_active_claims', async () => {
+  const calls: { name: string; args: unknown }[] = [];
+  let claims: { item: string; worklist: string; holder: string; expires: number }[] = [];
+  window.watane = { call: async (name, args) => {
+    calls.push({ name, args });
+    if (name === 'api.drafts') return { ok: [] };
+    if (name === 'owner.access') return { ok: [] };
+    if (name === 'api.roles') return { ok: [{ identity: 'local/rater', name: 'rater', profile: 'fixture', worklist: 'local/rater#rating.todo', 'item-kind': 'local/rater#subject.item', 'output-kind': 'local/rater#rating.score', basis: 'assessment', mode: 'stated', enabled: false }] };
+    if (name === 'api.claims') return { ok: claims };
+    if (name === 'api.claim') { claims = [{ item: 'local/rater#subject.item:1', worklist: 'local/rater#rating.todo', holder: 'self', expires: Date.now() + 60000 }]; return { ok: null }; }
+    if (name === 'api.get') return { ok: { title: 'Release' } };
+    return { ok: [] };
+  }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.textContent).toContain('rater'));
+  const input = host.querySelector('#demo-item') as HTMLInputElement;
+  input.value = 'local/rater#subject.item:1'; input.dispatchEvent(new Event('input', { bubbles: true }));
+  await vi.waitFor(() => expect(host.querySelector('.kit-worklist button')?.textContent).toBe('Take item'));
+  (host.querySelector('.kit-worklist button') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(host.querySelector('.kit-worklist button')?.textContent).toBe('Taken'));
+  expect(calls.find(call => call.name === 'api.claim')?.args).toEqual({ space: 'default', worklist: 'local/rater#rating.todo', item: 'local/rater#subject.item:1', ttl: 60000 });
+  dispose();
+});
+
 test('F-ATT-2 F-APP-4 s329_ac1_ac2 opens a linked own attitude and retracts it', async () => {
   history.replaceState(null, '', '?space=default&subject=s%3A1&kind=rating%23score');
   const scrolled: Element[] = [];

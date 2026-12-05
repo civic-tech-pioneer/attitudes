@@ -2,11 +2,12 @@
 import { createMemo, createSignal, For, onMount, Show } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 import { parseValue } from './value';
-import { AggregateValue, AttitudeTable, AuthorVoice, FontCredits, InsideView, Legend, LensSwitch, Provenance, VoiceMark, type Flow, type Lens } from './kit';
+import { AggregateValue, AttitudeTable, AuthorVoice, FontCredits, InsideView, Legend, LensSwitch, Provenance, VoiceMark, Worklist, type Flow, type Lens, type WorkItem } from './kit';
 import { attitudeRows, lensFilter, lensName, spaceGraph, type Attitude } from './inside';
 
 type Access = { identity: string; "declared-reads": string[]; "declared-writes": string[]; "approved-reads": string[]; "approved-writes": string[] };
 type Role = { rowKey: string; identity: string; name: string; profile: string; worklist: string; 'item-kind': string; 'output-kind': string; basis: string; mode: string; enabled: boolean };
+type Claim = { item: string; worklist: string; holder: string; expires: number };
 type Cassette = { identity: string; space: string; role: string; profile: string; subject: { kind: string; title: string }; answer: number[] };
 type Draft = { id: string; space: string; subject: string; kind: string; value: number[]; basis: string; author: string; voice: string; prov: { capability: string; source: string } };
 type Result<T> = { ok: T } | { err: string };
@@ -49,6 +50,8 @@ export default function App() {
   const [access, setAccess] = createStore<Access[]>([]);
   const [roles, setRoles] = createStore<Role[]>([]);
   const [rolesError, setRolesError] = createSignal('');
+  const [claims, setClaims] = createSignal<Claim[]>([]);
+  const [claimsError, setClaimsError] = createSignal('');
   const restoreFocus = (button: HTMLButtonElement) => queueMicrotask(() => {
     const key = button.dataset.focus;
     const current = key ? Array.from(document.querySelectorAll<HTMLButtonElement>('button[data-focus]')).find(row => row.dataset.focus === key) : null;
@@ -74,6 +77,13 @@ export default function App() {
   const [demoReady, setDemoReady] = createSignal(false);
   const [cassetteFile, setCassetteFile] = createSignal<File | null>(null);
   const [demoItem, setDemoItem] = createSignal('');
+  const demoRole = createMemo(() => roles.find(role => demoItem().trim().startsWith(`${role['item-kind']}:`)));
+  const demoWork = createMemo<WorkItem[]>(() => {
+    const item = demoItem().trim(); const role = demoRole();
+    if (!role || !item || loadedSpace() !== space()) return [];
+    const claim = claims().find(row => row.item === item);
+    return [{ id: item, subject: item, need: 'Review', reason: `Demo item for ${role.name}`, priority: 1, claim: claim ? { expires: claim.expires } : undefined }];
+  });
   const [replayStatus, setReplayStatus] = createSignal('');
   const [actionStatus, setActionStatus] = createSignal('');
   const reportError = (reason: unknown) => { setActionStatus(''); setError(displayError(reason)); };
@@ -229,6 +239,12 @@ export default function App() {
         const rows = Array.isArray(availableRoles.ok) ? availableRoles.ok as Role[] : [];
         setRoles(reconcile(rows.map(row => ({ ...row, rowKey: JSON.stringify([row.identity, row.name, row.profile]) })), { key: 'rowKey' }));
       } catch (reason) { setRoles(reconcile([])); setRolesError(`Agent roles could not be loaded: ${displayError(reason)}`); }
+      try {
+        const active = await window.watane.call('api.claims', { space: target });
+        if ('err' in active) throw new Error(active.err);
+        setClaims(Array.isArray(active.ok) ? active.ok as Claim[] : []);
+        setClaimsError('');
+      } catch (reason) { setClaims([]); setClaimsError(`Claims could not be loaded: ${displayError(reason)}`); }
       setSelected(Object.fromEntries(rows.map(row => [row.identity, { reads: row['approved-reads'], writes: row['approved-writes'] }])));
       setLoadedSpace(target);
       setDemoReady(localStorage.getItem(`attitudes-demo:${target}`) === 'true');
@@ -391,6 +407,13 @@ export default function App() {
     } catch (reason) { reportError(reason); }
     finally { setBusy(false); restoreFocus(button); }
   };
+  const takeDemo = async (item: WorkItem) => {
+    const target = loadedSpace(); const role = demoRole();
+    if (!target || target !== space() || !role || !item.id) throw new Error('Load this space and item before taking it.');
+    const result = await window.watane.call('api.claim', { space: target, worklist: role.worklist, item: item.id, ttl: 60000 });
+    if ('err' in result) throw new Error(result.err);
+    await refresh(true);
+  };
   onMount(() => { void refresh(); window.watane.on(event => { if (event.type === 'changed') void refresh(true); }); });
   return <main>
     <header><p class="eyebrow">Attitudes / owner review</p><h1>Attitudes</h1><p>Agent proposals count as yours only after you confirm them.</p><Legend /></header>
@@ -416,6 +439,9 @@ export default function App() {
       </div>
       <div class="demo-actions"><button disabled={blocked('demo:mark', loadedSpace() !== space())} aria-disabled={running('demo:mark')} data-focus="demo:mark" onClick={(event) => void markDemo(event.currentTarget)}>{demoReady() ? 'Unmark demo' : 'Mark as demo'}</button>
         <button disabled={blocked('demo:replay', loadedSpace() !== space() || !demoReady() || !cassetteFile() || !demoItem().trim())} aria-disabled={running('demo:replay')} data-focus="demo:replay" onClick={(event) => void replayCassette(event.currentTarget)}>Replay cassette</button></div>
+      <Show when={claimsError()}><p role="alert">{claimsError()}</p></Show>
+      <Worklist items={demoWork()} onTake={takeDemo} />
+      <Show when={demoWork().length === 0}><p class="empty">Enter an item ID from a listed role to see its demo work.</p></Show>
       <Show when={replayStatus()}><p role="status">{replayStatus()}</p></Show>
     </section>
     <h2 id="drafts" tabindex="-1">Pending drafts</h2><Show when={drafts.length === 0}><p class="empty">No pending drafts in this space.</p></Show><ul id="draft-list"><For each={drafts}>{(draft, index) => <li><article>
