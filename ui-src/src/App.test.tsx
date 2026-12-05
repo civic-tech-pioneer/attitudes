@@ -60,6 +60,7 @@ test('ac1_F_SHW_5_demo_worklist_claims_in_place_and_marks_active_claims', async 
   input.value = 'local/rater#subject.item:1'; input.dispatchEvent(new Event('input', { bubbles: true }));
   await vi.waitFor(() => expect(host.querySelector('.kit-worklist button')?.textContent).toBe('Take item'));
   (host.querySelector('.kit-worklist button') as HTMLButtonElement).click();
+  // F-SHW-5: the row stays on this page and shows the in-place claim.
   await vi.waitFor(() => expect(host.querySelector('.kit-worklist button')?.textContent).toBe('Taken'));
   expect(calls.find(call => call.name === 'api.claim')?.args).toEqual({ space: 'default', worklist: 'local/rater#rating.todo', item: 'local/rater#subject.item:1', ttl: 60000 });
   dispose();
