@@ -333,14 +333,16 @@ export default function App() {
     const values = current[operation].includes(kind) ? current[operation].filter(value => value !== kind) : [...current[operation], kind];
     setSelected({ ...selected(), [identity]: { ...current, [operation]: values } });
   };
-  const changeAccess = async (identity: string, action: 'approve' | 'withdraw' | 'remove', button: HTMLButtonElement) => {
+  const changeAccess = async (identity: string, action: 'approve' | 'approve-all' | 'withdraw' | 'remove', button: HTMLButtonElement) => {
     if (busy()) return;
     const target = loadedSpace();
     if (!target || target !== space()) return;
     if (action === 'remove' && !window.confirm(`Remove ${identity}'s declaration and approvals in every space?`)) return;
     start(button);
     try {
-      const choices = selected()[identity] ?? { reads: [], writes: [] };
+      // S394: "Approve all requested" grants exactly the declared kinds this card shows, in one call.
+      const shown = access.find(row => row.identity === identity);
+      const choices = action === 'approve-all' ? { reads: shown?.['declared-reads'] ?? [], writes: shown?.['declared-writes'] ?? [] } : selected()[identity] ?? { reads: [], writes: [] };
       const result = action === 'remove'
         ? await window.watane.call('owner.remove', { identity })
         : action === 'withdraw'
@@ -348,7 +350,7 @@ export default function App() {
           : await window.watane.call('owner.approve', { space: target, identity, reads: choices.reads, writes: choices.writes });
       if ('err' in result) throw new Error(result.err);
       await refresh();
-      setActionStatus(action === 'approve' ? `Approved access for ${identity} in ${target}.` : action === 'withdraw' ? `Withdrew access for ${identity} in ${target}.` : `Removed ${identity}.`);
+      setActionStatus(action === 'approve-all' ? `Approved all requested access for ${identity} in ${target}.` : action === 'approve' ? `Approved access for ${identity} in ${target}.` : action === 'withdraw' ? `Withdrew access for ${identity} in ${target}.` : `Removed ${identity}.`);
     } catch (reason) { reportError(action === 'withdraw' && reason instanceof Error && reason.message === 'not_granted' ? 'Withdrawal was refused. Reload the space and try again.' : reason); }
     finally { setBusy(false); restoreFocus(button); }
   };
@@ -426,7 +428,7 @@ export default function App() {
       <For each={access}>{row => <article><h3>{row.identity}</h3>
         <p class="eyebrow">Read kinds</p><For each={row['declared-reads']}>{kind => <label class="choice"><input type="checkbox" checked={(selected()[row.identity]?.reads ?? []).includes(kind)} onChange={() => toggle(row.identity, 'reads', kind)} />{kind}</label>}</For>
         <p class="eyebrow">Write kinds</p><For each={row['declared-writes']}>{kind => <label class="choice"><input type="checkbox" checked={(selected()[row.identity]?.writes ?? []).includes(kind)} onChange={() => toggle(row.identity, 'writes', kind)} />{kind}</label>}</For>
-        <div class="actions"><button disabled={blocked(`access:${row.identity}:approve`, loadedSpace() !== space() || ((selected()[row.identity]?.reads.length ?? 0) + (selected()[row.identity]?.writes.length ?? 0) === 0))} aria-disabled={running(`access:${row.identity}:approve`)} data-focus={`access:${row.identity}:approve`} onClick={(event) => void changeAccess(row.identity, 'approve', event.currentTarget)}>Approve selected</button><button disabled={blocked(`access:${row.identity}:withdraw`, loadedSpace() !== space())} aria-disabled={running(`access:${row.identity}:withdraw`)} data-focus={`access:${row.identity}:withdraw`} onClick={(event) => void changeAccess(row.identity, 'withdraw', event.currentTarget)}>Withdraw</button><button disabled={blocked(`access:${row.identity}:remove`, loadedSpace() !== space())} aria-disabled={running(`access:${row.identity}:remove`)} class="danger" data-focus={`access:${row.identity}:remove`} onClick={(event) => void changeAccess(row.identity, 'remove', event.currentTarget)}>Remove declaration</button></div>
+        <div class="actions"><button disabled={blocked(`access:${row.identity}:approve`, loadedSpace() !== space() || ((selected()[row.identity]?.reads.length ?? 0) + (selected()[row.identity]?.writes.length ?? 0) === 0))} aria-disabled={running(`access:${row.identity}:approve`)} data-focus={`access:${row.identity}:approve`} onClick={(event) => void changeAccess(row.identity, 'approve', event.currentTarget)}>Approve selected</button><button disabled={blocked(`access:${row.identity}:approve-all`, loadedSpace() !== space() || row['declared-reads'].length + row['declared-writes'].length === 0)} aria-disabled={running(`access:${row.identity}:approve-all`)} data-focus={`access:${row.identity}:approve-all`} onClick={(event) => void changeAccess(row.identity, 'approve-all', event.currentTarget)}>Approve all requested</button><button disabled={blocked(`access:${row.identity}:withdraw`, loadedSpace() !== space())} aria-disabled={running(`access:${row.identity}:withdraw`)} data-focus={`access:${row.identity}:withdraw`} onClick={(event) => void changeAccess(row.identity, 'withdraw', event.currentTarget)}>Withdraw</button><button disabled={blocked(`access:${row.identity}:remove`, loadedSpace() !== space())} aria-disabled={running(`access:${row.identity}:remove`)} class="danger" data-focus={`access:${row.identity}:remove`} onClick={(event) => void changeAccess(row.identity, 'remove', event.currentTarget)}>Remove declaration</button></div>
       </article>}</For>
     </section>
     <section aria-labelledby="roles-title"><h2 id="roles-title">Agent roles</h2><Show when={rolesError()}><p role="alert" class="error">{rolesError()}</p></Show><p>Enable a role for this space to allow it to take work and produce its stated or draft output.</p>
