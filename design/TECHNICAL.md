@@ -188,6 +188,12 @@ so a taken row does not name who took it.
 Known limit W6.2: after a plain reload the owner page can offer a typed demo
 item from another space if an enabled role matches its kind. Take then fails
 beside the row and stores no claim.
+Known limit W6.3 (S387): disabling the matching role hides a demo row even
+while the person's claim is active. C1 does not identify a human claimer
+separately (W6.1), so the page cannot safely restore that row as theirs.
+Known limit W6.4 (S387, R2.1): when several enabled roles match a demo item's
+kind, the owner page picks the first role in identity order, which can belong
+to another capability. Its worklist then receives the owner's demo claim.
 
 Rating and ranking's copied kit pins the pre-S384 index component.
 `copy-ui-kit.py --check` accepts only that exact prior Git blob for those two
