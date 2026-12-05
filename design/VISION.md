@@ -87,8 +87,9 @@ is built in vertical slices: interface, aggregate and page together.
 4. **Deliberation,** with its page: the live map. Triage then puts its top
    three items to it.
 5. **Several people.** Spaces shared across homes: signed, verified,
-   published beside the channel (`TECHNICAL.md` section 8). The V7 asks to
-   watane become real here, with three capabilities as their evidence.
+   published beside the channel (`TECHNICAL.md` section 8). Signing,
+   publishing and verifying are done by a mod on watane's general
+   capabilities (files, network, grants); watane's V7 stays as written.
 6. **The incremental engine,** when an app needs it: live views, large
    graphs, or deliberation's value-of-information replays.
 
