@@ -9,6 +9,15 @@ SCRIPT = ROOT / 'scripts/copy-ui-kit.py'
 
 
 class CopyUiKitTest(unittest.TestCase):
+    def test_regress_S384_pinned_kit_check_relative_consumer(self):
+        old = subprocess.check_output(['git', 'show', '8cf96f593cfbbe52ad906a0d0cfe18069a5f0baa:ui-kit/src/index.tsx'], cwd=ROOT)
+        with tempfile.TemporaryDirectory() as temp:
+            repo = pathlib.Path(temp) / 'rating'
+            subprocess.run(['python3', str(SCRIPT), str(repo / 'ui-src')], check=True)
+            (repo / 'ui-src/src/kit/index.tsx').write_bytes(old)
+            result = subprocess.run(['python3', str(SCRIPT), 'ui-src', '--check'], cwd=repo, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_ac4_F_SHW_5_pinned_sibling_copy_stays_checkable_until_wiring_slice(self):
         # Both capability repos ship the kit from attitudes main before S384.
         old = subprocess.check_output(['git', 'show', '8cf96f593cfbbe52ad906a0d0cfe18069a5f0baa:ui-kit/src/index.tsx'], cwd=ROOT)
