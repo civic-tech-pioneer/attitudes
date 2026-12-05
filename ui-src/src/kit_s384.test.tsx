@@ -7,6 +7,14 @@ import { Worklist, type WorkItem } from './kit';
 
 afterEach(() => { vi.useRealTimers(); document.body.replaceChildren(); });
 
+test('ac1_F_WRK_2_empty_worklist_explains_matching_role', () => {
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <Worklist items={[]} onTake={() => {}} emptyMessage="Enable a matching role to show this item in the worklist." />, host);
+  expect(host.querySelector('aside > h2')?.textContent).toBe('Worklist');
+  expect(host.querySelector('aside > p')?.textContent).toContain('Enable a matching role');
+  dispose();
+});
+
 test('ac1_F_SHW_5_take_claims_in_place_and_reports_result', async () => {
   const taken: string[] = [];
   const host = document.createElement('div'); document.body.append(host);
