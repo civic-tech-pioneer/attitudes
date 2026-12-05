@@ -183,6 +183,9 @@ does not identify the human claimer separately, so a taken row does not name
 who took it. A later rating or ranking slice will let its capability page
 take through its own capability, which calls C1 as itself. That interface
 change is not built in S384; Door C, decided when rating and ranking wire it.
+Their copied kit remains pinned to the pre-S384 index component for that
+interval; `copy-ui-kit.py --check` accepts only that exact prior Git blob for
+those two consumers, or the current source, so drift still fails.
 
 - **One kit.** A shared UI kit (tokens, components for subjects, authors
   and voices, lens switch, worklist, provenance popover, the inside view)
