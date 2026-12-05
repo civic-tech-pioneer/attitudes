@@ -6,6 +6,15 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
+### S387 attitudes upkeep: S384's leftovers (upkeep lane, #101)
+Sketched 2026-12-05 08:20 UTC by Deputy Paper. Builder Codex, reviewer Claude. Upkeep: exempt from the size rule; no spec-check (upkeep). Protects: guard (1), polish (2 to 4).
+1. The offline gate (`tests/offline_s384.py`) refuses a protocol-relative URL (`//host/a`) and the other remote forms the S384 r2 review lists, each shown red by a fixture; the runtime route guard stays. F-SAF-2.
+2. With no enabled role matching an item's kind, the worklist says under its heading that enabling a matching role shows the row. F-WRK-2.
+3. A row a person has taken stays visible as theirs while their claim holds, even after the matching role is disabled (or, if that needs a C1 change, the limit is written under W6.2 instead: BLOCKED is not needed for that choice). F-WRK-3.
+4. R2.1 (the first enabled role of a kind takes the owner's demo claim, a foreign capability's role included) is either fixed by picking attitudes' own role or recorded in design/TECHNICAL.md known limits with an id. Fixes #101 when 1 to 4 hold.
+- Touches: tests/ (offline gate), ui-src/src (page, tests), ui/, design/TECHNICAL.md (known limits). Interfaces: none change.
+- Leaves out: rating's and ranking's worklist claim wiring (Door C, later).
+
 ## Done
 
 ## Deputy decisions
