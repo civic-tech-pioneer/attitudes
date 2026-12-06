@@ -33,6 +33,8 @@ if [ -f wit/world.wit ]; then
   if [ -d ui-src/node_modules ]; then mv ui-src/node_modules "$NODE_MODULES_TEMP/node_modules"; fi
   AGENT_MOCK_DIR=$(python3 tests/role_mock.py --prepare "$AGENT_MOCK_TEMP")
   export AGENT_MOCK_DIR
+  # S406: the gate runs on exactly the watane release the CI workflow pins.
+  [ "$(watane-dev --version)" = "watane-dev 0.1.5-rc.1" ] || { echo "check.sh: needs watane-dev 0.1.5-rc.1, found $(watane-dev --version)" >&2; exit 1; }
   step watane-dev doctor --json
   step watane-dev test --json
   [ ! -f tests/fixtures/consumer/mod.toml ] || step watane-dev test --json --dir tests/fixtures/consumer
@@ -48,6 +50,7 @@ if [ -f wit/world.wit ]; then
   step python3 tests/regress_s329_r4.py
   step python3 tests/regress_s340.py
   step python3 tests/regress_s397_c10.py
+  step python3 tests/regress_s406_pin.py
   if [ -d "$NODE_MODULES_TEMP/node_modules" ]; then mv "$NODE_MODULES_TEMP/node_modules" ui-src/node_modules; fi
 fi
 if [ -f ui-src/package.json ]; then
