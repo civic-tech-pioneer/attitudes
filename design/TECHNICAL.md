@@ -713,10 +713,10 @@ the data plane) is needed, and watane carries no attitude (Q3).
 | Need | watane interface | State |
 |---|---|---|
 | sign a batch after the person's yes | `watane:host/identity-sign@0.1.0`: `own-public-key`, `sign(purpose, bytes) -> signed { asker, signature }`; message `watane/mod-sign/1` (log 4.4) | on watane main (`55bf3c42`, P17) |
-| write the batch file | `watane:host/picked-folder@0.1.0`: `write`, `read`, `%list` in one folder watane makes for the mod (host 6.12 of `spec/design/grants/folder/SPEC.diff`) | built on watane `slice/S391`, awaiting merge before 0.1.4 |
+| write the batch file | `watane:host/picked-folder@0.1.0`: `write`, `read`, `%list` in one folder watane makes for the mod (host 6.12 of `spec/design/grants/folder/SPEC.diff`) | released in watane 0.1.4 (S391) |
 | keys and locations of members | `watane:host/followed-keys@0.1.0`: `%list() -> list<followed-key { key, location, compromised }>` | on watane main (P16) |
 | fetch a member's file | `watane:host/https-stream@0.1.0` with `[http] hosts` in `mod.toml`: exact hostnames, at most 16 (pkg 4.5, host 6.8) | on watane main; corrects the S396 `wasi:http` table entry to the linked runtime interface (civic-tech-pioneer/watane#438) |
-| verify Ed25519 in the logic part | `ed25519-compact`, default features off (Q7) | `=2.6.1` on watane main allowlist (S398); 0.1.4 pin pending |
+| verify Ed25519 in the logic part | `ed25519-compact`, default features off (Q7) | `=2.6.1` in watane-dev 0.1.4's allowlist (S398) |
 
 The host interprets no batch and verifies nothing: attitudes does. The
 `https-stream` response arrives asynchronously through `stream-sink`;
