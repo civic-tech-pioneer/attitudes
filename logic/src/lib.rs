@@ -11,9 +11,7 @@ use exports::mods::attitudes::{api, owner, sharing as sharing_api};
 use mods::agent::sessions;
 use mods::attitudes::changes;
 use serde_json::{Value, json};
-use watane::host::{
-    caller, followed_keys, https_stream, identity_sign, picked_folder, state, streams,
-};
+use watane::host::{caller, followed_keys, followed_read, identity_sign, picked_folder, state};
 
 struct Mod;
 
@@ -225,169 +223,54 @@ fn shared_current(
     Ok(out)
 }
 
-fn fetch_url(location: &str, space: &str) -> Result<String, String> {
-    let rest = location
-        .strip_prefix("https://")
-        .ok_or("host_not_allowed")?;
-    if rest.contains(['?', '#', '@']) {
-        return Err("host_not_allowed".into());
-    }
-    let (host, base) = rest.split_once('/').unwrap_or((rest, ""));
-    if host.is_empty()
-        || host.contains(':')
-        || !host
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-'))
-    {
-        return Err("host_not_allowed".into());
-    }
-    let base = base.trim_matches('/');
-    let path = if base.is_empty() {
-        format!("/{}", batch_path(space)?)
-    } else {
-        format!("/{base}/{}", batch_path(space)?)
-    };
-    Ok(format!("https://{host}{path}"))
-}
+/// The most bytes a fetched batch file may have (TECHNICAL 8.4).
+const MAX_FETCH_BYTES: usize = 66_000;
 
-fn fetch_start_error(error: watane::host::claude_types::StartError) -> String {
-    match error {
-        watane::host::claude_types::StartError::Destination => "host_not_allowed",
-        _ => "unreachable",
+/// Whether refresh may ask watane for this member's file: only a followed key that is not
+/// compromised and has a location (TECHNICAL 8.4). Every other member gets no request.
+fn fetch_plan(key: &str, followed: &[followed_keys::FollowedKey]) -> Result<(), String> {
+    let entry = followed
+        .iter()
+        .find(|entry| entry.key == key)
+        .ok_or("not_followed")?;
+    if entry.compromised {
+        return Err("compromised".into());
     }
-    .into()
-}
-
-fn fetch_start(
-    location: &str,
-    space: &str,
-    key: &str,
-    trust: &[(String, bool)],
-) -> Result<(), String> {
-    let url = fetch_url(location, space)?;
-    let request = json!({"url":url,"method":"GET"}).to_string();
-    let stream = https_stream::start(&request).map_err(fetch_start_error)?;
-    let context = json!({"space":space,"author":key,"status":null,"body":[],"trust":trust});
-    state::put(
-        &format!("attitudes-fetch:{stream}"),
-        &serde_json::to_vec(&context).map_err(|_| "encode_error")?,
-    );
+    if entry.location.is_none() {
+        return Err("no_location".into());
+    }
     Ok(())
 }
 
-fn accept_fetch_items(context: &mut Value, items: Vec<streams::Item>) -> bool {
-    for item in items {
-        if item.seq == 1 {
-            match serde_json::from_slice::<Value>(&item.body) {
-                Ok(head) => context["status"] = head["status"].clone(),
-                Err(_) => {
-                    context["error"] = json!("unreachable");
-                    break;
-                }
-            }
-        } else {
-            let Some(body) = context["body"].as_array_mut() else {
-                break;
-            };
-            if body.len() + item.body.len() > 66_000 {
-                context["error"] = json!("too_large");
-                break;
-            }
-            body.extend(item.body.into_iter().map(|byte| json!(byte)));
+/// Maps one `followed-read` answer to the file's bytes or the member's reason (TECHNICAL 8.4,
+/// 8.5; watane host 6.14).
+fn fetch_outcome(
+    answer: Result<followed_read::Response, followed_read::Error>,
+) -> Result<Vec<u8>, String> {
+    let response = answer.map_err(|error| {
+        match error {
+            followed_read::Error::NotEligible => "not_eligible",
+            followed_read::Error::NoApp | followed_read::Error::Unavailable => "unavailable",
+            followed_read::Error::InvalidBase => "invalid_location",
+            followed_read::Error::TooLarge => "too_large",
+            followed_read::Error::InvalidPath
+            | followed_read::Error::Timeout
+            | followed_read::Error::Failed => "unreachable",
         }
+        .to_string()
+    })?;
+    match response.status {
+        200 if response.body.len() > MAX_FETCH_BYTES => Err("too_large".into()),
+        200 => Ok(response.body),
+        404 | 410 => Err("not_found".into()),
+        _ => Err("unreachable".into()),
     }
-    context["error"] == "too_large"
 }
 
-type FetchBody = (Vec<u8>, Vec<(String, bool)>);
-
-fn fetch_body(context: &Value, result: Result<(), String>) -> Result<FetchBody, String> {
-    result?;
-    match context["status"].as_u64() {
-        Some(200) => {}
-        Some(404 | 410) => return Err("not_found".into()),
-        _ => return Err("unreachable".into()),
-    }
-    let body = context["body"].as_array().ok_or("unreachable")?;
-    let bytes = body
-        .iter()
-        .map(|n| {
-            n.as_u64()
-                .and_then(|n| u8::try_from(n).ok())
-                .ok_or("unreachable")
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let trust = serde_json::from_value::<Vec<(String, bool)>>(context["trust"].clone())
-        .map_err(|_| "unreachable")?;
-    Ok((bytes, trust))
-}
-
-fn fetch_result(stream: &str, result: Result<(), String>) {
-    let store_key = format!("attitudes-fetch:{stream}");
-    let Some(bytes) = state::get(&store_key) else {
-        return;
-    };
-    let Ok(context) = serde_json::from_slice::<Value>(&bytes) else {
-        return;
-    };
-    let (Some(space), Some(author)) = (context["space"].as_str(), context["author"].as_str())
-    else {
-        return;
-    };
-    let outcome = fetch_body(&context, result)
-        .and_then(|(bytes, trust)| ingest(space.into(), bytes, Some(author), &trust).map(|_| ()));
-    if let Err(code) = outcome
-        && let Ok(mut data) = load()
-    {
-        record_check(
-            &mut data,
-            space,
-            author,
-            &code,
-            held_file(space, author).ok().flatten().is_some(),
-        );
-        let _ = save(&data);
-        changes::changed();
-    }
-    state::delete(&store_key);
-}
-
-impl exports::watane::host::stream_sink::Guest for Mod {
-    fn items(s: String, items: Vec<streams::Item>) -> streams::SinkOutcome {
-        let store_key = format!("attitudes-fetch:{s}");
-        let Some(bytes) = state::get(&store_key) else {
-            return streams::SinkOutcome::Taken;
-        };
-        let Ok(mut context) = serde_json::from_slice::<Value>(&bytes) else {
-            return streams::SinkOutcome::Taken;
-        };
-        if accept_fetch_items(&mut context, items) {
-            streams::cancel(&s);
-        }
-        if let Ok(encoded) = serde_json::to_vec(&context) {
-            state::put(&store_key, &encoded);
-        }
-        streams::SinkOutcome::Taken
-    }
-    fn ended(s: String, outcome: streams::Outcome) {
-        let store_key = format!("attitudes-fetch:{s}");
-        let error = state::get(&store_key)
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-            .and_then(|v| v["error"].as_str().map(str::to_string));
-        let result = if let Some(error) = error {
-            Err(if error == "too_large" {
-                "too_large"
-            } else {
-                "unreachable"
-            }
-            .into())
-        } else if matches!(outcome, streams::Outcome::Closed) {
-            Ok(())
-        } else {
-            Err("unreachable".into())
-        };
-        fetch_result(&s, result);
-    }
+/// Reads a member's batch file beneath the base the person followed, then checks it (8.4).
+fn fetch_member(space: &str, key: &str, trust: &[(String, bool)]) -> Result<(), String> {
+    let bytes = fetch_outcome(followed_read::get(key, &batch_path(space)?))?;
+    ingest(space.into(), bytes, Some(key), trust).map(|_| ())
 }
 
 fn exclusion_target<'a>(expected_author: Option<&'a str>, author: &'a str) -> &'a str {
@@ -1676,7 +1559,6 @@ impl owner::Guest for Mod {
         }
         data["shared_spaces"][&invite] = json!({"title":"","convener":convener,"own_key":own,"asker":null,"joined":false,"members":[],"last_check":{}});
         save(&data)?;
-        let _ = <Mod as sharing_api::Guest>::refresh(invite.clone());
         Ok(invite)
     }
     fn offer(space: String, bytes: Vec<u8>) -> Result<String, String> {
@@ -1997,27 +1879,15 @@ impl sharing_api::Guest for Mod {
         let own = owned(&meta, "own_key")?;
         let mut outcomes = Vec::new();
         for key in keys {
-            if key == own {
+            if key == own || meta["last_check"][&key]["state"] == "excluded" {
                 continue;
             }
-            let outcome = if let Some(entry) = followed.iter().find(|entry| entry.key == key) {
-                if entry.compromised {
-                    Err("compromised".into())
-                } else if let Some(location) = &entry.location {
-                    fetch_start(location, &space, &key, &trust)
-                } else {
-                    Err("no_location".into())
-                }
-            } else {
-                Err("not_followed".into())
-            };
+            let outcome =
+                fetch_plan(&key, &followed).and_then(|()| fetch_member(&space, &key, &trust));
             outcomes.push((key, outcome));
         }
         let mut data = load()?;
         for (key, outcome) in outcomes {
-            if data["shared_spaces"][&space]["last_check"][&key]["state"] == "excluded" {
-                continue;
-            }
             if let Err(code) = outcome {
                 record_check(
                     &mut data,
@@ -2026,8 +1896,6 @@ impl sharing_api::Guest for Mod {
                     &code,
                     held_file(&space, &key)?.is_some(),
                 );
-            } else {
-                data["shared_spaces"][&space]["last_check"][&key]["reason"] = json!("fetching");
             }
         }
         save(&data)?;
@@ -2283,65 +2151,70 @@ mod tests {
         );
     }
 
-    #[test]
-    fn f_shr_5_stream_chunks_status_limits_and_trust_snapshot() {
-        assert_eq!(
-            fetch_start_error(watane::host::claude_types::StartError::Destination),
-            "host_not_allowed"
-        );
-        let mut context = json!({"status":null,"body":[],"trust":[["bob",false]]});
-        let head = streams::Item {
-            seq: 1,
-            body: br#"{"status":200,"headers":{}}"#.to_vec(),
-        };
-        let body = streams::Item {
-            seq: 2,
-            body: vec![1, 2, 3],
-        };
-        assert!(!accept_fetch_items(&mut context, vec![head, body]));
-        assert_eq!(
-            fetch_body(&context, Ok(())),
-            Ok((vec![1, 2, 3], vec![("bob".into(), false)]))
-        );
-        assert_eq!(
-            fetch_body(&context, Err("unreachable".into())),
-            Err("unreachable".into())
-        );
-        context["status"] = json!(404);
-        assert_eq!(fetch_body(&context, Ok(())), Err("not_found".into()));
-        context["status"] = json!(302);
-        assert_eq!(fetch_body(&context, Ok(())), Err("unreachable".into()));
-        context["status"] = json!(200);
-        assert!(accept_fetch_items(
-            &mut context,
-            vec![streams::Item {
-                seq: 3,
-                body: vec![0; 66_000]
-            }]
-        ));
-        assert_eq!(context["error"], "too_large");
+    fn followed(
+        key: &str,
+        location: Option<&str>,
+        compromised: bool,
+    ) -> followed_keys::FollowedKey {
+        followed_keys::FollowedKey {
+            key: key.into(),
+            location: location.map(str::to_string),
+            compromised,
+        }
     }
 
     #[test]
-    fn f_shr_5_followed_location_derives_only_https_batch_url() {
-        let space = "shared:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.00112233445566778899aabbccddeeff";
-        let url = fetch_url("https://alice.example/demo/", space).expect("url");
+    fn f_shr_5_s406_ac4_only_followed_trusted_located_members_are_asked() {
+        let list = vec![
+            followed("alice", Some("https://alice.example/"), false),
+            followed("bob", Some("https://bob.example/"), true),
+            followed("cleo", None, false),
+        ];
+        assert_eq!(fetch_plan("alice", &list), Ok(()));
+        assert_eq!(fetch_plan("bob", &list), Err("compromised".into()));
+        assert_eq!(fetch_plan("cleo", &list), Err("no_location".into()));
+        assert_eq!(fetch_plan("dana", &list), Err("not_followed".into()));
+    }
+
+    #[test]
+    fn f_shr_7_s406_ac4_followed_read_answers_map_to_reasons() {
+        let ok =
+            |status, body: Vec<u8>| fetch_outcome(Ok(followed_read::Response { status, body }));
+        assert_eq!(ok(200, vec![1, 2, 3]), Ok(vec![1, 2, 3]));
         assert_eq!(
-            url,
-            format!(
-                "https://alice.example/demo/{}",
-                batch_path(space).expect("path")
-            )
+            ok(200, vec![0; MAX_FETCH_BYTES]).map(|b| b.len()),
+            Ok(MAX_FETCH_BYTES)
         );
-        for location in [
-            "http://alice.example/",
-            "https://alice.example:444/",
-            "https://a@alice.example/",
-            "https://alice.example/?q=1",
-            "https://alice.example/#frag",
+        assert_eq!(
+            ok(200, vec![0; MAX_FETCH_BYTES + 1]),
+            Err("too_large".into())
+        );
+        assert_eq!(ok(404, vec![]), Err("not_found".into()));
+        assert_eq!(ok(410, vec![]), Err("not_found".into()));
+        assert_eq!(ok(302, vec![]), Err("unreachable".into()));
+        assert_eq!(ok(500, vec![]), Err("unreachable".into()));
+        for (error, code) in [
+            (followed_read::Error::NotEligible, "not_eligible"),
+            (followed_read::Error::NoApp, "unavailable"),
+            (followed_read::Error::Unavailable, "unavailable"),
+            (followed_read::Error::InvalidBase, "invalid_location"),
+            (followed_read::Error::TooLarge, "too_large"),
+            (followed_read::Error::InvalidPath, "unreachable"),
+            (followed_read::Error::Timeout, "unreachable"),
+            (followed_read::Error::Failed, "unreachable"),
         ] {
-            assert_eq!(fetch_url(location, space), Err("host_not_allowed".into()));
+            assert_eq!(fetch_outcome(Err(error)), Err(code.into()));
         }
+    }
+
+    #[test]
+    fn f_shr_5_s406_ac2_batch_path_is_relative_to_the_followed_base() {
+        let space = "shared:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.00112233445566778899aabbccddeeff";
+        assert_eq!(
+            batch_path(space),
+            Ok("attitudes/8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.00112233445566778899aabbccddeeff.batch".into())
+        );
+        assert_eq!(batch_path("local/space"), Err("not_shared".into()));
     }
 
     fn recording<'a>(

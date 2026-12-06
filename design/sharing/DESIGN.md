@@ -23,7 +23,7 @@ here.
 | Domain separation | `slice/S390`, log 4.4 and dist 5.1.1 | The prefix differs from `watane/entry/1\0`, so no channel-entry verifier accepts a mod signature. dist asks the app for each signature: the person sees the asker, purpose, length and BLAKE3 digest. |
 | Members' keys and locations | main, `host/wit/host.wit`; `spec/design/grants/PROPOSAL.md` | `interface followed-keys { enum error { no-app, unavailable } record followed-key { key: string, location: option<string>, compromised: bool } %list: func() -> result<list<followed-key>, error>; }`, `watane:host/followed-keys@0.1.0`, grant `FollowedKeys` |
 | The batch file | main, `spec/design/grants/FOLDER.md` and `folder/SPEC.diff` host 6.12 | `interface picked-folder { enum error { bad-path, outside-root, not-found, not-regular, too-large, exists, not-empty, io } %list: func(path: string) -> result<list<string>, error>; read: func(path: string) -> result<list<u8>, error>; write: func(path: string, bytes: list<u8>) -> result<_, error>; remove: func(path: string) -> result<_, error>; rename: func(from: string, to: string) -> result<_, error>; }`, `watane:host/picked-folder@0.1.0`, grant `PickedFolder`: one empty folder that watane makes for the mod |
-| Fetch | main, pkg 4.5 and host 6.8 | `wasi:http/outgoing-handler` with `[http] hosts` in `mod.toml`: `https` only, exact hostnames, at most 16 |
+| Fetch | S406: watane v0.1.5-rc.1, host 6.14 (P21) | `interface followed-read { enum error { no-app, unavailable, not-eligible, invalid-base, invalid-path, too-large, timeout, failed } record response { status: u16, body: list<u8> } get: func(key: string, path: string) -> result<response, error>; }`, `watane:host/followed-read@0.1.0`, grant `FollowedRead`; no `[http] hosts`. Was: `wasi:http/outgoing-handler` with `[http] hosts` (main, pkg 4.5, host 6.8) |
 | Fakes | `slice/S390` host 2.6 and dev; main dev 8.1; FOLDER.md | `identity-sign` fake: `own-public-key` → `{"ok":"<key>"}`, `sign` → `{"ok":{"asker":…,"signature":[64 u8]}}` or `{"err":"<e>"}`; with no fake, both give `no-identity`, and a preview never has an identity. `followed-keys` fake: `list` → `{"ok":[{key,location,compromised}]}`, `[]` by default. `picked-folder`: with no fake, Harness uses the disposable preview root. |
 
 The S390 spec adds a limit that this design must meet: "A mod verifies
@@ -86,7 +86,9 @@ slice ships, unless it says otherwise.
   fixed at packaging. For ST5 the build slice lists the three members' hosts
   (Q8). `owner.offer` accepts a file handed in by the person and applies the
   same checks, so the transport is never what is trusted. Contract tests use
-  it, because they have no network.
+  it, because they have no network. Superseded by S406: the fetch reads
+  beneath each member's explicitly followed base through watane's
+  `followed-read` (TECHNICAL 8.4, Q8); `owner.offer` stays the manual way in.
 - **D9 Equivocation excludes.** Two different batches with the same `seq`
   from one author mean a cheating or broken home. The author is excluded,
   and the reason is shown.

@@ -552,16 +552,25 @@ kind must be an approved read of the caller (`not_granted`), as for
 ### 8.4 Fetch and check
 
 `sharing.refresh(space)` reads `followed-keys.list()` once and, for each
-member other than this home, builds the URL from that key's `location`: an
-`https` URL without query or fragment, with one `/` added when it lacks
-one. It starts a `watane:host/https-stream` GET for each reachable member,
-records `fetching`, and returns; the exported `stream-sink` accepts the
-response head and body and completes the check on stream end. The stream
-reaches only hosts in the mod's `[http] hosts` (Q8); a location outside
-that list gets `host_not_allowed` and can be supplied through `owner.offer`.
-Redirects are not followed; a body above 66,000 bytes is refused. The
-stream keeps the followed trust snapshot from the `refresh` call for its
-check. `owner.offer(space, bytes)` hands a file in by hand and passes the
+member other than this home that is not excluded, followed, not
+`compromised` and has a `location` (else `not_followed`, `compromised` or
+`no_location`, with no request), asks watane's
+`watane:host/followed-read@0.1.0` `get(<member key>,
+"attitudes/<convener key>.<nonce>.batch")` (S406). watane, not attitudes,
+joins that path beneath the HTTPS base the person explicitly followed for
+the key, and refuses a key that is not so followed (`not_eligible`), a
+local address, a redirect and a body above 4 MiB (watane host 6.14). The
+call returns when every member's answer is checked; nothing is left
+`fetching`. Status 200 with at most 66,000 bytes is a candidate; 404 and
+410 are `not_found`; any other status, `invalid-path`, `timeout` and
+`failed` are `unreachable`; `too-large` or a longer body is `too_large`;
+`no-app` and `unavailable` are `unavailable`; `invalid-base` is
+`invalid_location`. Each candidate is checked against the followed trust
+snapshot of that `refresh` call. Without the `followed-read` grant, or
+after the person withdrew it, watane fails the whole `refresh` call with
+`not_granted` before any request (its W9 stub): nothing is stored, and the
+page shows the members as they were with that reason (8.5). `owner.join`
+fetches nothing; the page refreshes after it. `owner.offer(space, bytes)` hands a file in by hand and passes the
 same checks from step 1. Each candidate, in this order:
 
 1. The envelope parses strictly (`form`); the asker equals the space's
@@ -611,8 +620,12 @@ the person removes the space; the reasons stay visible. Removal is after ST5.
   `silent`: a held batch, still counted, which the last check did not
   confirm; its reason names why. `missing`: no batch held yet. `excluded`:
   equivocation or a compromised key; not counted. Reasons: `not_followed`,
-  `no_location`, `host_not_allowed`, `not_found` (404 or 410), `unreachable`,
-  `too_large`, and the check codes of 8.4.
+  `no_location`, `not_eligible` (followed, but not by an explicit follow),
+  `invalid_location`, `unavailable`, `not_found` (404 or 410),
+  `unreachable`, `too_large`, and the check codes of 8.4. When watane
+  refuses `refresh` with `not_granted`, the page shows every other member
+  with that reason for the moment, `missing` or `silent` as above; it is
+  not stored.
 
 ### 8.6 The interface (C10)
 
@@ -715,13 +728,12 @@ the data plane) is needed, and watane carries no attitude (Q3).
 | sign a batch after the person's yes | `watane:host/identity-sign@0.1.0`: `own-public-key`, `sign(purpose, bytes) -> signed { asker, signature }`; message `watane/mod-sign/1` (log 4.4) | on watane main (`55bf3c42`, P17) |
 | write the batch file | `watane:host/picked-folder@0.1.0`: `write`, `read`, `%list` in one folder watane makes for the mod (host 6.12 of `spec/design/grants/folder/SPEC.diff`) | released in watane 0.1.4 (S391) |
 | keys and locations of members | `watane:host/followed-keys@0.1.0`: `%list() -> list<followed-key { key, location, compromised }>` | on watane main (P16) |
-| fetch a member's file | `watane:host/https-stream@0.1.0` with `[http] hosts` in `mod.toml`: exact hostnames, at most 16 (pkg 4.5, host 6.8) | on watane main; corrects the S396 `wasi:http` table entry to the linked runtime interface (civic-tech-pioneer/watane#438) |
+| fetch a member's file | `watane:host/followed-read@0.1.0`: `get(key, path) -> result<response { status, body }, error>`, a bounded GET beneath the base the person explicitly followed for `key`; the grant `followed-read` derives from the import, no `[http] hosts` (host 6.14, P21) | released in watane v0.1.5-rc.1 (S400); attitudes pins that release exactly (S406) |
 | verify Ed25519 in the logic part | `ed25519-compact`, default features off (Q7) | `=2.6.1` in watane-dev 0.1.4's allowlist (S398) |
 
 The host interprets no batch and verifies nothing: attitudes does. The
-`https-stream` response arrives asynchronously through `stream-sink`;
-watane issue civic-tech-pioneer/watane#438 tracks the outdated `wasi:http`
-assumption in S396.
+gate, CI and `wit/deps/watane-host/host.wit` use exactly watane
+v0.1.5-rc.1 (`check.sh` refuses another `watane-dev`).
 
 ### 8.8 Previews and contract tests
 
@@ -732,8 +744,13 @@ identity. Contract tests use watane's fakes by their interface names:
 and `sign` as a fixed signature over the golden payload (explicit test
 data), `watane:host/followed-keys` with fixture keys and locations, and
 the disposable folder that Harness gives `watane:host/picked-folder`.
-Fetch is not in contract tests (they have no network): `owner.offer` takes
-the golden files instead, through the same checks. The golden files, and
+Fetch runs in contract tests on watane-dev's fake of
+`watane:host/followed-read` `get` (one fixed answer per test file; absent,
+`not-eligible`): `tests/sharing_fetch_*.json` hand the golden files to
+`refresh` and assert the outcome, the reason or the held batch.
+`owner.offer` takes the golden files through the same checks. A preview
+cannot fetch: it has no identity, so it cannot join a space (watane dev
+P17), and its `--followed-read` fixture answers without a socket. The golden files, and
 the generator that makes them with an Ed25519 implementation independent of
 the logic's, live in `tests/fixtures/sharing/`; `design/sharing/DESIGN.md`
 lists them.
@@ -772,14 +789,12 @@ lists them.
   the OS and mods: its host signs on request after confirmation, while the
   mod checks the result and all remote batches. Watane-dev 0.1.4 adds the
   crate to its allowlist; the verifier's unit tests use RFC 8032 vectors.
-- **Q8 Which hosts a home fetches from (decided 2026-12-05, the deputy).**
-  Each automatic fetch derives its URL from that member's followed
-  location, as in 8.4. Watane's `[http] hosts` still names the exact
-  hostnames this release can reach, at most 16; a member outside that
-  release list is handed in by file through `owner.offer`. A later watane
-  grant to fetch followed locations would remove the fixed list. Until
-  civic-tech-pioneer/watane#438, the ST5 demo hands batches from outside
-  those fixture grants in through `owner.offer`.
+- **Q8 Which hosts a home fetches from (decided 2026-12-05, the deputy;
+  S406).** Each automatic fetch reads beneath the base the person
+  explicitly followed for that member, through watane's `followed-read`
+  grant (P21, watane v0.1.5-rc.1), as in 8.4. The fixed `[http] hosts`
+  list is gone. A member that watane does not make eligible (a derived or
+  invitation-only follow) is handed in by file through `owner.offer`.
 
 ## 10. Security boundaries
 
@@ -845,7 +860,7 @@ in the space, and it can never be `self`.
   Not protected R1.4 (S387 R1.1, accepted): the static scan misses other shapes of a remote URL (concatenation around `//`, a quote inside the URL, `${}` in a template literal, `https:host`, encodings such as `\x2f` or `atob`); only the replay of the paths it drives catches them.
 - **Voice and confirmation (F-AGT-1, F-AGT-2, F-AGT-3).** `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/value.ts`, `ui-src/src/App.tsx`, and `ui/` hold authenticated voice attribution and owner only confirmation.
   Not protected F-AGT-1: `enable-role` binds identity and name, not the declaration shown; a redeclaration between render and click is not protected.
-- **Shared batches (F-SHR-3, F-SHR-5, F-SHR-6).** `logic/src/sharing/`, `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `mod.toml` (`[http] hosts`), `tests/sharing*.json`, and `tests/fixtures/sharing/` hold the batch form, the share and its one confirmation, its share scope and staging (8.3), and the checks of 8.4: strict form, asker, own space, expected author, followed and not compromised, signature under the followed key, roster, and order by `seq`. A change to these files must keep every check, in that order, before a batch is stored or read, and keep every C10 read and share within the caller's approved kinds.
+- **Shared batches (F-SHR-3, F-SHR-5, F-SHR-6).** `logic/src/sharing/`, `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `mod.toml`, `wit/deps/watane-host/host.wit`, `tests/sharing*.json`, and `tests/fixtures/sharing/` hold the batch form, the share and its one confirmation, its share scope and staging (8.3), and the checks of 8.4: strict form, asker, own space, expected author, followed and not compromised, signature under the followed key, roster, and order by `seq`. A fetch asks watane's `followed-read` only for a followed, uncompromised member with a location, by that member's key and the fixed batch path; watane chooses the base (S406). A change to these files must keep every check, in that order, before a batch is stored or read, and keep every C10 read and share within the caller's approved kinds.
   Not protected S1: a member's static host, or the member, can withhold newer batches; a home then counts the newest it holds and shows its `seq` and `seen`. Homes agree only when they hold the same `(author, seq)` set.
   Not protected S2: the app shows the asker, purpose, length and digest, not the attitudes; a granted capability can put values of the kinds it may write into the person's batch that its page did not show. The person's yes covers them; the attitudes page lists each own batch after it is signed.
   Not protected S3: a key in the roster names no person; the convener and the members check keys outside watane. An invite names its convener's key; a person who follows a different key under the same name joins that space.
