@@ -129,7 +129,7 @@ test('ac2 owner review uses kit while actions stay bound to the loaded space', a
     expect(button(label).disabled).toBe(true);
     button(label).click();
   }
-  expect(calls.every(call => !call.name.startsWith('owner.') || call.name === 'owner.access')).toBe(true);
+  expect(calls.every(call => !call.name.startsWith('owner.') || ['owner.access', 'owner.followed'].includes(call.name))).toBe(true);
   button('Load space').click();
   await vi.waitFor(() => expect(button('Approve selected').disabled).toBe(false));
   button('Approve selected').click();

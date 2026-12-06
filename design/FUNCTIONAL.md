@@ -21,6 +21,12 @@ What the attitude layer does, without technology. `VISION.md` says why,
 | lens | A reader's choice of whose attitudes an aggregate counts and how much: people only, agents only, both; opinions, assessments, both; minus authors the reader dropped. |
 | worklist | An aggregate that lists what is still needed: a subject unrated, a split rating, a crux. |
 | role | An agent profile that takes items from a worklist and states or drafts attitudes for them. |
+| shared space | A space shared by members, each on their own watane home (stage 5). |
+| member | A person in a shared space, named by their public key. |
+| convener | The member who made a shared space and invites the others. |
+| batch | One member's current attitudes in a shared space, signed by the member, shared at once. |
+| missing member | A member of whom no batch has arrived yet. |
+| silent member | A member whose last batch still counts, but whose newest could not be fetched or checked just now. |
 
 ## 2. Requirements
 
@@ -45,7 +51,7 @@ What the attitude layer does, without technology. `VISION.md` says why,
 - **F-AGT-3** The participant can confirm, change or drop drafts one by one or as a list.
 - **F-AGT-4** The participant can mute an agent voice in a space; its attitudes then count nowhere.
 - **F-AGT-5** An agent outside the space's roles (the person's coding agent, a judge service) uses a capability through its interface, as tools, in its own voice or as drafts, with the participant's consent.
-- **F-AGT-6** A mod states an attitude in the participant's own voice only when the source it names is guaranteed to be the participant (TECHNICAL Q6: the interaction signature from where the participant acts). Until then, other mods state in their own agent voice or draft for the participant.
+- **F-AGT-6** A mod states an attitude in the participant's own voice only when the source it names is guaranteed to be the participant (TECHNICAL Q6: the interaction signature from where the participant acts). In a shared space, that is the participant's signature on the batch, given in the watane app (F-SHR-3). Elsewhere, other mods state in their own agent voice or draft for the participant.
 
 ### 2.4 Aggregates and lenses
 
@@ -65,6 +71,22 @@ What the attitude layer does, without technology. `VISION.md` says why,
 
 - **F-SAF-1** A capability reads and writes only the kinds it declared, in spaces the participant granted it. A declaration gives no access; the participant sees the exact capability identity, space, and read and write kinds when approving access on the attitudes page, and can withdraw that approval. A grant applies to the immediate calling capability.
 - **F-SAF-2** Everything works offline in stages 2 to 4.
+- **F-SAF-3** A shared space is public until watane has private channels: anyone who knows a member's location and the space reads that member's batches. The participant is told so before their first share.
+
+### 2.8 Sharing (stage 5)
+
+- **F-SHR-1** A convener makes a shared space with a title and invites people they follow; the invite is a short text the convener hands over. The convener can invite more people later.
+- **F-SHR-2** A person joins with an invite from a convener they follow, if the convener invited them; joining signs nothing.
+- **F-SHR-3** A member shares: their current attitudes in the space, in their own voice, go out as one batch after one confirmation in the watane app. Nothing is shared without it, and a refusal changes nothing. Agent voices in a shared space wait for TECHNICAL Q2: an agent drafts there, and only what the participant confirms is shared.
+- **F-SHR-4** A member's batch is written as a file that the member publishes on their own web host, beside their channel.
+- **F-SHR-5** A home fetches each member's newest batch from that member's location, and accepts it only when its author is a member this home follows, it is signed by that member's followed key, belongs to this space, and is newer than the one it holds. A batch can also be handed in as a file, with the same checks.
+- **F-SHR-6** A member's current attitudes in a shared space are those of their newest accepted batch. Every home that holds the same batches, byte for byte, and excludes the same members shows the same aggregates, and says which batch of each member it used.
+- **F-SHR-7** Each member is shown as shared (with when this home received their newest batch), missing, silent or excluded, with the reason in plain words.
+- **F-SHR-8** A capability reads a shared space's members and their current attitudes through the attitudes interface, hears when a new batch arrives, and asks for a share in one confirmation, within its grants (F-SAF-1): it reads only the kinds it may read, and its share sends only changes of the kinds it may write, never another capability's pending changes.
+- **F-SHR-9** Subjects travel with the batch of the member who made them, so a member who joins later sees the scale and its entries.
+- **F-SHR-10** A member's batch is never changed by anyone else: a forged, altered, replayed, older or other-space batch, or one that names another member as its author, is refused and shown as the reason.
+
+Removal of a shared space, including clearing a sticky exclusion, comes after stage 5.
 
 ### 2.7 Pages
 
@@ -93,6 +115,15 @@ item has two agent ratings, labelled. She rates the four she knows best.
 The aggregate under the lens "people and agents" puts item 7 on top; under
 "people only" it is item 3. She opens item 7, sees both agents rated it 8
 on urgency, disagrees, and rates it 4.
+
+**Three people rate one backlog.** Alice convenes "Q1 backlog" and
+invites Bob and Cleo, whom she follows in watane; each follows the other
+two. Bob joins with the invite Alice sent him, rates in rating and shares:
+the watane app asks him once, and his batch is written to his folder,
+which he publishes beside his channel. On Alice's home Bob shows as shared,
+Cleo as missing. When Cleo's batch arrives, all three homes show the same
+aggregate and the same split, and say they used Alice's 2nd, Bob's 1st and
+Cleo's 1st batch.
 
 **A draft from an agent.** The extractor role reads Alice's meeting notes and
 drafts "Alice: support for 'ship weekly'". Alice confirms it; it becomes her
