@@ -565,6 +565,9 @@ mod tests {
             (goldens::MEMBER_1_ASKER.as_slice(), "asker_mismatch"),
             (goldens::MEMBER_1_NONCANONICAL.as_slice(), "form"),
             (goldens::STRANGER_1.as_slice(), "not_member"),
+            // S406: the convener's batch altered, and one signed by another key.
+            (goldens::CONVENER_1_FLIPPED.as_slice(), "bad_signature"),
+            (goldens::CONVENER_1_FORGED.as_slice(), "bad_signature"),
         ] {
             assert_eq!(check(bytes, None), Err(expected));
         }
