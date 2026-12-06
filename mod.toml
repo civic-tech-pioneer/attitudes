@@ -1,6 +1,3 @@
 name = "Attitudes"
 summary = "One local store of subjects, attitudes and drafts."
 
-# Fixture and preview hosts for S397. Other followed locations require owner.offer.
-[http]
-hosts = ["alice.example", "bob.example", "cleo.example"]
