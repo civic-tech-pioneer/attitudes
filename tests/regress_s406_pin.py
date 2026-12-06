@@ -17,6 +17,10 @@ assert "interface followed-read {" in host, "host.wit lacks followed-read"
 assert "get: func(key: string, path: string) -> result<response, error>;" in host
 assert "picked-folder, followed-read }" in host, "host.wit grant variant lacks followed-read"
 
+# The fixture mods vendor the same release's host WIT (watane-dev writes it on test).
+for fixture in ("aggregate", "consumer"):
+    assert (ROOT / f"tests/fixtures/{fixture}/wit/deps/watane-host/host.wit").read_text() == host, fixture
+
 # AC3: the gate refuses another watane-dev release.
 check = (ROOT / "check.sh").read_text()
 assert f'"$(watane-dev --version)" = "watane-dev {VERSION}"' in check, "check.sh version guard"
