@@ -6,18 +6,6 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
-### S397 attitudes: three people share one space, each from their own watane (stage 5, P18 build half)
-Sketched 2026-12-05 ~14:50 UTC by Deputy Scissors. Main line. Initiative part: collective-stack / P18 (as S396 above; the part and its fake verbatim there). Builds the design of S396 (PR #109, `design/sharing/`), sketched at once under the design-slice rule. Builder Codex (rule 3: S391 codex, S396 claude), reviewer Claude. Handed out once S396's round-1 answers are on `slice/S396`; it builds against the design and SPEC.diff as they stand there, edits none of `design/sharing/`, and merges main once S396 merges, adapting to what review changed. Runs on watane's own fakes (FAKES-AHEAD yes); done only on the real watane 0.1.4 (the human's standing OK, 2026-12-05).
-1. Alice convenes a shared space and invites Bob and Carol, people she follows; each joins from the invite on their own home; joining signs nothing (F-SHR-1, F-SHR-2).
-2. Bob states attitudes and shares: one confirmation in the watane app signs one batch, written as a file in his granted folder for his static host; a refusal, a missing identity or an oversized batch changes nothing; before the first share the page says the space is public (F-SHR-3, F-SHR-4, F-SAF-3).
-3. Carol's home fetches each member's newest batch from their followed location (or takes it handed in as a file), checks it over watane's signed-message form against that member's followed key, and shows every member as shared (when), missing, silent or excluded, with the reason; a forged, altered, replayed, older, other-space or wrong-author batch is refused and its reason shown (F-SHR-5, F-SHR-7, F-SHR-10).
-4. Every home holding the same batches shows the same current attitudes (newest batch per author) and aggregates, and says which batch of each member it used; subjects reach a member who joins later (F-SHR-6, F-SHR-9).
-5. C10: a capability reads members and their current attitudes, hears when a new batch arrives, and asks for a share in one confirmation, each only within its approved kinds; C10's contract tests pass on three fixture homes (F-SHR-8, F-AGT-6).
-- Touches: wit/attitudes.wit (C10), logic/ (space, membership, batch, fetch and check), ui-src/ and ui/ (shared space, members, share), tests/, design/FUNCTIONAL.md and design/TECHNICAL.md (applies S396's SPEC.diff). Not `design/sharing/` (S396's). Interfaces: C10 (public, consumed by rating P20), as S396 designs it; C9 consumed through watane's fakes by the exact names `watane:host/identity-sign@0.1.0`, `watane:host/followed-keys@0.1.0`, `watane:host/picked-folder@0.1.0`.
-- Constraints: no signature form of attitudes' own (watane's P17 form); no W4; leaves, removals, re-invites, lenses over remote authors and agent voices in a shared space (Q2) left out. Boundary: design/TECHNICAL.md 10 "Shared batches": the adversary runs.
-- spec-check: S396's review is the check of the diff it applies (design slice); none before this sketch.
-- `deputy compares` the shared-space pages with the design's page brief (DESIGN.md) at 375 and 1280 px.
-
 ## Done
 
 ## Deputy decisions
