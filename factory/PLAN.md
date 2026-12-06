@@ -6,6 +6,16 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
+### S406 attitudes: members fetch each other's batches from their followed hosts on the real watane (P18 remainder)
+Sketched 2026-12-06 ~15:40 UTC by Deputy Scissors. Main line. Initiative part: collective-stack / P18 ([ledger](https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md), watane-mods 78ef05a), story ST5 (three people, each on their own watane, rate one shared backlog in rating; demo on real installs, a VM as the second machine). Part, verbatim: "P18: stage 5 as a mod, only as far as ST5 needs: a shared space of about three members, one convener, membership (invites, joins), a log per member, one participant-confirmed signed batch per member, published with P16, fetched from followed members, verified in attitudes' own code, over watane's signed-message form (P17's design owns the form; attitudes invents none), against keys P16 reads, current = newest per author, a missing or silent member shown as such." S396 and S397 built it on fakes; its fake line says "Done only on the real watane 0.1.4, with C9's tests passing there", and the fetch half needs watane P21 (`watane:host/followed-read@0.1.0`, S400, watane#447), released in watane v0.1.5-rc.1 (prerelease; the human: a deputy-cut rc is fine). Contract C9 (watane provides, attitudes consumes), its P21 tests verbatim: "a mod without the grant cannot reach a followed location; a granted mod reaches only locations of channels the person follows or was invited to". Builder Claude (rule 3: G1 and S403 Codex), reviewer Codex.
+1. attitudes pins watane v0.1.5-rc.1 exactly (the release's linux sha256 1259369776a83141cc18b686af1c6f5e5117b11a8db34747877872b58cc508c2), vendors its host.wit, and imports `watane:host/followed-read@0.1.0`; the fixture hosts in `mod.toml` that only stood in for followed members go. F-SHR-5.
+2. On the real watane v0.1.5-rc.1, three homes (Alice, Bob, Carol), each publishing its batch to its own static host (a test HTTPS server per member): Carol, granted followed-read and following Alice and Bob, fetches each member's newest batch from that member's location, verifies it and shows each member as shared (when), missing or silent; a forged, altered, older or wrong-author batch is refused with its reason. F-SHR-5, F-SHR-7, F-SHR-10.
+3. Without the grant, or for a member Carol does not follow, no request leaves her home and the member shows as missing with the reason; withdrawing the grant stops new fetches. C9's P21 tests, on the real host.
+4. The previews and fixture tests still run on watane's own preview fakes (`watane-dev` fakes `get`), so CI needs no network beyond the test servers.
+- Touches: `mod.toml`, `wit/` (deps, world), `logic/` (fetch), `tests/`, `.github/workflows/` (the pin), `design/TECHNICAL.md` where it names the fetch. Interfaces: none new; C10 to rating unchanged.
+- Constraints: no relay or server of attitudes' own; the batch format and its check as S397 built them. Leaves, removals, re-invites stay after ST5.
+- Size: under 1,500 lines; reason: it finishes a main-line part on its real provider and is the last part before the ST5 demo. After it merges: the ST5 demo on real installs (rating, the surface).
+
 ## Done
 
 ## Deputy decisions
