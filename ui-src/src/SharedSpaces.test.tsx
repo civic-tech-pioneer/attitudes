@@ -32,9 +32,9 @@ test('ac2_F_SHR_1_create_passes_selected_followed_key_and_nonce', async () => {
   dispose();
 });
 
-test('f_shr_5_and_7_refresh_on_load_and_show_stream_result_on_change', async () => {
+test('f_shr_5_and_7_refresh_on_load_and_show_fetch_result_on_change', async () => {
   const calls: string[] = [];
-  let status = 'fetching';
+  let status = 'not_found';
   const space = 'shared:alice.00112233445566778899aabbccddeeff';
   window.watane = { call: async name => {
     calls.push(name);
@@ -49,8 +49,8 @@ test('f_shr_5_and_7_refresh_on_load_and_show_stream_result_on_change', async () 
   const [changed, setChanged] = createSignal(0);
   const dispose = render(() => <SharedSpaces changed={changed()} />, host);
   await vi.waitFor(() => expect(calls).toContain('sharing.refresh'));
-  status = 'host_not_allowed'; setChanged(1);
-  await vi.waitFor(() => expect(host.textContent).toContain('This web address is not allowed; give a batch file instead'));
+  status = 'not_eligible'; setChanged(1);
+  await vi.waitFor(() => expect(host.textContent).toContain('not through an explicit follow of their channel'));
   dispose();
 });
 
