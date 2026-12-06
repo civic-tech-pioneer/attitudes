@@ -54,7 +54,7 @@ for (const code of ['excluded', 'batch_too_large', 'unchanged']) {
 }
 
 for (const code of ['form', 'asker_mismatch', 'foreign_space', 'wrong_author', 'not_member', 'roster_shrunk',
-  'not_followed', 'no_location', 'host_not_allowed', 'not_found', 'unreachable', 'too_large',
+  'not_followed', 'no_location', 'not_eligible', 'invalid_location', 'unavailable', 'not_granted', 'not_found', 'unreachable', 'too_large',
   'bad_signature', 'stale', 'equivocation', 'compromised', 'excluded', 'batch_too_large', 'unchanged']) {
   test(`regress_S397_member_reason_${code}`, async () => {
     const row = { ...info, members: [{ ...info.members[0], state: 'silent', reason: code }] };
