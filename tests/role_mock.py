@@ -142,8 +142,10 @@ def main():
                       const url = 'ws://127.0.0.2:9/s394';
                       document.addEventListener('securitypolicyviolation', event =>
                         done({ directive: event.effectiveDirective, blocked: event.blockedURI }), { once: true });
-                      try { new WebSocket(url); } catch (error) { done({ directive: 'thrown', error: String(error) }); }
-                      setTimeout(() => done({ directive: 'none' }), 2000); })''')
+                      // A constructor error alone proves nothing: keep waiting for the violation event.
+                      let thrown = null;
+                      try { new WebSocket(url); } catch (error) { thrown = String(error); }
+                      setTimeout(() => done({ directive: 'none', thrown }), 2000); })''')
                     assert violation['directive'] == 'connect-src', f'WebSocket was not refused by CSP connect-src: {violation}'
                     assert violation['blocked'].startswith('ws://127.0.0.2:9'), violation
                     browser_page.wait_for_timeout(100)
