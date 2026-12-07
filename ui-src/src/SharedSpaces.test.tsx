@@ -78,7 +78,7 @@ test('write file again publishes the held batch without sharing again', async ()
   dispose();
 });
 
-test('preview explains that sharing needs a watane identity', async () => {
+test('preview explains that sharing needs the watane app', async () => {
   window.watane = { call: async name => {
     if (name === 'owner.followed') return { ok: [{ key: 'bob', compromised: false }] };
     if (name === 'sharing.spaces') return { ok: [] };
@@ -92,6 +92,6 @@ test('preview explains that sharing needs a watane identity', async () => {
   title.value = 'Q1'; title.dispatchEvent(new Event('input', { bubbles: true }));
   (host.querySelector('input[type=checkbox]') as HTMLInputElement).click();
   (Array.from(host.querySelectorAll('button')).find(button => button.textContent === 'Make and share') as HTMLButtonElement).click();
-  await vi.waitFor(() => expect(host.textContent).toContain('Sharing needs your watane identity.'));
+  await vi.waitFor(() => expect(host.textContent).toContain('Sharing needs the watane app with your identity'));
   dispose();
 });
