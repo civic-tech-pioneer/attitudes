@@ -137,11 +137,15 @@ def main():
                     browser_page.goto(owner_url)
                     # S394 (S387 R1.2): the host's CSP refuses a remote WebSocket before it connects,
                     # and the listener above would record one that got through.
+                    # S420 (#110): only the CSP refusal itself passes; a constructor error or silence fails.
                     violation = browser_page.evaluate('''() => new Promise(done => {
-                      document.addEventListener('securitypolicyviolation', event => done(event.effectiveDirective), { once: true });
-                      try { new WebSocket('ws://127.0.0.2:9/s394'); } catch (_) { done('thrown'); }
-                      setTimeout(() => done('none'), 2000); })''')
-                    assert violation in {'connect-src', 'thrown'}, violation
+                      const url = 'ws://127.0.0.2:9/s394';
+                      document.addEventListener('securitypolicyviolation', event =>
+                        done({ directive: event.effectiveDirective, blocked: event.blockedURI }), { once: true });
+                      try { new WebSocket(url); } catch (error) { done({ directive: 'thrown', error: String(error) }); }
+                      setTimeout(() => done({ directive: 'none' }), 2000); })''')
+                    assert violation['directive'] == 'connect-src', f'WebSocket was not refused by CSP connect-src: {violation}'
+                    assert violation['blocked'].startswith('ws://127.0.0.2:9'), violation
                     browser_page.wait_for_timeout(100)
                     assert not remote_requests, remote_requests
                     # S311 r2 D2.1: the opened legend reads as mark, name and meaning on normal lines above 480 px.
