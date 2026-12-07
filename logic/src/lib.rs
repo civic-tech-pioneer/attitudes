@@ -812,7 +812,8 @@ fn append(
     if value.len() > 4096 {
         return Err("value_too_large".into());
     }
-    if !kind.contains('.') {
+    // S420: every home refuses a batch with a kind outside the C1 rule (8.2), so none is staged.
+    if !kind.contains('.') || (space.starts_with("shared:") && !access::valid_kind(&kind)) {
         return Err("invalid_kind".into());
     }
     let mut data = load()?;
@@ -1067,7 +1068,11 @@ impl api::Guest for Mod {
         if title.len() > 1024 || body.len() > 8192 {
             return Err("text_too_large".into());
         }
-        if kind.is_empty() || kind.contains(':') {
+        // S420: a shared space's subjects travel in batches, whose kinds pass the C1 rule (8.2).
+        if kind.is_empty()
+            || kind.contains(':')
+            || (shared_key.is_some() && !access::valid_kind(&kind))
+        {
             return Err("invalid_type".into());
         }
         let mut data = load()?;
@@ -1977,6 +1982,9 @@ impl sharing_api::Guest for Mod {
                 return Err("not_granted".into());
             }
             authorize(&space, std::slice::from_ref(&kind), true)?;
+            if !access::valid_kind(&kind) {
+                return Err("invalid_kind".into());
+            }
             if value.len() > 4096 || (basis != "opinion" && basis != "assessment") {
                 return Err("form".into());
             }

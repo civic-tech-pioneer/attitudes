@@ -1,0 +1,244 @@
+{
+  "fakes": {
+    "watane:host/identity-sign": {
+      "own-public-key": {
+        "ok": "8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy"
+      },
+      "sign": {
+        "ok": {
+          "asker": "local/attitudes",
+          "signature": [
+            93,
+            122,
+            255,
+            194,
+            118,
+            156,
+            226,
+            124,
+            166,
+            251,
+            246,
+            233,
+            244,
+            199,
+            159,
+            243,
+            90,
+            19,
+            193,
+            140,
+            168,
+            65,
+            113,
+            105,
+            182,
+            193,
+            205,
+            71,
+            16,
+            241,
+            51,
+            30,
+            190,
+            150,
+            67,
+            147,
+            214,
+            238,
+            239,
+            76,
+            234,
+            171,
+            138,
+            225,
+            125,
+            191,
+            104,
+            81,
+            229,
+            111,
+            25,
+            38,
+            125,
+            201,
+            178,
+            172,
+            61,
+            120,
+            12,
+            61,
+            236,
+            229,
+            107,
+            3
+          ]
+        }
+      }
+    },
+    "watane:host/followed-keys": {
+      "list": {
+        "ok": [
+          {
+            "key": "47pjoycnsrfmxikm95jh13y88e8qnhzu5kungjpxyepgt7a8krpy",
+            "location": null,
+            "compromised": false
+          },
+          {
+            "key": "9teh5dundno48dprx5eyrc8omyrbp5euze3o8mn77qetk1rooy1o",
+            "location": null,
+            "compromised": false
+          }
+        ]
+      }
+    }
+  },
+  "steps": [
+    {
+      "call": "owner.create-shared",
+      "args": {
+        "title": "Q1 backlog",
+        "nonce": "00112233445566778899aabbccddeeff",
+        "members": [
+          "47pjoycnsrfmxikm95jh13y88e8qnhzu5kungjpxyepgt7a8krpy",
+          "9teh5dundno48dprx5eyrc8omyrbp5euze3o8mn77qetk1rooy1o"
+        ]
+      },
+      "returns": {
+        "ok": "shared:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.00112233445566778899aabbccddeeff"
+      },
+      "emits": [
+        {
+          "event": "changes.changed",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "call": "api.subject",
+      "args": {
+        "space": "shared:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.00112233445566778899aabbccddeeff",
+        "kind": "foo",
+        "title": "Item",
+        "body": "",
+        "refs": []
+      },
+      "returns": {
+        "err": "invalid_type"
+      }
+    },
+    {
+      "call": "api.subject",
+      "args": {
+        "space": "shared:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.00112233445566778899aabbccddeeff",
+        "kind": "page#item",
+        "title": "Item",
+        "body": "",
+        "refs": []
+      },
+      "returns": {
+        "err": "invalid_type"
+      }
+    },
+    {
+      "call": "api.subject",
+      "args": {
+        "space": "shared:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.00112233445566778899aabbccddeeff",
+        "kind": "local/rating#ra:ing.item",
+        "title": "Item",
+        "body": "",
+        "refs": []
+      },
+      "returns": {
+        "err": "invalid_type"
+      }
+    },
+    {
+      "call": "api.subject",
+      "args": {
+        "space": "shared:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.00112233445566778899aabbccddeeff",
+        "kind": "local/rating#rating.item",
+        "title": "Item",
+        "body": "",
+        "refs": []
+      },
+      "returns": {
+        "ok": "local/rating#rating.item:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.1"
+      }
+    },
+    {
+      "call": "api.state",
+      "args": {
+        "space": "shared:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.00112233445566778899aabbccddeeff",
+        "subject": "local/rating#rating.item:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.1",
+        "kind": "page#score",
+        "value": [
+          1
+        ],
+        "basis": "opinion",
+        "prov": {
+          "source": ""
+        },
+        "voice": "self"
+      },
+      "returns": {
+        "err": "invalid_kind"
+      }
+    },
+    {
+      "call": "api.state",
+      "args": {
+        "space": "shared:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.00112233445566778899aabbccddeeff",
+        "subject": "local/rating#rating.item:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.1",
+        "kind": "foo.bar",
+        "value": [
+          1
+        ],
+        "basis": "opinion",
+        "prov": {
+          "source": ""
+        },
+        "voice": "self"
+      },
+      "returns": {
+        "err": "invalid_kind"
+      }
+    },
+    {
+      "call": "sharing.share",
+      "args": {
+        "space": "shared:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.00112233445566778899aabbccddeeff",
+        "changes": [
+          {
+            "state": {
+              "subject": "local/rating#rating.item:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.1",
+              "kind": "page#score",
+              "value": [
+                1
+              ],
+              "basis": "opinion",
+              "source": ""
+            }
+          }
+        ]
+      },
+      "returns": {
+        "err": "invalid_kind"
+      }
+    },
+    {
+      "call": "api.current",
+      "args": {
+        "space": "shared:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.00112233445566778899aabbccddeeff",
+        "kinds": [
+          "page#score",
+          "foo.bar"
+        ],
+        "subjects": null
+      },
+      "returns": {
+        "ok": []
+      }
+    }
+  ]
+}

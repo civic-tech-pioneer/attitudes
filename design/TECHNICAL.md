@@ -486,7 +486,12 @@ most 65,536 bytes (P17), value at most 4 KiB, title 1 KiB, body 8 KiB, the
 field limits of sections 2 and 3, roster keys ascending, unique, never the
 convener. A decoder refuses anything else: another version byte, trailing
 bytes, order, duplicates, a basis above 1, a roster in a non-convener batch
-or none in the convener's.
+or none in the convener's. Every subject and attitude kind is a canonical
+kind (section 2: `<identity>#<capability>.<name>`, no `:`); the encoder
+refuses any other (`form`). In a shared space `api.subject`, `api.state`
+and the changes of `sharing.share` refuse one (`invalid_type`,
+`invalid_kind`) for every caller, the page too, so no home stages a batch
+that readers refuse (S420).
 
 - **Subjects travel with their maker.** In a shared space C1 mints a
   subject id as `<kind>:<own key>.<n>`. A batch carries every subject that
@@ -871,5 +876,5 @@ in the space, and it can never be `self`.
   Not protected R1.3 (accepted): a person can offer a batch signed by this home's own key before that key appears in the roster (8.4 step 7); the person must hand in their own file.
   Not protected S6: a member's own batches restart at `seq` 1 when its home loses the space's state and its folder; others then hold its older, higher batch as newer. The member offers their last file to recover.
   Not protected S7: an equivocation is found only by a home that saw both batches; homes that saw one count it.
-  Not protected Q2.1 (ST5): an excluded maker's held subjects remain resolvable by `api.get` and subject references; exclusion governs counting of that maker's attitudes only.
+  Not protected S8 (S397 Q2.1, ST5): an excluded maker's held subjects remain resolvable by `api.get` and subject references; exclusion governs counting of that maker's attitudes only.
 - **Aggregate ownership (F-AGG-4).** `logic/src/access.rs` and `wit/attitudes.wit` hold C1 declaration and per-space approval; `attitudes-agg/`, `scripts/copy-agg.py`, and `tests/fixtures/aggregate/logic/src/attitudes_agg/` hold deterministic evaluation and copy integrity. A capability may use only its approved C1 reads.
