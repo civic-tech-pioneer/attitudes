@@ -269,3 +269,14 @@ Sketched 2026-12-06 ~15:40 UTC by Deputy Scissors. Main line. Initiative part: c
 Initiative part: collective-stack / P18: done (S406, attitudes#117, 02f55968, 2026-12-06): fetch through watane's followed-read on v0.1.5-rc.1.
 
 Digest: a member granted followed-read fetches each followed member's newest batch from beneath that member's followed base, checks it in attitudes' own code and shows each as shared, silent, missing or excluded with its reason; without the grant every other member shows that reason, and a file can still be handed in. Builder Claude, reviewer Codex: r1 0/1 approve (validator RETURN polish, adversary HELD, user-sim UNVERIFIED for real-host outcomes 2-3, also UNVERIFIED by a Claude user-sim; accepted, deputy decision). Polish -> attitudes#118, #119. Merged --rebase 02f55968 2026-12-06 16:33 UTC, ~1 h in flight.
+
+### S420 attitudes: upkeep: shared-space sharing fixes and test proofs (#114, #118, #110, #119)
+Sketched 2026-12-07 ~05:10 UTC by Deputy Scissors. Upkeep lane (exempt from the size rule; no spec-check: it only fixes a known limit and renames one label). Builder Claude, reviewer Codex.
+1. #114 P3.1 first (it is a known limit today): a shared-space batch never carries a kind the receiving side refuses; the owner page cannot stage one, and the known-limit line goes. Then P3.2 to P3.5: the round-2 helpers' call sites are pinned by tests, the page says a sentence for each sharing state named there, a payload of exactly 65,536 bytes is tested, and "Not protected Q2.1" gets an id in the R/S style.
+2. #118: the pin test fails when all vendored copies of the host WIT change together, because it compares them with a source independent of those copies.
+3. #110: the role_mock WebSocket test passes only on the CSP refusal itself, not on any constructor error.
+4. #119: the preview's share step names the watane app where a home without it cannot share.
+- Touches: `logic/src/sharing/`, `logic/src/lib.rs` (pinning only), `ui-src/src/SharedSpaces.tsx`, `tests/`, `design/TECHNICAL.md` (the label and the known-limit line). No interface between projects changes.
+- Constraints: `Fixes #<n>` for each issue fixed; an item already fixed on `main` is closed with its commit.
+
+Digest: a shared-space batch never carries a kind the receiving side refuses; the sharing helpers, each sharing state's sentence, the 65,536-byte payload and the host-WIT pin are proved by tests; the CSP probe passes only on the refusal itself; the preview names the watane app where a home cannot share. Builder Claude, reviewer Codex: r1 0/0 approve (validator RETURN no blocking, adversary HELD, user-sim ACCEPTED, live flows unverified in Codex env). Accepted risk (Deputy Rock): tests/role_mock.py:150 matches the blocked WebSocket URL by prefix (needs another matching CSP event during the probe). Merged --rebase eadd7105 2026-12-07 ~06:05 UTC, ~1 h in flight.
