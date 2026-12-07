@@ -106,17 +106,36 @@ fn seen_ms() -> u64 {
 }
 
 fn member_info(space: &str, meta: &Data) -> Result<sharing_api::SpaceInfo, String> {
+    let mut held = std::collections::BTreeMap::new();
+    for key in
+        std::iter::once(owned(meta, "convener")?).chain(access_list_or_empty(&meta["members"])?)
+    {
+        if let Some((batch, _)) = held_file(space, &key)? {
+            held.insert(key, batch.seq);
+        }
+    }
+    space_info(space, meta, &held)
+}
+
+/// A space's members as the page shows them (TECHNICAL 8.5, F-SHR-7): the convener first, each
+/// with its held batch's `seq` (from `held`) and its last check's state, reason and `seen`. Pure,
+/// so the rows are pinned by unit tests.
+fn space_info(
+    space: &str,
+    meta: &Data,
+    held: &std::collections::BTreeMap<String, u64>,
+) -> Result<sharing_api::SpaceInfo, String> {
     let own = meta["own_key"].as_str().ok_or("corrupt_store")?;
     let convener = meta["convener"].as_str().ok_or("corrupt_store")?;
     let mut keys = vec![convener.to_string()];
     keys.extend(access_list_or_empty(&meta["members"])?);
     let mut members = Vec::new();
     for key in keys {
-        let held = held_file(space, &key)?;
+        let seq = held.get(&key).copied();
         let reason = meta["last_check"][&key]["reason"]
             .as_str()
             .map(str::to_string);
-        let state = match (held.is_some(), meta["last_check"][&key]["state"].as_str()) {
+        let state = match (seq.is_some(), meta["last_check"][&key]["state"].as_str()) {
             (_, Some("excluded")) => sharing_api::MemberState::Excluded,
             (true, Some("silent")) => sharing_api::MemberState::Silent,
             (true, _) => sharing_api::MemberState::Shared,
@@ -127,7 +146,7 @@ fn member_info(space: &str, meta: &Data) -> Result<sharing_api::SpaceInfo, Strin
             convener: key == convener,
             this_home: key == own,
             state,
-            seq: held.as_ref().map(|(batch, _)| batch.seq),
+            seq,
             seen: meta["last_check"][&key]["seen"].as_u64(),
             reason,
         });
@@ -169,14 +188,32 @@ fn shared_current(
             batches.insert(key, batch);
         }
     }
+    Ok(shared_rows(
+        space,
+        kinds,
+        subjects,
+        batches,
+        &read_access()?,
+        &caller::identity(),
+    ))
+}
+
+/// The rows of a shared read: each held batch's attitudes of the asked kinds whose subject the
+/// caller may read (TECHNICAL 8.5, 10). Pure, so its visibility filter is pinned by unit tests.
+fn shared_rows(
+    space: &str,
+    kinds: &[String],
+    subjects: Option<&[String]>,
+    batches: std::collections::BTreeMap<String, sharing::Batch>,
+    access: &Data,
+    identity: &str,
+) -> Vec<api::Attitude> {
     let mut subjects_by_id = std::collections::BTreeMap::new();
     for batch in batches.values() {
         for subject in &batch.subjects {
             subjects_by_id.insert(subject.id.clone(), subject.kind.clone());
         }
     }
-    let access = read_access()?;
-    let identity = caller::identity();
     let mut out = Vec::new();
     for (key, batch) in batches {
         for (index, item) in batch.attitudes.iter().enumerate() {
@@ -186,8 +223,8 @@ fn shared_current(
                 continue;
             }
             if !shared_subject_visible(
-                &access,
-                &identity,
+                access,
+                identity,
                 space,
                 subjects_by_id.get(&item.subject).map(String::as_str),
             ) {
@@ -220,6 +257,50 @@ fn shared_current(
     out.sort_by(|a, b| {
         (&a.author, &a.voice, &a.subject, &a.kind).cmp(&(&b.author, &b.voice, &b.subject, &b.kind))
     });
+    out
+}
+
+/// The local `self` attitudes of the asked kinds that differ from this member's newest batch,
+/// on subjects the caller may read; an unresolvable subject is skipped (TECHNICAL 8.3, 10).
+/// Pure, so its visibility filter is pinned by unit tests.
+fn pending_rows(
+    data: &Data,
+    space: &str,
+    kinds: &[String],
+    previous: Option<&sharing::Batch>,
+    access: &Data,
+    identity: &str,
+    subject_kind: &dyn Fn(&str) -> Option<String>,
+) -> Result<Vec<api::Attitude>, String> {
+    let mut found = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for entry in array(data, "logs")?.iter().rev() {
+        if entry["space"] != space || entry["voice"] != "self" || entry["author"] != "self" {
+            continue;
+        }
+        let kind = owned(entry, "kind")?;
+        if !kinds.contains(&kind) {
+            continue;
+        }
+        let subject = owned(entry, "subject")?;
+        if !found.insert((subject.clone(), kind.clone())) {
+            continue;
+        }
+        if !shared_subject_visible(access, identity, space, subject_kind(&subject).as_deref()) {
+            continue;
+        }
+        let held = previous.and_then(|batch| {
+            batch
+                .attitudes
+                .iter()
+                .find(|item| item.subject == subject && item.kind == kind)
+        });
+        if entry["state"] == "stated"
+            && held.is_none_or(|old| old.value != bytes(entry, "value").unwrap_or_default())
+        {
+            out.push(api_attitude(entry)?);
+        }
+    }
     Ok(out)
 }
 
@@ -279,6 +360,24 @@ fn exclusion_target<'a>(expected_author: Option<&'a str>, author: &'a str) -> &'
 
 fn blamed<'a>(expected_author: Option<&'a str>, author: &'a str, code: &str) -> Option<&'a str> {
     expected_author.or_else(|| matches!(code, "equivocation" | "compromised").then_some(author))
+}
+
+/// Records a failed check against the member it blames, if any (TECHNICAL 8.4): an unverified
+/// offer blames nobody it names. Returns whether `data` changed. Pure but for `held`.
+fn record_failure(
+    data: &mut Data,
+    space: &str,
+    expected_author: Option<&str>,
+    author: &str,
+    code: &str,
+    held: &dyn Fn(&str) -> Result<bool, String>,
+) -> Result<bool, String> {
+    let Some(target) = blamed(expected_author, author, code) else {
+        return Ok(false);
+    };
+    let held = held(target)?;
+    record_check(data, space, target, code, held);
+    Ok(true)
 }
 
 fn record_check(data: &mut Data, space: &str, key: &str, code: &str, held: bool) {
@@ -341,15 +440,9 @@ fn ingest(
             return Ok("unchanged".into());
         }
         Err(code) => {
-            // An unverified offer cannot blame the author named in its payload.
-            if let Some(target) = blamed(expected_author, author, code) {
-                record_check(
-                    &mut data,
-                    &space,
-                    target,
-                    code,
-                    held_file(&space, target)?.is_some(),
-                );
+            if record_failure(&mut data, &space, expected_author, author, code, &|key| {
+                Ok(held_file(&space, key)?.is_some())
+            })? {
                 save(&data)?;
             }
             return Err(code.into());
@@ -1912,39 +2005,15 @@ impl sharing_api::Guest for Mod {
         let meta = shared_meta(&data, &space)?;
         let own = owned(&meta, "own_key")?;
         let previous = held_file(&space, &own)?.map(|(batch, _)| batch);
-        let access = read_access()?;
-        let identity = caller::identity();
-        let mut found = std::collections::BTreeSet::new();
-        let mut out = Vec::new();
-        for entry in array(&data, "logs")?.iter().rev() {
-            if entry["space"] != space || entry["voice"] != "self" || entry["author"] != "self" {
-                continue;
-            }
-            let kind = owned(entry, "kind")?;
-            if !kinds.contains(&kind) {
-                continue;
-            }
-            let subject = owned(entry, "subject")?;
-            if !found.insert((subject.clone(), kind.clone())) {
-                continue;
-            }
-            let subject_kind = subject_kind(&data, &space, &subject).ok();
-            if !shared_subject_visible(&access, &identity, &space, subject_kind.as_deref()) {
-                continue;
-            }
-            let held = previous.as_ref().and_then(|batch| {
-                batch
-                    .attitudes
-                    .iter()
-                    .find(|item| item.subject == subject && item.kind == kind)
-            });
-            if entry["state"] == "stated"
-                && held.is_none_or(|old| old.value != bytes(entry, "value").unwrap_or_default())
-            {
-                out.push(api_attitude(entry)?);
-            }
-        }
-        Ok(out)
+        pending_rows(
+            &data,
+            &space,
+            &kinds,
+            previous.as_ref(),
+            &read_access()?,
+            &caller::identity(),
+            &|subject| subject_kind(&data, &space, subject).ok(),
+        )
     }
     fn share(
         space: String,
@@ -2109,6 +2178,178 @@ mod tests {
         assert_eq!(
             share_scope(&data, space, "local/ungranted", Some(&previous), &[]),
             Err("not_granted".into())
+        );
+    }
+
+    fn golden(bytes: &[u8]) -> sharing::Batch {
+        sharing::decode_payload(&sharing::decode_file(bytes).expect("file").payload).expect("batch")
+    }
+
+    #[test]
+    fn f_shr_8_shared_reads_drop_subjects_of_unreadable_kinds() {
+        let convener = golden(sharing::goldens::CONVENER_1);
+        let member = golden(sharing::goldens::MEMBER_1);
+        let space = member.space.clone();
+        let score = "local/rating#rating.score".to_string();
+        let item = "local/rating#rating.item";
+        assert_eq!(member.attitudes[0].kind, score);
+        assert!(convener.subjects.iter().any(|subject| subject.kind == item));
+        let batches: BTreeMap<String, sharing::Batch> = [
+            (convener.author.clone(), convener),
+            (member.author.clone(), member),
+        ]
+        .into();
+        let access = |reads: &[&str]| {
+            json!({"declarations":{"local/rating":{"reads":[score, item],"writes":[]}},
+                "approvals":{"local/rating":{space.clone():{"reads":reads,"writes":[]}}}})
+        };
+        let kinds = std::slice::from_ref(&score);
+        let rows = |access: &Data, identity: &str| {
+            shared_rows(&space, kinds, None, batches.clone(), access, identity)
+        };
+        // Score readable, item subject not: no row on that subject.
+        assert!(rows(&access(&[&score]), "local/rating").is_empty());
+        let both = rows(&access(&[&score, item]), "local/rating");
+        assert!(!both.is_empty());
+        assert!(both.iter().all(|row| row.kind == score));
+        assert_eq!(rows(&access(&[]), "page").len(), both.len());
+    }
+
+    fn log(subject: &str, kind: &str, value: u8) -> Data {
+        json!({"id":format!("a:{value}"),"space":"s","author":"self","voice":"self","subject":subject,
+            "kind":kind,"value":[value],"basis":"opinion",
+            "prov":{"capability":"local/rating","space":"s","source":""},"seq":value,"state":"stated"})
+    }
+
+    #[test]
+    fn f_shr_8_pending_skips_unreadable_and_unresolvable_subjects() {
+        let score = "local/rating#rating.score".to_string();
+        let item = "local/rating#rating.item";
+        let secret = "local/rating#rating.secret";
+        let data = json!({"logs":[log("item:1", &score, 1), log("gone:1", &score, 2),
+            log("secret:1", &score, 3)]});
+        let access = json!({"declarations":{"local/rating":{"reads":[&score, item, secret],"writes":[]}},
+            "approvals":{"local/rating":{"s":{"reads":[&score, item],"writes":[]}}}});
+        let kind_of = |subject: &str| match subject {
+            "item:1" => Some(item.to_string()),
+            "secret:1" => Some(secret.to_string()),
+            _ => None,
+        };
+        let rows = |identity: &str| {
+            pending_rows(
+                &data,
+                "s",
+                std::slice::from_ref(&score),
+                None,
+                &access,
+                identity,
+                &kind_of,
+            )
+            .expect("rows")
+            .into_iter()
+            .map(|row| row.subject)
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(rows("local/rating"), ["item:1"]);
+        assert_eq!(rows("page"), ["secret:1", "item:1"]);
+    }
+
+    #[test]
+    fn f_shr_9_members_report_seq_and_state() {
+        let meta = json!({"own_key":"bob","convener":"alice","title":"Q1","asker":"local/attitudes",
+            "joined":true,"members":["bob","cleo","dan"],"last_check":{
+            "alice":{"state":"shared","reason":null,"seen":5},
+            "bob":{"state":"silent","reason":"not_found","seen":7},
+            "cleo":{"state":"excluded","reason":"equivocation","seen":9}}});
+        let held: BTreeMap<String, u64> =
+            [("alice".into(), 3), ("bob".into(), 2), ("cleo".into(), 4)].into();
+        let info = space_info("s", &meta, &held).expect("info");
+        let rows: Vec<_> = info
+            .members
+            .iter()
+            .map(|m| {
+                (
+                    m.key.as_str(),
+                    m.convener,
+                    m.this_home,
+                    format!("{:?}", m.state),
+                    m.seq,
+                    m.seen,
+                    m.reason.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (
+                    "alice",
+                    true,
+                    false,
+                    "MemberState::Shared".into(),
+                    Some(3),
+                    Some(5),
+                    None
+                ),
+                (
+                    "bob",
+                    false,
+                    true,
+                    "MemberState::Silent".into(),
+                    Some(2),
+                    Some(7),
+                    Some("not_found")
+                ),
+                (
+                    "cleo",
+                    false,
+                    false,
+                    "MemberState::Excluded".into(),
+                    Some(4),
+                    Some(9),
+                    Some("equivocation")
+                ),
+                (
+                    "dan",
+                    false,
+                    false,
+                    "MemberState::Missing".into(),
+                    None,
+                    None,
+                    None
+                ),
+            ]
+        );
+        assert_eq!((info.title.as_str(), info.joined), ("Q1", true));
+    }
+
+    #[test]
+    fn f_shr_10_unverified_offer_records_no_reason() {
+        let mut data = json!({"shared_spaces":{"s":{"last_check":{}}}});
+        let held = |_: &str| Ok(false);
+        for code in ["bad_signature", "not_member", "form", "stale"] {
+            assert_eq!(
+                record_failure(&mut data, "s", None, "bob", code, &held),
+                Ok(false)
+            );
+        }
+        assert_eq!(data["shared_spaces"]["s"]["last_check"], json!({}));
+        assert_eq!(
+            record_failure(&mut data, "s", Some("cleo"), "bob", "wrong_author", &held),
+            Ok(true)
+        );
+        assert_eq!(
+            data["shared_spaces"]["s"]["last_check"]["cleo"]["reason"],
+            "wrong_author"
+        );
+        assert_eq!(data["shared_spaces"]["s"]["last_check"]["bob"], Data::Null);
+        assert_eq!(
+            record_failure(&mut data, "s", None, "bob", "equivocation", &held),
+            Ok(true)
+        );
+        assert_eq!(
+            data["shared_spaces"]["s"]["last_check"]["bob"]["state"],
+            "excluded"
         );
     }
 
