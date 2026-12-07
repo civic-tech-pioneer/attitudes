@@ -4,15 +4,6 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## In flight
 
-### S420 attitudes: upkeep: shared-space sharing fixes and test proofs (#114, #118, #110, #119)
-Sketched 2026-12-07 ~05:10 UTC by Deputy Scissors. Upkeep lane (exempt from the size rule; no spec-check: it only fixes a known limit and renames one label). Builder Claude, reviewer Codex.
-1. #114 P3.1 first (it is a known limit today): a shared-space batch never carries a kind the receiving side refuses; the owner page cannot stage one, and the known-limit line goes. Then P3.2 to P3.5: the round-2 helpers' call sites are pinned by tests, the page says a sentence for each sharing state named there, a payload of exactly 65,536 bytes is tested, and "Not protected Q2.1" gets an id in the R/S style.
-2. #118: the pin test fails when all vendored copies of the host WIT change together, because it compares them with a source independent of those copies.
-3. #110: the role_mock WebSocket test passes only on the CSP refusal itself, not on any constructor error.
-4. #119: the preview's share step names the watane app where a home without it cannot share.
-- Touches: `logic/src/sharing/`, `logic/src/lib.rs` (pinning only), `ui-src/src/SharedSpaces.tsx`, `tests/`, `design/TECHNICAL.md` (the label and the known-limit line). No interface between projects changes.
-- Constraints: `Fixes #<n>` for each issue fixed; an item already fixed on `main` is closed with its commit.
-
 ## Sketched
 
 ## Done
