@@ -743,8 +743,9 @@ v0.1.5-rc.1 (`check.sh` refuses another `watane-dev`).
 ### 8.8 Previews and contract tests
 
 A preview has no identity: `share`, `create-shared` and `invite` return
-`no_identity` there, and the page says sharing needs the person's watane
-identity. Contract tests use watane's fakes by their interface names:
+`no_identity` there, and the page says sharing needs the watane app with
+the person's identity: a preview, or a home without the app, cannot share
+(S420, #119). Contract tests use watane's fakes by their interface names:
 `watane:host/identity-sign` with `own-public-key` as RFC 8032 test 1's key
 and `sign` as a fixed signature over the golden payload (explicit test
 data), `watane:host/followed-keys` with fixture keys and locations, and
@@ -861,7 +862,7 @@ in the space, and it can never be `self`.
   The role and both grants are checked before C1 reads the space's log or subjects.
   Not protected R4.5: capability replay needs no demo mark; recorded attitudes remain in aggregates.
 - **Offline page (F-SAF-2).** `tests/offline_s384.py`, `tests/offline_s384_test.py`, `tests/role_mock.py`, and `ui/` hold the check that the built page makes no remote request.
-  The static asset scan catches known remote URL forms in the built page but is a heuristic. The real-host replay aborts every non-local HTTP request and records every non-local WebSocket connection; either fails it. A remote WebSocket does not connect at all: the host's `connect-src` refuses it, and the replay checks that refusal (S394, closing S387 R1.2).
+  The static asset scan catches known remote URL forms in the built page but is a heuristic. The real-host replay aborts every non-local HTTP request and records every non-local WebSocket connection; either fails it. A remote WebSocket does not connect at all: the host's `connect-src` refuses it, and the replay asserts that refusal itself: it passes only on a `securitypolicyviolation` event with `effectiveDirective` `connect-src` whose `blockedURI` is the socket's URL, and fails, with what happened, on a constructor exception or on no event within the wait (S394, closing S387 R1.2; S420, #110).
   Not protected R1.4 (S387 R1.1, accepted): the static scan misses other shapes of a remote URL (concatenation around `//`, a quote inside the URL, `${}` in a template literal, `https:host`, encodings such as `\x2f` or `atob`); only the replay of the paths it drives catches them.
 - **Voice and confirmation (F-AGT-1, F-AGT-2, F-AGT-3).** `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/value.ts`, `ui-src/src/App.tsx`, and `ui/` hold authenticated voice attribution and owner only confirmation.
   Not protected F-AGT-1: `enable-role` binds identity and name, not the declaration shown; a redeclaration between render and click is not protected.
