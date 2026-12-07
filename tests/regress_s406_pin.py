@@ -1,5 +1,8 @@
 """S406-1: attitudes pins watane v0.1.5-rc.1 exactly (TECHNICAL 8.7; F-SHR-5)."""
+import os
 import re
+import subprocess
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,9 +20,23 @@ assert "interface followed-read {" in host, "host.wit lacks followed-read"
 assert "get: func(key: string, path: string) -> result<response, error>;" in host
 assert "picked-folder, followed-read }" in host, "host.wit grant variant lacks followed-read"
 
-# The fixture mods vendor the same release's host WIT (watane-dev writes it on test).
+# The installed watane-dev is the pinned release, so what it writes is that release's source.
+version = subprocess.run(["watane-dev", "--version"], capture_output=True, text=True, check=True).stdout.strip()
+assert version == f"watane-dev {VERSION}", f"installed {version!r}, pinned {VERSION}"
+
+# Independent source: the host.wit that `watane-dev new` writes, not only the copies among themselves.
+with tempfile.TemporaryDirectory() as tmp:
+    env = dict(os.environ, WATANE_HOME=str(Path(tmp) / "home"))
+    dest = Path(tmp) / "gen"
+    subprocess.run(["watane-dev", "new", "pinprobe", "--dir", str(dest)], env=env, check=True, capture_output=True, text=True)
+    generated = (dest / "wit/deps/watane-host/host.wit").read_bytes()
+
+copies = {"wit/deps/watane-host/host.wit": ROOT / "wit/deps/watane-host/host.wit"}
 for fixture in ("aggregate", "consumer"):
-    assert (ROOT / f"tests/fixtures/{fixture}/wit/deps/watane-host/host.wit").read_text() == host, fixture
+    rel = f"tests/fixtures/{fixture}/wit/deps/watane-host/host.wit"
+    copies[rel] = ROOT / rel
+for rel, path in copies.items():
+    assert path.read_bytes() == generated, f"{rel} differs from watane-dev {VERSION} new"
 
 # AC3: the gate refuses another watane-dev release.
 check = (ROOT / "check.sh").read_text()
