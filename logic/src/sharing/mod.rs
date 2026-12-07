@@ -187,6 +187,7 @@ pub fn encode_payload(batch: &Batch) -> Result<Vec<u8>, &'static str> {
                 .starts_with(&format!("{}:{}.", subject.kind, batch.author))
             || subject.title.len() > 1024
             || subject.body.len() > 8192
+            || !crate::access::valid_kind(&subject.kind)
         {
             return Err("form");
         }
@@ -216,6 +217,7 @@ pub fn encode_payload(batch: &Batch) -> Result<Vec<u8>, &'static str> {
             || attitude.voice != "self"
             || attitude.basis > 1
             || attitude.value.len() > 4096
+            || !crate::access::valid_kind(&attitude.kind)
         {
             return Err("form");
         }
@@ -315,9 +317,6 @@ pub fn decode_payload(payload: &[u8]) -> Result<Batch, &'static str> {
     for _ in 0..count {
         let id = reader.string()?;
         let kind = reader.string()?;
-        if !crate::access::valid_kind(&kind) {
-            return Err("form");
-        }
         let title = reader.string()?;
         let body = reader.string()?;
         let refs_count = reader.u16()?;
@@ -341,9 +340,6 @@ pub fn decode_payload(payload: &[u8]) -> Result<Batch, &'static str> {
         let voice = reader.string()?;
         let subject = reader.string()?;
         let kind = reader.string()?;
-        if !crate::access::valid_kind(&kind) {
-            return Err("form");
-        }
         attitudes.push(Attitude {
             voice,
             subject,
@@ -749,19 +745,75 @@ mod tests {
     }
 
     #[test]
-    fn f_shr_10_decode_rejects_kind_delimiters_inside_batch() {
-        let mut convener = decode_payload(&decode_file(goldens::CONVENER_1).expect("file").payload)
+    fn f_shr_10_encode_refuses_kinds_a_reader_refuses() {
+        let convener = decode_payload(&decode_file(goldens::CONVENER_1).expect("file").payload)
             .expect("batch");
         let author = convener.author.clone();
-        convener.subjects[0].kind = "local/rating#rating:item.bad".into();
-        convener.subjects[0].id = format!("{}:{author}.1", convener.subjects[0].kind);
-        let payload = encode_payload(&convener).expect("wire");
-        assert_eq!(decode_payload(&payload), Err("form"));
-        let mut member =
+        for kind in ["local/rating#rating:item.bad", "foo", "page#item"] {
+            let mut bad = convener.clone();
+            bad.subjects[0].kind = kind.into();
+            bad.subjects[0].id = format!("{kind}:{author}.1");
+            assert_eq!(encode_payload(&bad), Err("form"), "subject kind {kind}");
+        }
+        let member =
             decode_payload(&decode_file(goldens::MEMBER_1).expect("file").payload).expect("batch");
-        member.attitudes[0].kind = "local/rating#rating:score.bad".into();
-        let payload = encode_payload(&member).expect("wire");
-        assert_eq!(decode_payload(&payload), Err("form"));
+        for kind in ["local/rating#rating:score.bad", "foo", "page#item"] {
+            let mut bad = member.clone();
+            bad.attitudes[0].kind = kind.into();
+            assert_eq!(encode_payload(&bad), Err("form"), "attitude kind {kind}");
+        }
+    }
+
+    /// Swaps every `from` in `bytes` for `to`, of the same length, to build a wire the encoder refuses.
+    fn swapped(bytes: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
+        assert_eq!(from.len(), to.len());
+        let mut out = bytes.to_vec();
+        let mut found = false;
+        let mut at = 0;
+        while at + from.len() <= out.len() {
+            if &out[at..at + from.len()] == from {
+                out[at..at + from.len()].copy_from_slice(to);
+                found = true;
+                at += from.len();
+            } else {
+                at += 1;
+            }
+        }
+        assert!(found, "nothing swapped");
+        out
+    }
+
+    #[test]
+    fn f_shr_10_decode_rejects_kind_delimiters_inside_batch() {
+        let convener = decode_file(goldens::CONVENER_1).expect("file").payload;
+        let bad = swapped(&convener, b"rating#rating.item", b"rating#ra:ing.item");
+        assert_eq!(decode_payload(&bad), Err("form"), "subject kind");
+        let member = decode_file(goldens::MEMBER_1).expect("file").payload;
+        let bad = swapped(&member, b"rating#rating.score", b"rating#ra:ing.score");
+        assert_eq!(decode_payload(&bad), Err("form"), "attitude kind");
+    }
+
+    #[test]
+    fn p17_payload_of_exactly_65536_bytes_fits() {
+        let mut batch =
+            decode_payload(&decode_file(goldens::MEMBER_1).expect("file").payload).expect("batch");
+        let base = batch.attitudes[0].clone();
+        batch.attitudes = (0..16)
+            .map(|index| {
+                let mut item = base.clone();
+                item.kind = format!("local/rating#rating.score{index:02}");
+                item.value = if index < 15 { vec![0; 4096] } else { vec![] };
+                item
+            })
+            .collect();
+        let short = encode_payload(&batch).expect("short").len();
+        assert!(short < 65_536 && 65_536 - short <= 4096, "{short}");
+        batch.attitudes[15].value = vec![0; 65_536 - short];
+        let payload = encode_payload(&batch).expect("exactly 65,536 bytes fit");
+        assert_eq!(payload.len(), 65_536);
+        assert_eq!(decode_payload(&payload), Ok(batch.clone()));
+        batch.attitudes[15].value.push(0);
+        assert_eq!(encode_payload(&batch), Err("batch_too_large"));
     }
 
     #[test]
