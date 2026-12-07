@@ -19,9 +19,10 @@ const reasons: Record<string, string> = {
   foreign_space: 'The batch file is for a different shared space',
   wrong_author: 'The batch file came from a different member than expected',
   not_member: 'The batch author is not a member of this space',
-  roster_shrunk: 'The convener’s batch leaves out an earlier member',
+  roster_shrunk: 'The convener’s file is older or leaves out an earlier member',
   excluded: 'This member is excluded from the space',
-  batch_too_large: 'The batch file is too large to share',
+  batch_too_large: 'The batch file is too large to accept',
+  refused: 'Your watane app refused to share this batch; check its permissions and try again',
   unchanged: 'This batch file was already checked; there is no new batch',
   not_followed: 'This member is no longer followed', no_location: 'This member has no web address',
   not_eligible: 'You follow this member, but not through an explicit follow of their channel; follow their channel link, or give a batch file instead',
@@ -29,11 +30,11 @@ const reasons: Record<string, string> = {
   unavailable: 'Your watane app could not say whom you follow; try again',
   not_granted: 'Fetching needs the permission “Read public files from web locations you explicitly followed”; give a batch file instead',
   not_found: 'No batch file was found', unreachable: 'This web address could not be reached',
-  too_large: 'The batch file is too large', bad_signature: 'The batch signature did not verify',
+  too_large: 'The batch file is too large', bad_signature: 'The file is not signed by the member it names',
   stale: 'This batch is older than the one already held', equivocation: 'Conflicting batches have the same number',
   compromised: 'This member’s key is compromised',
 };
-const showReason = (reason?: string) => reason ? (reasons[reason] ?? reason.replaceAll('_', ' ')) : '';
+const showReason = (reason?: string, own = false) => reason === 'batch_too_large' && own ? 'The batch file is too large to share' : reason ? (reasons[reason] ?? reason.replaceAll('_', ' ')) : '';
 /** S406: while watane refuses the fetch (`not_granted`, TECHNICAL 8.4, 8.5), every other member shows that reason; nothing is stored. */
 const shown = (member: Member, refused?: string): Member => !refused || member['this-home'] || member.state === 'excluded' ? member
   : { ...member, state: member.seq ? 'silent' : 'missing', reason: refused };
@@ -81,11 +82,11 @@ export default function SharedSpaces(props: { changed?: number }) {
     void reload().then(() => Promise.all(spaces().map(row => fetchMembers(row.space)))).then(reload).catch(error => setMessage(String(error)));
   });
   createEffect(() => { if ((props.changed ?? 0) > 0 && untrack(() => spaces().length) > 0) void reload().catch(error => setMessage(String(error))); });
-  const run = async (action: () => Promise<void>) => {
+  const run = async (action: () => Promise<void>, own = false) => {
     setBusy(true); setMessage('');
     try { await action(); await reload(); } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      setMessage(reason === 'no_identity' ? 'Sharing needs your watane identity. Open this page in your watane home to share.' : showReason(reason));
+      setMessage(reason === 'no_identity' ? 'Sharing needs the watane app with your identity; a preview or a home without the app cannot share.' : showReason(reason, own));
     }
     finally { setBusy(false); }
   };
@@ -100,14 +101,20 @@ export default function SharedSpaces(props: { changed?: number }) {
     setMessage(`Joining ${space}. Fetching its convener’s batch.`);
     await fetchMembers(space);
   });
-  const share = (space: string) => run(async () => { const batch = await call<{ seq: number; written: boolean }>('sharing.share', { space, changes: [] }); setMessage(`Shared batch ${batch.seq}${batch.written ? ' to the picked folder' : '; use Write file again to write the signed batch'}.`); });
-  const publish = (space: string) => run(async () => { const batch = await call<{ seq: number; written: boolean }>('owner.publish', { space }); setMessage(batch.written ? `Wrote batch ${batch.seq} to the picked folder.` : `Batch ${batch.seq} is still signed but could not be written. Try Write file again.`); });
+  const share = (space: string) => run(async () => { const batch = await call<{ seq: number; written: boolean }>('sharing.share', { space, changes: [] }); setMessage(`Shared batch ${batch.seq}${batch.written ? ' to the picked folder' : '; use Write file again to write the signed batch'}.`); }, true);
+  const publish = (space: string) => run(async () => { const batch = await call<{ seq: number; written: boolean }>('owner.publish', { space }); setMessage(batch.written ? `Wrote batch ${batch.seq} to the picked folder.` : `Batch ${batch.seq} is still signed but could not be written. Try Write file again.`); }, true);
   const fetchSpace = (space: string) => run(async () => { await fetchMembers(space); setMessage(refused()[space] ? showReason(refused()[space]) : 'Fetched members’ newest batches.'); });
   const offer = (space: string) => run(async () => {
     const chosen = file(); if (!chosen) return;
     const bytes = Array.from(new Uint8Array(await chosen.arrayBuffer()));
-    const outcome = await call<string>('owner.offer', { space, bytes });
-    setMessage(outcome === 'unchanged' ? showReason(outcome) : 'Checked and accepted the batch file.'); setFile(null);
+    try {
+      const outcome = await call<string>('owner.offer', { space, bytes });
+      setMessage(outcome === 'unchanged' ? showReason(outcome) : 'Checked and accepted the batch file.');
+    } finally {
+      setFile(null);
+      const input = document.getElementById(`batch-${space}`) as HTMLInputElement | null;
+      if (input) input.value = '';
+    }
   });
   const toggle = (key: string) => setSelected(selected().includes(key) ? selected().filter(item => item !== key) : [...selected(), key]);
 
@@ -122,7 +129,7 @@ export default function SharedSpaces(props: { changed?: number }) {
     </div>
     <Show when={message()}><p role="status">{message()}</p></Show>
     <For each={spaces()}>{entry => <article class="shared-space"><h3>{entry.title || 'Joining shared space'}</h3><p>Invite: <code>{entry.space}</code></p>
-      <ul><For each={entry.members.map(member => shown(member, refused()[entry.space]))}>{member => <li><span aria-hidden="true">● </span><code>{member.key}</code>: {member.state}{member.seq ? `, batch ${member.seq}` : ''}{member.seen ? `, received ${new Date(member.seen).toLocaleString()}` : ''}{member.reason ? `: ${showReason(member.reason)}` : ''}</li>}</For></ul>
+      <ul><For each={entry.members.map(member => shown(member, refused()[entry.space]))}>{member => <li><span aria-hidden="true">● </span><code>{member.key}</code>: {member.state}{member.seq ? `, batch ${member.seq}` : ''}{member.seen ? `, received ${new Date(member.seen).toLocaleString()}` : ''}{member.reason ? `: ${showReason(member.reason)}` : ''}{member['this-home'] || member.convener ? ` (${[member['this-home'] && 'this home', member.convener && 'convener'].filter(Boolean).join(', ')})` : ''}</li>}</For></ul>
       <div class="actions"><button disabled={busy()} onClick={() => void fetchSpace(entry.space)}>Fetch now</button><button disabled={busy() || !entry.joined} onClick={() => void share(entry.space)}>Share ({pending()[entry.space] ?? 0} pending)</button><button disabled={busy() || !entry.joined} onClick={() => void publish(entry.space)}>Write file again</button></div>
       <label for={`batch-${entry.space}`}>Give a batch file</label><input id={`batch-${entry.space}`} type="file" accept=".batch,application/octet-stream" onChange={event => setFile(event.currentTarget.files?.[0] ?? null)} /><button disabled={busy() || !file()} onClick={() => void offer(entry.space)}>Check file</button>
       <p>Publish the picked Attitudes folder’s <code>attitudes/</code> next to your channel.</p>
