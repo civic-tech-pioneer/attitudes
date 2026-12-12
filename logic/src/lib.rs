@@ -1117,6 +1117,9 @@ impl api::Guest for Mod {
                 && c["holder"] == identity)
         });
         save(&data)?;
+        // The answer is kept: end the session so its agent process does not hold one of the
+        // participant's provider streams (TECHNICAL 5; agentic-harness 9.5, Slots).
+        sessions::cancel(&session);
         changes::changed();
         Ok(id)
     }
