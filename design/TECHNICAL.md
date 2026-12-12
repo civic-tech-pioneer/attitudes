@@ -112,12 +112,17 @@ harness profile name, its worklist and item kinds, its output kind, basis, and
 `stated` or `draft` mode. The declaration is limited to kinds already declared
 by that capability: the worklist is in both its reads and writes. Role and
 profile names are 1–64 byte ASCII slugs, beginning with a letter or digit and
-followed by letters, digits, `.`, `_` or `-`. A changed declaration clears
+followed by letters, digits, `.`, `_` or `-`. A declaration also calls the agent layer's `check` with the
+profile, so attitudes is listed there as a client the participant can allow it to before the role
+first runs; its refusals are left to the run. A changed declaration clears
 that role's enablement in every space; an in-flight session keeps the role
 declaration it started with. The attitudes page enables the role for one space; the
 ordinary C1 read and write grants still apply. The capability asks attitudes
 to run one enabled role on an item. Attitudes checks the item's stored space
-and kind and existing active claims, starts a tool-less
+and kind and existing active claims, calls `check` with the role's profile
+(any refusal is `session_refused` and starts nothing; the call is also what
+lists attitudes as a client the participant can allow that profile to, in the
+agent layer's manager), starts a tool-less
 `mods:agent@0.1.0/sessions` session with one text block, the item's ask, and
 records the returned session with the claim. The ask is the compact JSON
 object `{"body","refs","title","type"}` (keys sorted): the item subject's stored
@@ -127,7 +132,9 @@ nothing else from the store: no id, attitude, score, voice, author or claim.
 The capability writes the blind ask into the item subject it makes. A ref of a
 kind the capability may not read in that space refuses the run (`not_granted`)
 and starts no session. Completion reads that session's
-finished agent message through C5 and writes the answer in a labelled
+finished agent message through C5 and writes the answer (the message's text, trimmed, or
+the bytes of a JSON byte array, the form scripted and recorded answers use; an empty
+one is `invalid_response`) in a labelled
 `agent:<identity>/<role>/<profile>` voice, with the role's basis and mode. A failed or
 unfinished session writes no attitude. A capability that relays an assessment from
 another capability (a C8 judge verdict) calls `relay-role(space, name, item,

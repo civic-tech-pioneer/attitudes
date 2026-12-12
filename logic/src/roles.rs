@@ -162,7 +162,12 @@ pub fn parse_answer(entries: &[String]) -> Result<Vec<u8>, String> {
                 return Err("invalid_response".into());
             }
             let text = blocks[0]["text"].as_str().ok_or("invalid_response")?;
-            let bytes: Vec<u8> = serde_json::from_str(text).map_err(|_| "invalid_response")?;
+            // A JSON byte array (scripted and recorded answers), else the agent's own text.
+            let bytes: Vec<u8> =
+                serde_json::from_str(text).unwrap_or_else(|_| text.trim().as_bytes().to_vec());
+            if bytes.is_empty() {
+                return Err("invalid_response".into());
+            }
             if bytes.len() > 4096 {
                 return Err("value_too_large".into());
             }
@@ -462,7 +467,25 @@ mod tests {
     }
     #[test]
     fn ac4_invalid_agent_answer_is_refused() {
-        assert_eq!(parse_answer(&[json!({"kind":"message","body":{"role":"agent","content":[{"type":"text","text":"not json"}]}}).to_string(),json!({"kind":"turn","body":{"state":"idle","stop":{"kind":"completed"}}}).to_string()]), Err("invalid_response".into()));
+        assert_eq!(parse_answer(&[json!({"kind":"message","body":{"role":"agent","content":[{"type":"text","text":"  "}]}}).to_string(),json!({"kind":"turn","body":{"state":"idle","stop":{"kind":"completed"}}}).to_string()]), Err("invalid_response".into()));
+    }
+
+    #[test]
+    fn plain_text_agent_answer_is_the_value() {
+        let completed =
+            json!({"kind":"turn","body":{"state":"idle","stop":{"kind":"completed"}}}).to_string();
+        let message = |text: &str| {
+            json!({"kind":"message","body":{"role":"agent","content":[{"type":"text","text":text}]}})
+                .to_string()
+        };
+        assert_eq!(
+            parse_answer(&[message(" 8\n"), completed.clone()]),
+            Ok(b"8".to_vec())
+        );
+        assert_eq!(
+            parse_answer(&[message(r#"{"proposals":[]}"#), completed]),
+            Ok(br#"{"proposals":[]}"#.to_vec())
+        );
     }
 
     #[test]

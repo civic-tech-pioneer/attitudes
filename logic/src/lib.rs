@@ -997,6 +997,9 @@ impl api::Guest for Mod {
             &mode,
         )?;
         save(&data)?;
+        // Lists attitudes as a client of the agent layer, so the participant can allow this
+        // profile before the role first runs; refusals are for `run-role` (TECHNICAL 5).
+        let _ = sessions::check(&profile, "{}");
         changes::changed();
         Ok(())
     }
@@ -1061,7 +1064,14 @@ impl api::Guest for Mod {
         }
         let input = json!([{"type":"text","text":ask}]).to_string();
         let key = format!("role:{identity}:{space}:{name}:{item}:{now}");
-        let session = sessions::start(&key, &owned(&role, "profile")?, "{}", &input)
+        let profile = owned(&role, "profile")?;
+        // `check` first: the kernel lists attitudes as a client only on its own
+        // `check` or `profiles` call, and the participant can allow a profile
+        // only to a listed client (TECHNICAL 5; agentic-harness 9.10, Clients).
+        if !sessions::check(&profile, "{}").is_empty() {
+            return Err("session_refused".into());
+        }
+        let session = sessions::start(&key, &profile, "{}", &input)
             .map_err(|_| "session_refused".to_string())?;
         array_mut(&mut data, "claims")?.push(json!({"space":space,"worklist":worklist,"item":item,
             "holder":identity,"role":name,"role_snapshot":role,"session":session,"expires":now.saturating_add(ttl)}));
