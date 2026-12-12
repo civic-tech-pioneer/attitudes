@@ -135,8 +135,10 @@ and starts no session. Completion reads that session's
 finished agent message through C5 and writes the answer (the message's text, trimmed, or
 the bytes of a JSON byte array, the form scripted and recorded answers use; an empty
 one is `invalid_response`) in a labelled
-`agent:<identity>/<role>/<profile>` voice, with the role's basis and mode. A failed or
-unfinished session writes no attitude. A capability that relays an assessment from
+`agent:<identity>/<role>/<profile>` voice, with the role's basis and mode, then
+cancels the session: its entries stay readable, and its agent process no longer
+holds one of the participant's provider streams (agentic-harness 9.5, Slots). A
+failed or unfinished session writes no attitude. A capability that relays an assessment from
 another capability (a C8 judge verdict) calls `relay-role(space, name, item,
 value, request)` instead: the same checks as completion (the role declared by
 the caller and enabled in the space, its kinds approved, the item in the space
