@@ -764,11 +764,17 @@ fn shards(data: &Data) -> Result<Vec<(String, Vec<u8>)>, String> {
     Ok(out)
 }
 
-fn save(data: &Data) -> Result<(), String> {
+fn save_with(data: &Data, put: &dyn Fn(&str, &[u8]) -> Result<(), String>) -> Result<(), String> {
     for (key, bytes) in shards(data)? {
-        state::put(&key, &bytes).map_err(|_| "state_unavailable")?;
+        put(&key, &bytes)?;
     }
     Ok(())
+}
+
+fn save(data: &Data) -> Result<(), String> {
+    save_with(data, &|key, bytes| {
+        state::put(key, bytes).map_err(|_| "state_unavailable".into())
+    })
 }
 
 fn next(data: &mut Data) -> Result<u64, String> {
@@ -965,6 +971,37 @@ async fn release_role_claim(key: &str) -> Result<(), String> {
         }
     }
     Err("state_conflict".into())
+}
+
+async fn finalize_role_turn_with<Load, Save, Commit, Release, ReleaseFuture>(
+    key: &str,
+    result: Result<(String, Data), api::RoleFailure>,
+    load: Load,
+    save: Save,
+    commit: Commit,
+    release: Release,
+) -> Result<String, api::RoleFailure>
+where
+    Load: Fn() -> Result<Data, String>,
+    Save: Fn(&Data) -> Result<(), String>,
+    Commit: Fn() -> Result<(), String>,
+    Release: FnOnce(String) -> ReleaseFuture,
+    ReleaseFuture: std::future::Future<Output = Result<(), String>>,
+{
+    use api::RoleFailure::Failed;
+    let mut latest = match &result {
+        Ok((_, data)) => data.clone(),
+        Err(_) => load().map_err(|_| Failed)?,
+    };
+    array_mut(&mut latest, "claims")
+        .map_err(|_| Failed)?
+        .retain(|claim| claim["key"] != key);
+    save(&latest).map_err(|_| Failed)?;
+    if commit().is_err() {
+        let _ = release(key.to_string()).await;
+        return Err(Failed);
+    }
+    result.map(|(id, _)| id)
 }
 
 fn valid_claim_ttl(ttl: u64) -> bool {
@@ -1221,20 +1258,17 @@ impl api::Guest for Mod {
             })(),
             Err(error) => Err(error),
         };
-        let mut latest = match &result {
-            Ok((_, data)) => data.clone(),
-            Err(_) => load().map_err(|_| Failed)?,
-        };
-        array_mut(&mut latest, "claims")
-            .map_err(|_| Failed)?
-            .retain(|claim| claim["key"] != key);
-        save(&latest).map_err(|_| Failed)?;
+        let output = finalize_role_turn_with(
+            &key,
+            result,
+            load,
+            save,
+            || state::commit().map_err(|_| "state_unavailable".into()),
+            |key| async move { release_role_claim(&key).await },
+        )
+        .await;
         let _ = changes::changed().await;
-        if state::commit().is_err() {
-            let _ = release_role_claim(&key).await;
-            return Err(Failed);
-        }
-        result.map(|(id, _)| id)
+        output
     }
 
     async fn relay_role(
@@ -2229,8 +2263,54 @@ export!(Mod);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn s493_r1_final_put_failure_releases_precommitted_claim() {
+        // F-WRK-3, F-WRK-4: the final attitude write can fail after C5 returns.
+        let state = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
+        let fail_next_put = Cell::new(false);
+        let put = |key: &str, bytes: &[u8]| {
+            if fail_next_put.replace(false) {
+                return Err("state_unavailable".into());
+            }
+            state.borrow_mut().insert(key.into(), bytes.to_vec());
+            Ok(())
+        };
+        let get = |key: &str| Ok(state.borrow().get(key).cloned());
+        let initial = json!({
+            "next": 1, "subjects": [], "logs": [], "declarations": {}, "approvals": {},
+            "claims": [{"key": "claim-1", "space": "demo"}]
+        });
+        save_with(&initial, &put).expect("pre-wait claim committed");
+        let mut completed = initial.clone();
+        completed["logs"] = json!([{"space": "demo"}]);
+        fail_next_put.set(true);
+        let output = futures::executor::block_on(finalize_role_turn_with(
+            "claim-1",
+            Ok(("a:1".into(), completed)),
+            || load_with(&get),
+            |data| save_with(data, &put),
+            || Ok(()),
+            |key| {
+                let get = &get;
+                let put = &put;
+                async move {
+                    let mut data = load_with(get)?;
+                    array_mut(&mut data, "claims")?.retain(|claim| claim["key"] != key);
+                    save_with(&data, put)
+                }
+            },
+        ));
+        assert!(matches!(output, Err(api::RoleFailure::Failed)));
+        assert!(
+            array(&load_with(&get).expect("saved state"), "claims")
+                .expect("claims")
+                .is_empty(),
+            "a failed final put must not strand the committed claim"
+        );
+    }
 
     #[test]
     fn f_shr_8_capability_share_scope_keeps_other_kinds() {
