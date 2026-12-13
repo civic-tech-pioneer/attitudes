@@ -1,11 +1,14 @@
 """Run the consumer against the actual attitudes provider in a watane preview."""
 import json
 import os
+import re
 import subprocess
 import urllib.request
 from urllib.parse import urlparse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+assert not re.search(r'(?m)^\s*[\w-]+:\s*func\(',
+    open(os.path.join(ROOT, 'wit', 'attitudes.wit'), encoding='utf-8').read()), 'C1 function must be async'
 FIXTURE = os.path.join(ROOT, 'tests', 'fixtures', 'consumer')
 IDENTITY = 'local/attitudes-consumer'
 ITEM, COMPARE, SCORE, WORK = [IDENTITY + '#' + kind for kind in ('subject.item', 'subject.comparison', 'rating.score', 'rating.todo')]

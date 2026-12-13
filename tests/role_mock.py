@@ -112,6 +112,17 @@ def main():
             answer = json.dumps([{'type': 'text', 'text': json.dumps(CASSETTE['answer'], separators=(',', ':'))}], separators=(',', ':'))
             page(preview, 'agent', 'script.install', {'profile': CASSETTE['profile'],
                  'subject': subject, 'answer': answer, 'failed': False})
+            page(preview, 'agent', 'script.allow', {'client': 'local/other-probe',
+                 'profile': CASSETTE['profile']})
+            # S500 / #128: a profile the agent layer has not allowed is refused
+            # without a session; the later success must still be mock-1.
+            page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
+                'identity': IDENTITY, 'name': 'rater', 'enabled': True})
+            unallowed = mcp(preview, 'role-turn', {'space': SPACE, 'item': item})
+            assert unallowed == 'error:refused', unallowed
+            assert all(claim['item'] != item for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
+            page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
+                'identity': IDENTITY, 'name': 'rater', 'enabled': False})
             page(preview, 'agent', 'script.allow', {'client': 'local/attitudes', 'profile': CASSETTE['profile']})
             browser_claim_item = mcp(preview, 'role-item', {'space': SPACE})
             with sync_playwright() as playwright:
@@ -296,6 +307,19 @@ def main():
                     page(preview, 'agent', 'script.release', {'profile': CASSETTE['profile'], 'subject': subject})
                 assert turn.result(timeout=20) == 'error:refused'
             assert all(claim['item'] != second for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
+            if os.environ.get('S500_DROP_PROBE') == '1':
+                # S500 AC1 / F-AGT-1: explicitly red until the host delivers callee cleanup.
+                page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
+                    'identity': IDENTITY, 'name': 'rater', 'enabled': True})
+                dropped_item = mcp(preview, 'role-item', {'space': SPACE})
+                page(preview, 'agent', 'script.hold', {'profile': CASSETTE['profile'], 'subject': subject})
+                assert mcp(preview, 'turn-dropped', {'space': SPACE, 'item': dropped_item}) == 'dropped'
+                claims = page(preview, 'attitudes', 'api.claims', {'space': SPACE})
+                assert all(claim['item'] != dropped_item for claim in claims), claims
+                page(preview, 'agent', 'script.release', {'profile': CASSETTE['profile'], 'subject': subject})
+                assert mcp(preview, 'role-turn', {'space': SPACE, 'item': dropped_item}) != 'error:refused'
+                page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
+                    'identity': IDENTITY, 'name': 'rater', 'enabled': False})
             # F-WRK-4: disabling the role releases its claim and lets a person take the next item.
             available = mcp(preview, 'role-item', {'space': SPACE})
             assert mcp(preview, 'role-turn', {'space': SPACE, 'item': available}) == 'error:refused'

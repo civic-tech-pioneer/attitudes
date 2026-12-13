@@ -6,10 +6,13 @@ interface probe {
   role-declare: async func() -> bool;
   role-item: async func(space: string) -> string;
   role-turn: async func(space: string, item: string) -> string;
+  // S500 probe: first observes the claim, then drops the pending imported call.
+  turn-dropped: async func(space: string, item: string) -> string;
   role-current: async func(space: string, item: string) -> string;
 }
 world aggregate-probe {
   import mods:attitudes/api@0.2.0;
+  // Keep the host dependency so the copied C1 WIT can name refusal.code.
   import watane:host/caller@0.2.0;
   export probe;
 }

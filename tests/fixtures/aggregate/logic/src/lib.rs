@@ -9,6 +9,7 @@ wit_bindgen::generate!({ path: "../wit", world: "aggregate-probe", generate_all 
 mod attitudes_agg;
 
 use std::collections::BTreeSet;
+use std::task::{Context, Waker};
 
 use attitudes_agg::{
     Aggregate, Attitude, Definition, Engine, Input, Lens, Output, Recompute, WorkItem,
@@ -222,6 +223,30 @@ impl Guest for Probe {
                     }
                 )
             })
+    }
+
+    async fn turn_dropped(space: String, item: String) -> String {
+        // S500 AC1 / F-AGT-1: the consumer drops a pending imported call.
+        let mut turn = Box::pin(api::role_turn(&space, "rater", &item, 60_000));
+        let mut context = Context::from_waker(Waker::noop());
+        if turn.as_mut().poll(&mut context).is_ready() {
+            return "ready".into();
+        }
+        let mut claimed = false;
+        for _ in 0..100 {
+            if host_api::claims(space.clone())
+                .await
+                .is_ok_and(|claims| claims.iter().any(|claim| claim.item == item))
+            {
+                claimed = true;
+                break;
+            }
+        }
+        if !claimed {
+            return "no-claim".into();
+        }
+        drop(turn);
+        "dropped".into()
     }
 
     async fn role_current(space: String, item: String) -> String {

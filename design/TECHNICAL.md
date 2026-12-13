@@ -141,8 +141,8 @@ closed `role-failure` case `refused`, `unavailable` or `failed`. C5's
 and `failed` and `unreadable` to `failed`. Local validation and grant refusal
 map to `refused`; storage and invalid answers map to `failed`. Dropping the
 call signals cancellation to C5; attitudes ends the wait and removes its
-claim. It also removes the claim when C5, validation or the final write
-fails. `relay-role` remains separate and unchanged in meaning.
+claim. It also removes the claim after a successful write, or when C5,
+validation or the final write fails. `relay-role` remains separate and unchanged in meaning.
 
 A capability that relays an assessment from
 another capability (a C8 judge verdict) calls `relay-role(space, name, item,
@@ -157,7 +157,9 @@ not create that approval.
 
 A claim excludes another role or person from that item across worklists. A
 claim's TTL is 1–3,600,000 milliseconds (one hour); longer requests are
-refused, and older claims beyond that horizon are inactive. Disabling a role
+refused, and older claims beyond that horizon are inactive. The caller must
+choose a TTL that covers the agent's answer time; an answer after expiry is
+refused. Disabling a role
 releases its claims in that space and prevents a waiting turn from stating;
 a pre-redeclare turn may finish under its saved declaration only while enabled.
 Withdrawal clears the capability's claims in that space; removal clears all its claims.
@@ -172,6 +174,13 @@ claims. Those items can block people and other roles for up to the claim TTL
 Known limit R5.5: capability replay ignores active claims, so it may seed an
 item another role has claimed in an otherwise empty demo space; the result
 remains labelled `recorded`.
+Known limit R5.6 (S500, rc.9): a consumer dropping a pending imported
+`role-turn` leaves its committed claim until TTL. The host gives attitudes no
+observable callee cleanup in this path, so the cancellation branch cannot
+release it; a retry during that interval is refused. The S500 consumer probe
+pins this as a red contract test until the host contract is resolved.
+Known test limit R5.7: a unit test drives the callee's `on-cancel` branch and
+claim release, but rc.9 does not trigger it for a dropped import in the real-host suite.
 
 ## 6. Pages
 
@@ -321,6 +330,8 @@ the rating and ranking worklist wiring slices when each copies the current kit.
 `result<_, code>`. Its event still carries no space or kind. Other C1 calls
 retain their values, errors, grants and source guarantee. `run-role` and
 `complete-role` are replaced by the one awaited `role-turn` of section 5.
+Host state refusal or conflict is returned as `state_unavailable` by calls
+that expose string errors; the error is retained rather than ignored.
 
 `attitudes.wit` is the C1 interface. A capability calls `api`; the participant uses
 `owner` from the attitudes page.
@@ -885,6 +896,7 @@ in the space, and it can never be `self`.
   Not protected R1.4 (S387 R1.1, accepted): the static scan misses other shapes of a remote URL (concatenation around `//`, a quote inside the URL, `${}` in a template literal, `https:host`, encodings such as `\x2f` or `atob`); only the replay of the paths it drives catches them.
 - **Voice and confirmation (F-AGT-1, F-AGT-2, F-AGT-3).** `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/value.ts`, `ui-src/src/App.tsx`, and `ui/` hold authenticated voice attribution and owner only confirmation.
   Not protected F-AGT-1: `enable-role` binds identity and name, not the declaration shown; a redeclaration between render and click is not protected.
+- **Role claim lifecycle (F-WRK-3, F-WRK-4, F-AGT-1).** `logic/src/lib.rs`, `tests/role_mock.py`, and `tests/fixtures/aggregate/` hold the claim before C5, its release after completion or observed failure, and the red dropped-import probe. R5.6 is the host cancellation limit.
 - **Shared batches (F-SHR-3, F-SHR-5, F-SHR-6).** `logic/src/sharing/`, `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `mod.toml`, `wit/deps/watane-host/host.wit`, `tests/sharing*.json`, and `tests/fixtures/sharing/` hold the batch form, the share and its one confirmation, its share scope and staging (8.3), and the checks of 8.4: strict form, asker, own space, expected author, followed and not compromised, signature under the followed key, roster, and order by `seq`. A fetch asks watane's `followed-read` only for a followed, uncompromised member with a location, by that member's key and the fixed batch path; watane chooses the base (S406). A change to these files must keep every check, in that order, before a batch is stored or read, and keep every C10 read and share within the caller's approved kinds.
   Not protected S1: a member's static host, or the member, can withhold newer batches; a home then counts the newest it holds and shows its `seq` and `seen`. Homes agree only when they hold the same `(author, seq)` set.
   Not protected S2: the app shows the asker, purpose, length and digest, not the attitudes; a granted capability can put values of the kinds it may write into the person's batch that its page did not show. The person's yes covers them; the attitudes page lists each own batch after it is signed.

@@ -766,7 +766,17 @@ fn shards(data: &Data) -> Result<Vec<(String, Vec<u8>)>, String> {
 }
 
 fn save_with(data: &Data, put: &StateWriter<'_>) -> Result<(), String> {
-    for (key, bytes) in shards(data)? {
+    let encoded = shards(data)?;
+    // The host voids the whole call on a size refusal, which would strand a
+    // previously committed role claim. Reject before staging any key.
+    if encoded
+        .iter()
+        .any(|(_, bytes)| bytes.len() > 4 * 1024 * 1024)
+        || encoded.iter().map(|(_, bytes)| bytes.len()).sum::<usize>() > 16 * 1024 * 1024
+    {
+        return Err("state_unavailable".into());
+    }
+    for (key, bytes) in encoded {
         put(&key, &bytes)?;
     }
     Ok(())
@@ -956,22 +966,45 @@ fn claim_active(claim: &Data, now: u64) -> bool {
         .is_some_and(|expires| expires > now && expires - now <= MAX_CLAIM_TTL_MS)
 }
 
-/// Re-read on a commit conflict so a failed role turn cannot strand its own claim.
-async fn release_role_claim(key: &str) -> Result<(), String> {
+/// Retry against a fresh snapshot after a conflict. The first snapshot predates
+/// any partial final write, so staged data cannot conceal the claim.
+fn release_role_claim_with(
+    key: &str,
+    base: Data,
+    load: impl Fn() -> Result<Data, String>,
+    save: impl Fn(&Data) -> Result<(), String>,
+    commit: impl Fn() -> Result<(), String>,
+) -> Result<(), String> {
+    let mut snapshot = base;
     for _ in 0..3 {
-        let mut data = load()?;
-        let claims = array_mut(&mut data, "claims")?;
-        if !claims.iter().any(|claim| claim["key"] == key) {
+        array_mut(&mut snapshot, "claims")?.retain(|claim| claim["key"] != key);
+        save(&snapshot)?;
+        if commit().is_ok() {
             return Ok(());
         }
-        claims.retain(|claim| claim["key"] != key);
-        save(&data)?;
-        if state::commit().is_ok() {
-            let _ = changes::changed().await;
-            return Ok(());
-        }
+        snapshot = load()?;
     }
     Err("state_conflict".into())
+}
+
+async fn role_answer_or_cancel<Turn, Cancel>(
+    turn: Turn,
+    cancelled: Cancel,
+) -> Result<sessions::RoleAnswer, api::RoleFailure>
+where
+    Turn: std::future::Future<Output = Result<sessions::RoleAnswer, sessions::RoleError>>,
+    Cancel: std::future::Future<Output = ()>,
+{
+    use api::RoleFailure::{Failed, Refused, Unavailable};
+    futures::pin_mut!(turn, cancelled);
+    match futures::future::select(turn, cancelled).await {
+        futures::future::Either::Left((answer, _)) => answer.map_err(|error| match error {
+            sessions::RoleError::NotAllowed(_) | sessions::RoleError::Refused(_) => Refused,
+            sessions::RoleError::Unavailable(_) => Unavailable,
+            sessions::RoleError::Failed(_) | sessions::RoleError::Unreadable(_) => Failed,
+        }),
+        futures::future::Either::Right(_) => Err(Failed),
+    }
 }
 
 async fn finalize_role_turn_with<
@@ -995,23 +1028,26 @@ where
     Load: Fn() -> Result<Data, String>,
     Save: Fn(&Data) -> Result<(), String>,
     Commit: Fn() -> Result<(), String>,
-    Release: FnOnce(String) -> ReleaseFuture,
+    Release: FnOnce(String, Data) -> ReleaseFuture,
     ReleaseFuture: std::future::Future<Output = Result<(), String>>,
     Changed: FnOnce() -> ChangedFuture,
     ChangedFuture: std::future::Future<Output = ()>,
 {
     use api::RoleFailure::Failed;
+    // A failed put can leave part of the final attitude in staged host state.
+    // Capture the committed pre-final state before attempting that write.
+    let base = load().map_err(|_| Failed)?;
     let write = (|| {
         let mut latest = match &result {
             Ok((_, data)) => data.clone(),
-            Err(_) => load()?,
+            Err(_) => base.clone(),
         };
         array_mut(&mut latest, "claims")?.retain(|claim| claim["key"] != key);
         save(&latest)?;
         commit()
     })();
     if write.is_err() {
-        let _ = release(key.to_string()).await;
+        let _ = release(key.to_string(), base).await;
         return Err(Failed);
     }
     changed().await;
@@ -1189,7 +1225,7 @@ impl api::Guest for Mod {
         item: String,
         ttl: u64,
     ) -> Result<String, api::RoleFailure> {
-        use api::RoleFailure::{Failed, Refused, Unavailable};
+        use api::RoleFailure::{Failed, Refused};
         if !valid_claim_ttl(ttl) {
             return Err(Refused);
         }
@@ -1199,6 +1235,9 @@ impl api::Guest for Mod {
             .map_err(|_| Refused)?
             .clone();
         require_role_grants(&data, &identity, &space, &role).map_err(|_| Refused)?;
+        if space.starts_with("shared:") && role["mode"] == "stated" {
+            return Err(Refused);
+        }
         let ask = roles::ask(
             &data,
             &identity,
@@ -1230,17 +1269,11 @@ impl api::Guest for Mod {
         // Publish the claim before awaiting the agent, so other takers see it.
         state::commit().map_err(|_| Failed)?;
         let _ = changes::changed().await;
-        let turn = sessions::role_turn(key.clone(), profile, ask);
-        let cancelled = host_caller::on_cancel();
-        futures::pin_mut!(turn, cancelled);
-        let answer = match futures::future::select(turn, cancelled).await {
-            futures::future::Either::Left((answer, _)) => answer.map_err(|error| match error {
-                sessions::RoleError::NotAllowed(_) | sessions::RoleError::Refused(_) => Refused,
-                sessions::RoleError::Unavailable(_) => Unavailable,
-                sessions::RoleError::Failed(_) | sessions::RoleError::Unreadable(_) => Failed,
-            }),
-            futures::future::Either::Right(_) => Err(Failed),
-        };
+        let answer = role_answer_or_cancel(
+            sessions::role_turn(key.clone(), profile, ask),
+            host_caller::on_cancel(),
+        )
+        .await;
         let result: Result<(String, Data), api::RoleFailure> = match answer {
             Ok(answer) => (|| {
                 let mut latest = load().map_err(|_| Failed)?;
@@ -1266,7 +1299,13 @@ impl api::Guest for Mod {
                     value,
                     &format!("session:{}", answer.session),
                 )
-                .map_err(|_| Failed)?;
+                .map_err(|error| match error.as_str() {
+                    "agent_voice_not_shared"
+                    | "not_granted"
+                    | "not_declared"
+                    | "subject_missing" => Refused,
+                    _ => Failed,
+                })?;
                 Ok((id, latest))
             })(),
             Err(error) => Err(error),
@@ -1277,7 +1316,15 @@ impl api::Guest for Mod {
             load,
             save,
             || state::commit().map_err(|_| "state_unavailable".into()),
-            |key| async move { release_role_claim(&key).await },
+            |key, base| async move {
+                let result = release_role_claim_with(&key, base, load, save, || {
+                    state::commit().map_err(|_| "state_unavailable".into())
+                });
+                if result.is_ok() {
+                    let _ = changes::changed().await;
+                }
+                result
+            },
             || async {
                 let _ = changes::changed().await;
             },
@@ -2281,6 +2328,48 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
+    fn s500_ac3_observed_cancel_releases_claim() {
+        // F-WRK-4: if the host resolves on-cancel, the callee takes the release path.
+        let answer = futures::executor::block_on(role_answer_or_cancel(
+            futures::future::pending::<Result<sessions::RoleAnswer, sessions::RoleError>>(),
+            futures::future::ready(()),
+        ));
+        assert!(matches!(answer, Err(api::RoleFailure::Failed)));
+        let state = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
+        let get = |key: &str| Ok(state.borrow().get(key).cloned());
+        let put = |key: &str, bytes: &[u8]| {
+            state.borrow_mut().insert(key.into(), bytes.to_vec());
+            Ok(())
+        };
+        let initial = json!({"next": 1, "subjects": [], "logs": [], "declarations": {},
+            "approvals": {}, "claims": [{"key": "claim-1", "space": "demo"}]});
+        save_with(&initial, &put).expect("claim");
+        let output = futures::executor::block_on(finalize_role_turn_with(
+            "claim-1",
+            answer.map(|_| unreachable!()),
+            || load_with(&get),
+            |data| save_with(data, &put),
+            || Ok(()),
+            |key, base| {
+                std::future::ready(release_role_claim_with(
+                    &key,
+                    base,
+                    || load_with(&get),
+                    |data| save_with(data, &put),
+                    || Ok(()),
+                ))
+            },
+            || async {},
+        ));
+        assert!(matches!(output, Err(api::RoleFailure::Failed)));
+        assert!(
+            array(&load_with(&get).expect("state"), "claims")
+                .expect("claims")
+                .is_empty()
+        );
+    }
+
+    #[test]
     fn s493_r1_final_put_failure_releases_precommitted_claim() {
         // F-WRK-3, F-WRK-4: the final attitude write can fail after C5 returns.
         let state = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
@@ -2307,13 +2396,17 @@ mod tests {
             || load_with(&get),
             |data| save_with(data, &put),
             || Ok(()),
-            |key| {
+            |key, base| {
                 let get = &get;
                 let put = &put;
                 async move {
-                    let mut data = load_with(get)?;
-                    array_mut(&mut data, "claims")?.retain(|claim| claim["key"] != key);
-                    save_with(&data, put)
+                    release_role_claim_with(
+                        &key,
+                        base,
+                        || load_with(get),
+                        |data| save_with(data, put),
+                        || Ok(()),
+                    )
                 }
             },
             || async {},
@@ -2325,6 +2418,91 @@ mod tests {
                 .is_empty(),
             "a failed final put must not strand the committed claim"
         );
+    }
+
+    #[test]
+    fn s500_ac2_partial_final_put_does_not_persist_failed_attitude() {
+        // F-AGT-1, F-WRK-4: a failed final write must not publish a staged attitude.
+        let committed = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
+        let staged = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
+        let puts_left = Cell::new(usize::MAX);
+        let put = |key: &str, bytes: &[u8]| {
+            if puts_left.get() == 0 {
+                return Err("state_unavailable".into());
+            }
+            puts_left.set(puts_left.get() - 1);
+            staged.borrow_mut().insert(key.into(), bytes.to_vec());
+            Ok(())
+        };
+        let get = |key: &str| {
+            Ok(staged
+                .borrow()
+                .get(key)
+                .cloned()
+                .or_else(|| committed.borrow().get(key).cloned()))
+        };
+        let commit = || {
+            committed
+                .borrow_mut()
+                .extend(std::mem::take(&mut *staged.borrow_mut()));
+            Ok::<(), String>(())
+        };
+        let initial = json!({"next": 1, "subjects": [], "logs": [], "declarations": {},
+            "approvals": {}, "claims": [{"key": "claim-1", "space": "demo"}]});
+        save_with(&initial, &put).expect("claim");
+        commit().expect("commit");
+        let mut completed = initial.clone();
+        completed["next"] = json!(2);
+        completed["logs"] = json!([{"id": "a:1", "space": "demo"}]);
+        puts_left.set(1);
+        let output = futures::executor::block_on(finalize_role_turn_with(
+            "claim-1",
+            Ok(("a:1".into(), completed)),
+            || load_with(&get),
+            |data| save_with(data, &put),
+            &commit,
+            |key, base| {
+                let get = &get;
+                let put = &put;
+                let commit = &commit;
+                let puts_left = &puts_left;
+                async move {
+                    puts_left.set(usize::MAX);
+                    release_role_claim_with(
+                        &key,
+                        base,
+                        || load_with(get),
+                        |data| save_with(data, put),
+                        commit,
+                    )
+                }
+            },
+            || async {},
+        ));
+        assert!(matches!(output, Err(api::RoleFailure::Failed)));
+        let after =
+            load_with(&|key: &str| Ok(committed.borrow().get(key).cloned())).expect("state");
+        assert!(array(&after, "claims").expect("claims").is_empty());
+        assert!(
+            array(&after, "logs").expect("logs").is_empty(),
+            "failed turn persisted: {after}"
+        );
+    }
+
+    #[test]
+    fn s500_ac2_oversized_state_stages_nothing() {
+        // F-AGT-1: the host's size refusal would void cleanup after a committed claim.
+        let puts = Cell::new(0);
+        let data = json!({"next": 1, "subjects": [], "logs": [], "claims": [],
+            "declarations": {}, "approvals": {}, "large": "x".repeat(4 * 1024 * 1024)});
+        assert_eq!(
+            save_with(&data, &|_, _| {
+                puts.set(puts.get() + 1);
+                Ok(())
+            }),
+            Err("state_unavailable".into())
+        );
+        assert_eq!(puts.get(), 0);
     }
 
     #[test]
