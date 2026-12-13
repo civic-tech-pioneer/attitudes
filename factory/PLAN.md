@@ -6,15 +6,6 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
-### S500 attitudes upkeep: a dropped role turn frees its claim, or says plainly that it cannot (guard)
-Upkeep lane. Issues: #132 (guard: C1-async breach seen from ranking S499), then #131 (S493 follow-ups) and #128 (assert the check, refusal and cancel calls of a role turn). Smaller than the size rule: a guard for a contract that rating S498 and triage T build on now.
-1. A consumer that polls `role-turn` and drops it, on the real rc.9 host, finds `api.claims` empty right after (no wait for the TTL), and a retry at once is not `refused` (#132; red test first, the consumer probe from ranking#112 r1). C1-async, F-AGT claim rules.
-2. If the host runs no cleanup in the callee when a caller drops the call (probe first: does the 0.2.0 host fire `caller::on_cancel()` or any cancel signal in attitudes?), the slice stops with `BLOCKED S500`: the question, the options (a watane demand for callee cleanup on cancel; a shorter claim TTL; a release call the caller makes), and a recommendation. It does not paper over it in attitudes.
-3. Each item of #131 and #128 holds as its issue states it (refuse before the claim and map validation errors to `refused`; cancel branch exercised by a test; retired parser and its tests deleted; `futures` without default features; TECHNICAL 5 and 7 and C1 docs as listed; S493-3 interface line), or the PR says which item it leaves and why (`Refs`).
-- Touches: this repository only (`logic/`, `wit/` only if needed, `tests/`, `design/TECHNICAL.md`, `factory/tasks/`). Interfaces: none changed, unless outcome 2 blocks; C1-async's WIT stays as S493 built it.
-- Constraints: A2.1 and A2.2 (S493 accepted risks) are fixed here as #131 lists them. No change to rating or ranking.
-- Protects: guard (#132), core (#131 P1.1, #128), polish (the rest).
-
 ## Done
 
 ## Deputy decisions
