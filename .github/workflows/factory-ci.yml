@@ -76,6 +76,7 @@ jobs:
           echo "$RUNNER_TEMP/$a/bin" >> "$GITHUB_PATH"
           rustup target add wasm32-wasip2
           rustup target add wasm32-wasip2 --toolchain stable
+          rustup target add wasm32-wasip3 --toolchain stable
           rustup component add rustfmt --toolchain nightly
       - name: browser for owner replay test
         if: needs.scope.outputs.code != 'false'
