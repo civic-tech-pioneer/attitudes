@@ -315,9 +315,10 @@ def main():
                 page(preview, 'agent', 'script.hold', {'profile': CASSETTE['profile'], 'subject': subject})
                 assert mcp(preview, 'turn-dropped', {'space': SPACE, 'item': dropped_item}) == 'dropped'
                 claims = page(preview, 'attitudes', 'api.claims', {'space': SPACE})
-                assert all(claim['item'] != dropped_item for claim in claims), claims
                 page(preview, 'agent', 'script.release', {'profile': CASSETTE['profile'], 'subject': subject})
-                assert mcp(preview, 'role-turn', {'space': SPACE, 'item': dropped_item}) != 'error:refused'
+                retry = mcp(preview, 'role-turn', {'space': SPACE, 'item': dropped_item})
+                assert all(claim['item'] != dropped_item for claim in claims), (claims, retry)
+                assert retry != 'error:refused', retry
                 page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
                     'identity': IDENTITY, 'name': 'rater', 'enabled': False})
             # F-WRK-4: disabling the role releases its claim and lets a person take the next item.

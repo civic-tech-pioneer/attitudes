@@ -21,9 +21,13 @@ const rows: AttitudeRow[] = [
 ];
 const shown = (host: HTMLElement) => host.querySelector('.kit-value-number')?.textContent;
 
-afterEach(() => { document.body.replaceChildren(); reduceMotion(false); vi.useRealTimers(); });
+afterEach(() => { document.body.replaceChildren(); reduceMotion(false); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 test('F-SHW-2_ac1_aggregate_value_glides_from_previous_and_names_the_final_value', async () => {
+  vi.useRealTimers();
+  // Supply an advancing frame clock even when another parallel test stubs rAF.
+  vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => window.setTimeout(() => frame(performance.now()), 16));
+  vi.stubGlobal('cancelAnimationFrame', (handle: number) => clearTimeout(handle));
   reduceMotion(false);
   const [value, setValue] = createSignal(7);
   const { host, dispose } = mount(() => <AggregateValue label="Mean" value={value()} previous={3} />);
