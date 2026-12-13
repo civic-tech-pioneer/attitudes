@@ -308,7 +308,7 @@ def main():
                 assert turn.result(timeout=20) == 'error:refused'
             assert all(claim['item'] != second for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
             if os.environ.get('S500_DROP_PROBE') == '1':
-                # S500 AC1 / F-AGT-1: explicitly red until the host delivers callee cleanup.
+                # S500 AC1 / F-AGT-1: red until watane#755 delivers callee cleanup.
                 page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
                     'identity': IDENTITY, 'name': 'rater', 'enabled': True})
                 dropped_item = mcp(preview, 'role-item', {'space': SPACE})
