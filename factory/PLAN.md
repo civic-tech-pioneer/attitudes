@@ -6,6 +6,15 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
+### S507 attitudes upkeep: a dropped role turn frees its claim at once (guard)
+Upkeep lane. Issues: #132 (guard: C1-async breach seen from ranking S499), then #128 and #135. Smaller than the size rule: a guard for the C1-async contract that rating and triage build on now. New fact since S500 (watane S502, watane#761 ruling, #132 comment 2026-12-13 22:31Z): the host does resolve `caller.on-cancel()` promptly, but host TECHNICAL 6.6 step 7 (b) refuses the cancelled callee's state writes, so the release on the cancelled branch cannot land. The release has to run from a live task of attitudes' own; watane will not allow writes after cancellation (that would be the human's call).
+1. A consumer that polls `role-turn` and drops it, on the real host (the newest watane rc), finds `api.claims` without that claim right after (no wait for the TTL), and a retry at once is not `refused`: the S500 drop probe (`S500_DROP_PROBE=1 python3 tests/role_mock.py`) turns green and joins the default gate if it can run there, else the PR says which CI job runs it. C1-async, F-AGT claim rules.
+2. The release does not write from the cancelled call: it runs from a call or task that is itself live, and a test shows a claim from a dropped turn is gone before its TTL. If no live attitudes code runs between the drop and the retry without changing a contract, the slice stops with `BLOCKED S507`: the options and a recommendation.
+3. #128 holds as stated (the mock asserts that declaring registers the client, a refused `check` prevents `start`, completion calls `cancel`), and each item of #135 holds or the PR says which it leaves and why (`Refs`). S500 r1 P1.5 (`host_caller::cancelled()` before `select`) is done or made moot.
+- Touches: this repository only (`logic/`, `tests/`, `design/TECHNICAL.md`, `factory/tasks/`; `wit/` only if outcome 2 needs it, which then blocks first). Interfaces: none changed; C1-async's WIT stays as S493 built it.
+- Constraints: no change to watane, rating or ranking; the claim TTL stays as the backstop and A1.3's limit line is updated to what holds after this slice.
+- Protects: guard (#132), polish (#128, #135).
+
 ## Done
 
 ## Deputy decisions
