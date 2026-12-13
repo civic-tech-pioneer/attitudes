@@ -772,7 +772,6 @@ fn save_with(data: &Data, put: &StateWriter<'_>) -> Result<(), String> {
     if encoded
         .iter()
         .any(|(_, bytes)| bytes.len() > 4 * 1024 * 1024)
-        || encoded.iter().map(|(_, bytes)| bytes.len()).sum::<usize>() > 16 * 1024 * 1024
     {
         return Err("state_unavailable".into());
     }
@@ -966,8 +965,8 @@ fn claim_active(claim: &Data, now: u64) -> bool {
         .is_some_and(|expires| expires > now && expires - now <= MAX_CLAIM_TTL_MS)
 }
 
-/// Retry against a fresh snapshot after a conflict. The first snapshot predates
-/// any partial final write, so staged data cannot conceal the claim.
+/// Retry after a conflict. The first snapshot predates any partial final write;
+/// a later load can include this call's staged state on rc.9.
 fn release_role_claim_with(
     key: &str,
     base: Data,

@@ -13,7 +13,7 @@ SHA256 = "64089172eeff702b953c7acab41a9416649db631eba37400c793a764ce53aa03"
 workflow = (ROOT / ".github/workflows/factory-ci.yml").read_text()
 assert re.search(rf"WATANE_VERSION: {re.escape(VERSION)}\n", workflow), "workflow version pin"
 assert re.search(rf"WATANE_SHA256: {SHA256}\n", workflow), "workflow sha256 pin"
-assert 'sha256sum --check -' in workflow, "workflow must verify the archive digest"
+assert re.search(r'^\s*echo "\$WATANE_SHA256  [^"\n]+" \| sha256sum --check -\s*$', workflow, re.M), "workflow must verify the archive digest"
 
 # AC2: the vendored host WIT is the release's, with P21's followed-read and its grant.
 host = (ROOT / "wit/deps/watane-host/host.wit").read_text()

@@ -24,8 +24,7 @@ const shown = (host: HTMLElement) => host.querySelector('.kit-value-number')?.te
 afterEach(() => { document.body.replaceChildren(); reduceMotion(false); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 test('F-SHW-2_ac1_aggregate_value_glides_from_previous_and_names_the_final_value', async () => {
-  vi.useRealTimers();
-  // Supply an advancing frame clock even when another parallel test stubs rAF.
+  // Supply an advancing frame clock when jsdom's load-dependent rAF stalls.
   vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => window.setTimeout(() => frame(performance.now()), 16));
   vi.stubGlobal('cancelAnimationFrame', (handle: number) => clearTimeout(handle));
   reduceMotion(false);
