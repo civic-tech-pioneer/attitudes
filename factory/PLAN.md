@@ -6,9 +6,19 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
+### S500 attitudes upkeep: a dropped role turn frees its claim, or says plainly that it cannot (guard)
+Upkeep lane. Issues: #132 (guard: C1-async breach seen from ranking S499), then #131 (S493 follow-ups) and #128 (assert the check, refusal and cancel calls of a role turn). Smaller than the size rule: a guard for a contract that rating S498 and triage T build on now.
+1. A consumer that polls `role-turn` and drops it, on the real rc.9 host, finds `api.claims` empty right after (no wait for the TTL), and a retry at once is not `refused` (#132; red test first, the consumer probe from ranking#112 r1). C1-async, F-AGT claim rules.
+2. If the host runs no cleanup in the callee when a caller drops the call (probe first: does the 0.2.0 host fire `caller::on_cancel()` or any cancel signal in attitudes?), the slice stops with `BLOCKED S500`: the question, the options (a watane demand for callee cleanup on cancel; a shorter claim TTL; a release call the caller makes), and a recommendation. It does not paper over it in attitudes.
+3. Each item of #131 and #128 holds as its issue states it (refuse before the claim and map validation errors to `refused`; cancel branch exercised by a test; retired parser and its tests deleted; `futures` without default features; TECHNICAL 5 and 7 and C1 docs as listed; S493-3 interface line), or the PR says which item it leaves and why (`Refs`).
+- Touches: this repository only (`logic/`, `wit/` only if needed, `tests/`, `design/TECHNICAL.md`, `factory/tasks/`). Interfaces: none changed, unless outcome 2 blocks; C1-async's WIT stays as S493 built it.
+- Constraints: A2.1 and A2.2 (S493 accepted risks) are fixed here as #131 lists them. No change to rating or ranking.
+- Protects: guard (#132), core (#131 P1.1, #128), polish (the rest).
+
 ## Done
 
 ## Deputy decisions
+- 2026-12-13 (Deputy Paper) S500: sketched as an upkeep guard without a full spec-check: its doc edits are the ones #131 lists, checked by the S493 reviewers. Undo: cheap.
 - 2026-12-13 (Deputy Scissors, Rock) S493: r1 F1.1 fixed, P1.3 P1.4 P1.7 P1.8 fixed now; the rest of r1 polish and r2 P2.1 P2.2 to upkeep #131. r2 proposed risks A2.1 (a final write refused for a host state limit strands the claim to its TTL) and A2.2 (a release after a part-staged final write reads staged state) accepted until #131 lands their cheap fixes; until then TECHNICAL 5's "removes the claim when ... the final write fails" holds only for failures the mod sees. Undo: #131.
 - 2026-12-07 (Deputy Rock) S420 r1: accepted the test-proof risk at tests/role_mock.py:150 (the CSP probe matches the blocked WebSocket URL by prefix; another matching CSP event during the probe would be needed). Record in design/TECHNICAL.md 10, Offline page. Undo: match the full URL.
 - 2026-12-06 (Deputy Rock) S406: merged with outcomes 2 and 3 (three real homes fetching over public hosts; grant withheld/withdrawn on the real host) UNVERIFIED by both user-sims (Codex and Claude): the Linux release has no app, and the real build refuses loopback hosts; no failure found, outcomes 1 and 4 hold. Accepted as a verification limit, not a boundary: the ST5 demo on real installs (Mac app homes, public hosts) runs them next. Same call as S401 (rating). Undo: a fix slice if ST5's demo finds a failure.
