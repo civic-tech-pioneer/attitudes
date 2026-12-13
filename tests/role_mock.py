@@ -18,7 +18,7 @@ ITEM = IDENTITY + '#subject.item'
 WORK = IDENTITY + '#rating.todo'
 SCORE = IDENTITY + '#rating.score'
 MOCK_REPO = 'https://github.com/civic-tech-pioneer/agentic-harness.git'
-MOCK_COMMIT = 'd7263c3d4468405569d589b0993b2598b64ae369'
+MOCK_COMMIT = '91993221'
 
 
 def command(*args, cwd=None):

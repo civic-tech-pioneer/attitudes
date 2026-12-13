@@ -1,4 +1,4 @@
-package mods:attitudes-consumer@0.1.0;
+package mods:attitudes-consumer@0.2.0;
 interface probe {
   ping: func() -> bool;
   changed-count: func() -> u64;
@@ -23,9 +23,9 @@ interface probe {
   c10-share: func(space: string, subject: string, kind: string, value: list<u8>) -> string;
 }
 world attitudes-consumer {
-  import mods:attitudes/api@0.1.0;
-  import mods:attitudes/sharing@0.1.0;
-  import watane:host/state@0.1.0;
+  import mods:attitudes/api@0.2.0;
+  import mods:attitudes/sharing@0.2.0;
+  import watane:host/state@0.2.0;
   export probe;
-  export mods:attitudes/changes@0.1.0;
+  export mods:attitudes/changes@0.2.0;
 }

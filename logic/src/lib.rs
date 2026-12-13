@@ -11,7 +11,19 @@ use exports::mods::attitudes::{api, owner, sharing as sharing_api};
 use mods::agent::sessions;
 use mods::attitudes::changes;
 use serde_json::{Value, json};
-use watane::host::{caller, followed_keys, followed_read, identity_sign, picked_folder, state};
+use watane::host::{
+    caller as host_caller, followed_keys, followed_read, identity_sign, picked_folder, state,
+};
+
+// A missing authenticated caller cannot acquire a page or capability grant.
+mod caller {
+    pub fn identity() -> String {
+        super::host_caller::identity().unwrap_or_default()
+    }
+    pub fn who() -> String {
+        super::host_caller::who().unwrap_or_default()
+    }
+}
 
 struct Mod;
 
@@ -44,7 +56,7 @@ fn batch_key(space: &str, author: &str) -> String {
 }
 
 fn held_file(space: &str, author: &str) -> Result<Option<(sharing::Batch, Vec<u8>)>, String> {
-    let Some(bytes) = state::get(&batch_key(space, author)) else {
+    let Some(bytes) = host_get(&batch_key(space, author))? else {
         return Ok(None);
     };
     let file = sharing::decode_file(&bytes).map_err(str::to_string)?;
@@ -52,10 +64,11 @@ fn held_file(space: &str, author: &str) -> Result<Option<(sharing::Batch, Vec<u8
     Ok(Some((batch, bytes)))
 }
 
-fn sign_batch(batch: &sharing::Batch) -> Result<Vec<u8>, String> {
+async fn sign_batch(batch: &sharing::Batch) -> Result<Vec<u8>, String> {
     let payload = sharing::encode_payload(batch).map_err(str::to_string)?;
-    let signed =
-        identity_sign::sign(sharing::BATCH_PURPOSE, &payload).map_err(|error| -> String {
+    let signed = identity_sign::sign(sharing::BATCH_PURPOSE.to_string(), payload.clone())
+        .await
+        .map_err(|error| -> String {
             match error {
                 identity_sign::Error::Refused => "refused".into(),
                 identity_sign::Error::NoIdentity | identity_sign::Error::NoApp => {
@@ -336,7 +349,8 @@ fn fetch_outcome(
             followed_read::Error::TooLarge => "too_large",
             followed_read::Error::InvalidPath
             | followed_read::Error::Timeout
-            | followed_read::Error::Failed => "unreachable",
+            | followed_read::Error::Failed
+            | followed_read::Error::Refused(_) => "unreachable",
         }
         .to_string()
     })?;
@@ -349,9 +363,11 @@ fn fetch_outcome(
 }
 
 /// Reads a member's batch file beneath the base the person followed, then checks it (8.4).
-fn fetch_member(space: &str, key: &str, trust: &[(String, bool)]) -> Result<(), String> {
+async fn fetch_member(space: &str, key: &str, trust: &[(String, bool)]) -> Result<(), String> {
     let bytes = fetch_outcome(followed_read::get(key, &batch_path(space)?))?;
-    ingest(space.into(), bytes, Some(key), trust).map(|_| ())
+    ingest(space.into(), bytes, Some(key), trust)
+        .await
+        .map(|_| ())
 }
 
 fn exclusion_target<'a>(expected_author: Option<&'a str>, author: &'a str) -> &'a str {
@@ -397,7 +413,7 @@ fn record_check(data: &mut Data, space: &str, key: &str, code: &str, held: bool)
         json!({"state":state_name,"reason":code,"seen":seen});
 }
 
-fn ingest(
+async fn ingest(
     space: String,
     bytes: Vec<u8>,
     expected_author: Option<&str>,
@@ -457,16 +473,20 @@ fn ingest(
             data["shared_spaces"][&space]["joined"] = json!(true);
         }
     }
-    state::put(&batch_key(&space, author), &bytes);
+    state::put(&batch_key(&space, author), &bytes).map_err(|_| "state_unavailable")?;
     data["shared_spaces"][&space]["last_check"][author] =
         json!({"state":"shared","reason":null,"seen":seen_ms()});
     save(&data)?;
-    changes::changed();
+    let _ = changes::changed().await;
     Ok("accepted".into())
 }
 
+fn host_get(key: &str) -> Result<Option<Vec<u8>>, String> {
+    state::get(key).map_err(|_| "state_unavailable".into())
+}
+
 fn load() -> Result<Data, String> {
-    load_with(&state::get)
+    load_with(&host_get)
 }
 
 // Keep every subject and space host key at most 1024 bytes, including its
@@ -491,8 +511,8 @@ fn decode_state(bytes: &[u8]) -> Result<Data, String> {
     serde_json::from_slice(bytes).map_err(|_| "corrupt_store".into())
 }
 
-fn load_with(get: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Data, String> {
-    match get("attitudes-v1") {
+fn load_with(get: &dyn Fn(&str) -> Result<Option<Vec<u8>>, String>) -> Result<Data, String> {
+    match get("attitudes-v1")? {
         None => Ok(
             json!({"next": 1, "subjects": [], "logs": [], "claims": [], "declarations": {}, "approvals": {}}),
         ),
@@ -500,22 +520,22 @@ fn load_with(get: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Data, String> {
     }
 }
 
-fn read_access_with(get: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Data, String> {
-    match get("attitudes-v2-access") {
+fn read_access_with(get: &dyn Fn(&str) -> Result<Option<Vec<u8>>, String>) -> Result<Data, String> {
+    match get("attitudes-v2-access")? {
         Some(bytes) => decode_state(&bytes),
         None => load_with(get), // pre-slice homes use v1 until their first write
     }
 }
 
 fn read_access() -> Result<Data, String> {
-    read_access_with(&state::get)
+    read_access_with(&host_get)
 }
 
 fn read_subject_with(
-    get: &dyn Fn(&str) -> Option<Vec<u8>>,
+    get: &dyn Fn(&str) -> Result<Option<Vec<u8>>, String>,
     id: &str,
 ) -> Result<Option<Data>, String> {
-    if let Some(bytes) = get(&keyed("attitudes-v2-subject:", id)) {
+    if let Some(bytes) = get(&keyed("attitudes-v2-subject:", id))? {
         let subject = decode_state(&bytes)?;
         return if subject["id"] == id {
             Ok(Some(subject))
@@ -523,7 +543,7 @@ fn read_subject_with(
             Err("corrupt_store".into())
         };
     }
-    if get("attitudes-v2-access").is_some() {
+    if get("attitudes-v2-access")?.is_some() {
         return Ok(None);
     }
     Ok(array(&load_with(get)?, "subjects")?
@@ -533,12 +553,15 @@ fn read_subject_with(
 }
 
 fn read_subject(id: &str) -> Result<Option<Data>, String> {
-    read_subject_with(&state::get, id)
+    read_subject_with(&host_get, id)
 }
 
-fn read_space_with(get: &dyn Fn(&str) -> Option<Vec<u8>>, space: &str) -> Result<Data, String> {
-    let Some(bytes) = get(&keyed("attitudes-v2-space:", space)) else {
-        if get("attitudes-v2-access").is_some() {
+fn read_space_with(
+    get: &dyn Fn(&str) -> Result<Option<Vec<u8>>, String>,
+    space: &str,
+) -> Result<Data, String> {
+    let Some(bytes) = get(&keyed("attitudes-v2-space:", space))? else {
+        if get("attitudes-v2-access")?.is_some() {
             let mut data = read_access_with(get)?;
             data["subjects"] = json!([]);
             data["logs"] = json!([]);
@@ -563,7 +586,7 @@ fn read_space_with(get: &dyn Fn(&str) -> Option<Vec<u8>>, space: &str) -> Result
 }
 
 fn read_space(space: &str) -> Result<Data, String> {
-    read_space_with(&state::get, space)
+    read_space_with(&host_get, space)
 }
 
 fn require_role_grants(
@@ -747,7 +770,7 @@ fn shards(data: &Data) -> Result<Vec<(String, Vec<u8>)>, String> {
 
 fn save(data: &Data) -> Result<(), String> {
     for (key, bytes) in shards(data)? {
-        state::put(&key, &bytes);
+        state::put(&key, &bytes).map_err(|_| "state_unavailable")?;
     }
     Ok(())
 }
@@ -820,7 +843,7 @@ fn subject_kind(data: &Data, space: &str, id: &str) -> Result<String, String> {
         return owned(item, "kind");
     }
     if space.starts_with("shared:") {
-        let item = <Mod as api::Guest>::get(id.into())?.ok_or("subject_missing")?;
+        let item = get_subject(id.into())?.ok_or("subject_missing")?;
         if item.space == space {
             return Ok(item.kind);
         }
@@ -873,7 +896,7 @@ fn validate_voice(who: &str, identity: &str, voice: &str, draft: bool) -> Result
     clippy::too_many_arguments,
     reason = "C1 state fields plus internal log state"
 )]
-fn append(
+async fn append(
     space: String,
     subject: String,
     kind: String,
@@ -920,7 +943,7 @@ fn append(
         "seq": seq, "state": state_name});
     array_mut(&mut data, "logs")?.push(entry);
     save(&data)?;
-    changes::changed();
+    let _ = changes::changed().await;
     Ok(id)
 }
 
@@ -962,8 +985,71 @@ fn visible(data: &Data, identity: &str, space: &str, entry: &Data) -> bool {
         })
 }
 
+fn get_subject(id: String) -> Result<Option<api::SubjectRecord>, String> {
+    if let Some((kind, suffix)) = id.rsplit_once(':')
+        && let Some((maker, _)) = suffix.split_once('.')
+    {
+        let data = load()?;
+        if let Some(spaces) = data["shared_spaces"].as_object() {
+            for space in spaces.keys() {
+                if let Some((batch, _)) = held_file(space, maker)?
+                    && let Some(subject) = batch
+                        .subjects
+                        .iter()
+                        .find(|subject| subject.id == id && subject.kind == kind)
+                {
+                    authorize(space, std::slice::from_ref(&subject.kind), false)?;
+                    return Ok(Some(api::SubjectRecord {
+                        id: subject.id.clone(),
+                        space: space.clone(),
+                        kind: subject.kind.clone(),
+                        title: subject.title.clone(),
+                        body: subject.body.clone(),
+                        refs: subject.refs.clone(),
+                        origin: api::Origin {
+                            capability: subject.capability.clone(),
+                            space: space.clone(),
+                        },
+                    }));
+                }
+            }
+        }
+        if sharing::decode_key(maker).is_ok() {
+            return Ok(None);
+        }
+    }
+    let Some(subject) = read_subject(&id)? else {
+        return Ok(None);
+    };
+    let s = &subject;
+    let space = str_field(s, "space")?;
+    authorize(space, &[owned(s, "kind")?], false)?;
+    Ok(Some(api::SubjectRecord {
+        id: owned(s, "id")?,
+        space: space.to_string(),
+        kind: owned(s, "kind")?,
+        title: owned(s, "title")?,
+        body: owned(s, "body")?,
+        refs: s["refs"]
+            .as_array()
+            .ok_or("corrupt_store")?
+            .iter()
+            .map(|r| r.as_str().map(str::to_string).ok_or("corrupt_store".into()))
+            .collect::<Result<_, String>>()?,
+        origin: api::Origin {
+            capability: owned(&s["origin"], "capability")?,
+            space: owned(&s["origin"], "space")?,
+        },
+    }))
+}
+
 impl api::Guest for Mod {
-    fn replay(space: String, name: String, item: String, value: Vec<u8>) -> Result<String, String> {
+    async fn replay(
+        space: String,
+        name: String,
+        item: String,
+        value: Vec<u8>,
+    ) -> Result<String, String> {
         let identity = caller::identity();
         if identity == "page" {
             return Err("caller_not_mod".into());
@@ -971,10 +1057,10 @@ impl api::Guest for Mod {
         let mut data = load()?;
         let id = capability_replay(&mut data, &identity, &space, &name, &item, value)?;
         save(&data)?;
-        changes::changed();
+        let _ = changes::changed().await;
         Ok(id)
     }
-    fn declare_role(
+    async fn declare_role(
         name: String,
         profile: String,
         worklist: String,
@@ -999,12 +1085,12 @@ impl api::Guest for Mod {
         save(&data)?;
         // Lists attitudes as a client of the agent layer, so the participant can allow this
         // profile before the role first runs; refusals are for `run-role` (TECHNICAL 5).
-        let _ = sessions::check(&profile, "{}");
-        changes::changed();
+        let _ = sessions::check(profile, "{}".to_string()).await;
+        let _ = changes::changed().await;
         Ok(())
     }
 
-    fn roles(space: String) -> Result<Vec<api::RoleRecord>, String> {
+    async fn roles(space: String) -> Result<Vec<api::RoleRecord>, String> {
         if caller::identity() != "page" {
             return Err("owner_only".into());
         }
@@ -1032,98 +1118,109 @@ impl api::Guest for Mod {
         Ok(out)
     }
 
-    fn run_role(space: String, name: String, item: String, ttl: u64) -> Result<String, String> {
+    async fn role_turn(
+        space: String,
+        name: String,
+        item: String,
+        ttl: u64,
+    ) -> Result<String, api::RoleFailure> {
+        use api::RoleFailure::{Failed, Refused, Unavailable};
         if !valid_claim_ttl(ttl) {
-            return Err("invalid_ttl".into());
+            return Err(Refused);
         }
         let identity = caller::identity();
-        let mut data = load()?;
-        let role = roles::enabled(&data, &identity, &space, &name)?.clone();
-        let worklist = owned(&role, "worklist")?;
-        access::require(
+        let mut data = load().map_err(|_| Failed)?;
+        let role = roles::enabled(&data, &identity, &space, &name)
+            .map_err(|_| Refused)?
+            .clone();
+        require_role_grants(&data, &identity, &space, &role).map_err(|_| Refused)?;
+        let ask = roles::ask(
             &data,
             &identity,
             &space,
-            &[worklist.clone(), owned(&role, "item_kind")?],
-            false,
-        )?;
-        access::require(
-            &data,
-            &identity,
-            &space,
-            &[worklist.clone(), owned(&role, "output_kind")?],
-            true,
-        )?;
-        let ask = roles::ask(&data, &identity, &space, &owned(&role, "item_kind")?, &item)?;
-        let now = now_ms()?;
-        if array(&data, "claims")?
+            &owned(&role, "item_kind").map_err(|_| Failed)?,
+            &item,
+        )
+        .map_err(|_| Refused)?;
+        let now = now_ms().map_err(|_| Failed)?;
+        if array(&data, "claims")
+            .map_err(|_| Failed)?
             .iter()
-            .any(|c| c["space"] == space && c["item"] == item && claim_active(c, now))
+            .any(|claim| {
+                claim["space"] == space && claim["item"] == item && claim_active(claim, now)
+            })
         {
-            return Err("already_claimed".into());
+            return Err(Refused);
         }
-        let input = json!([{"type":"text","text":ask}]).to_string();
         let key = format!("role:{identity}:{space}:{name}:{item}:{now}");
-        let profile = owned(&role, "profile")?;
-        // `check` first: the kernel lists attitudes as a client only on its own
-        // `check` or `profiles` call, and the participant can allow a profile
-        // only to a listed client (TECHNICAL 5; agentic-harness 9.10, Clients).
-        if !sessions::check(&profile, "{}").is_empty() {
-            return Err("session_refused".into());
-        }
-        let session = sessions::start(&key, &profile, "{}", &input)
-            .map_err(|_| "session_refused".to_string())?;
-        array_mut(&mut data, "claims")?.push(json!({"space":space,"worklist":worklist,"item":item,
-            "holder":identity,"role":name,"role_snapshot":role,"session":session,"expires":now.saturating_add(ttl)}));
-        save(&data)?;
-        changes::changed();
-        Ok(session)
+        let profile = owned(&role, "profile").map_err(|_| Failed)?;
+        array_mut(&mut data, "claims")
+            .map_err(|_| Failed)?
+            .push(json!({
+                "space":space,"worklist":role["worklist"],"item":item,
+                "holder":identity,"role":name,"role_snapshot":role,
+                "key":key,"expires":now.saturating_add(ttl)
+            }));
+        save(&data).map_err(|_| Failed)?;
+        // Publish the claim before awaiting the agent, so other takers see it.
+        state::commit().map_err(|_| Failed)?;
+        let _ = changes::changed().await;
+        let turn = sessions::role_turn(key.clone(), profile, ask);
+        let cancelled = host_caller::on_cancel();
+        futures::pin_mut!(turn, cancelled);
+        let answer = match futures::future::select(turn, cancelled).await {
+            futures::future::Either::Left((answer, _)) => answer.map_err(|error| match error {
+                sessions::RoleError::NotAllowed(_) | sessions::RoleError::Refused(_) => Refused,
+                sessions::RoleError::Unavailable(_) => Unavailable,
+                sessions::RoleError::Failed(_) | sessions::RoleError::Unreadable(_) => Failed,
+            }),
+            futures::future::Either::Right(_) => Err(Failed),
+        };
+        let result: Result<(String, Data), api::RoleFailure> = match answer {
+            Ok(answer) => (|| {
+                let mut latest = load().map_err(|_| Failed)?;
+                let live = array(&latest, "claims")
+                    .map_err(|_| Failed)?
+                    .iter()
+                    .any(|claim| {
+                        claim["key"] == key && claim_active(claim, now_ms().unwrap_or(u64::MAX))
+                    });
+                if !live
+                    || roles::enabled(&latest, &identity, &space, &name).is_err()
+                    || require_role_grants(&latest, &identity, &space, &role).is_err()
+                {
+                    return Err(Refused);
+                }
+                let value = roles::parse_role_answer(&answer.answer).map_err(|_| Failed)?;
+                let id = role_attitude(
+                    &mut latest,
+                    &space,
+                    &identity,
+                    &name,
+                    &item,
+                    &role,
+                    value,
+                    &format!("session:{}", answer.session),
+                )
+                .map_err(|_| Failed)?;
+                Ok((id, latest))
+            })(),
+            Err(error) => Err(error),
+        };
+        let mut latest = match &result {
+            Ok((_, data)) => data.clone(),
+            Err(_) => load().map_err(|_| Failed)?,
+        };
+        array_mut(&mut latest, "claims")
+            .map_err(|_| Failed)?
+            .retain(|claim| claim["key"] != key);
+        save(&latest).map_err(|_| Failed)?;
+        state::commit().map_err(|_| Failed)?;
+        let _ = changes::changed().await;
+        result.map(|(id, _)| id)
     }
 
-    fn complete_role(space: String, name: String, item: String) -> Result<String, String> {
-        let identity = caller::identity();
-        let mut data = load()?;
-        roles::enabled(&data, &identity, &space, &name)?;
-        let now = now_ms()?;
-        let claim = array(&data, "claims")?
-            .iter()
-            .find(|c| {
-                c["space"] == space
-                    && c["item"] == item
-                    && c["role"] == name
-                    && c["holder"] == identity
-                    && claim_active(c, now)
-            })
-            .ok_or("claim_missing")?;
-        let session = owned(claim, "session")?;
-        let role = claim["role_snapshot"].clone();
-        let page = sessions::read(&session, 0, None, 256)
-            .map_err(|_| "session_unavailable".to_string())?;
-        let value = roles::parse_answer(&page.entries)?;
-        let id = role_attitude(
-            &mut data,
-            &space,
-            &identity,
-            &name,
-            &item,
-            &role,
-            value,
-            &format!("session:{session}"),
-        )?;
-        array_mut(&mut data, "claims")?.retain(|c| {
-            !(c["space"] == space
-                && c["item"] == item
-                && c["role"] == name
-                && c["holder"] == identity)
-        });
-        save(&data)?;
-        // The answer is kept: end the session so its agent process does not hold one of the
-        // participant's provider streams (TECHNICAL 5; agentic-harness 9.5, Slots).
-        sessions::cancel(&session);
-        changes::changed();
-        Ok(id)
-    }
-    fn relay_role(
+    async fn relay_role(
         space: String,
         name: String,
         item: String,
@@ -1141,19 +1238,19 @@ impl api::Guest for Mod {
             &request,
         )?;
         save(&data)?;
-        changes::changed();
+        let _ = changes::changed().await;
         Ok(id)
     }
 
-    fn declare(reads: Vec<String>, writes: Vec<String>) -> Result<(), String> {
+    async fn declare(reads: Vec<String>, writes: Vec<String>) -> Result<(), String> {
         let mut data = load()?;
         access::declare(&mut data, &caller::identity(), reads, writes)?;
         save(&data)?;
-        changes::changed();
+        let _ = changes::changed().await;
         Ok(())
     }
 
-    fn subject(
+    async fn subject(
         space: String,
         kind: String,
         title: String,
@@ -1192,8 +1289,7 @@ impl api::Guest for Mod {
                 }
                 authorize(&space, &[owned(item, "kind")?], false)?;
             } else if space.starts_with("shared:") {
-                let item =
-                    <Mod as api::Guest>::get(reference.clone())?.ok_or("reference_missing")?;
+                let item = get_subject(reference.clone())?.ok_or("reference_missing")?;
                 if item.space != space {
                     return Err("reference_missing".into());
                 }
@@ -1210,69 +1306,15 @@ impl api::Guest for Mod {
         array_mut(&mut data, "subjects")?.push(json!({"id": id, "space": space, "kind": kind,
             "title": title, "body": body, "refs": refs, "origin": {"capability": caller::identity(), "space": space}}));
         save(&data)?;
-        changes::changed();
+        let _ = changes::changed().await;
         Ok(id)
     }
 
-    fn get(id: String) -> Result<Option<api::SubjectRecord>, String> {
-        if let Some((kind, suffix)) = id.rsplit_once(':')
-            && let Some((maker, _)) = suffix.split_once('.')
-        {
-            let data = load()?;
-            if let Some(spaces) = data["shared_spaces"].as_object() {
-                for space in spaces.keys() {
-                    if let Some((batch, _)) = held_file(space, maker)?
-                        && let Some(subject) = batch
-                            .subjects
-                            .iter()
-                            .find(|subject| subject.id == id && subject.kind == kind)
-                    {
-                        authorize(space, std::slice::from_ref(&subject.kind), false)?;
-                        return Ok(Some(api::SubjectRecord {
-                            id: subject.id.clone(),
-                            space: space.clone(),
-                            kind: subject.kind.clone(),
-                            title: subject.title.clone(),
-                            body: subject.body.clone(),
-                            refs: subject.refs.clone(),
-                            origin: api::Origin {
-                                capability: subject.capability.clone(),
-                                space: space.clone(),
-                            },
-                        }));
-                    }
-                }
-            }
-            if sharing::decode_key(maker).is_ok() {
-                return Ok(None);
-            }
-        }
-        let Some(subject) = read_subject(&id)? else {
-            return Ok(None);
-        };
-        let s = &subject;
-        let space = str_field(s, "space")?;
-        authorize(space, &[owned(s, "kind")?], false)?;
-        Ok(Some(api::SubjectRecord {
-            id: owned(s, "id")?,
-            space: space.to_string(),
-            kind: owned(s, "kind")?,
-            title: owned(s, "title")?,
-            body: owned(s, "body")?,
-            refs: s["refs"]
-                .as_array()
-                .ok_or("corrupt_store")?
-                .iter()
-                .map(|r| r.as_str().map(str::to_string).ok_or("corrupt_store".into()))
-                .collect::<Result<_, String>>()?,
-            origin: api::Origin {
-                capability: owned(&s["origin"], "capability")?,
-                space: owned(&s["origin"], "space")?,
-            },
-        }))
+    async fn get(id: String) -> Result<Option<api::SubjectRecord>, String> {
+        get_subject(id)
     }
 
-    fn state(
+    async fn state(
         space: String,
         subject: String,
         kind: String,
@@ -1281,10 +1323,10 @@ impl api::Guest for Mod {
         prov: api::SourceProvenance,
         voice: String,
     ) -> Result<String, String> {
-        append(space, subject, kind, value, basis, prov, voice, "stated")
+        append(space, subject, kind, value, basis, prov, voice, "stated").await
     }
 
-    fn draft(
+    async fn draft(
         space: String,
         subject: String,
         kind: String,
@@ -1293,10 +1335,15 @@ impl api::Guest for Mod {
         prov: api::SourceProvenance,
         voice: String,
     ) -> Result<String, String> {
-        append(space, subject, kind, value, basis, prov, voice, "draft")
+        append(space, subject, kind, value, basis, prov, voice, "draft").await
     }
 
-    fn retract(space: String, subject: String, kind: String, voice: String) -> Result<(), String> {
+    async fn retract(
+        space: String,
+        subject: String,
+        kind: String,
+        voice: String,
+    ) -> Result<(), String> {
         let voice = validate_voice(&caller::who(), &caller::identity(), &voice, false)?;
         if space.starts_with("shared:") && voice != "self" {
             return Err("agent_voice_not_shared".into());
@@ -1310,11 +1357,11 @@ impl api::Guest for Mod {
             "seq": seq, "state": "retracted", "value": [],
             "prov": {"capability": caller::identity(), "space": space, "source": "retraction"}}));
         save(&data)?;
-        changes::changed();
+        let _ = changes::changed().await;
         Ok(())
     }
 
-    fn current(
+    async fn current(
         space: String,
         kinds: Vec<String>,
         subjects: Option<Vec<String>>,
@@ -1369,7 +1416,7 @@ impl api::Guest for Mod {
         Ok(out)
     }
 
-    fn history(
+    async fn history(
         space: String,
         kinds: Vec<String>,
         subjects: Option<Vec<String>>,
@@ -1401,7 +1448,7 @@ impl api::Guest for Mod {
         .collect()
     }
 
-    fn drafts(space: String) -> Result<Vec<api::Attitude>, String> {
+    async fn drafts(space: String) -> Result<Vec<api::Attitude>, String> {
         authorize(&space, &[], false)?;
         let data = read_space(&space)?;
         array(&data, "logs")?
@@ -1411,7 +1458,7 @@ impl api::Guest for Mod {
             .collect()
     }
 
-    fn claim(space: String, worklist: String, item: String, ttl: u64) -> Result<(), String> {
+    async fn claim(space: String, worklist: String, item: String, ttl: u64) -> Result<(), String> {
         authorize(&space, std::slice::from_ref(&worklist), true)?;
         if !valid_claim_ttl(ttl) {
             return Err("invalid_ttl".into());
@@ -1435,11 +1482,11 @@ impl api::Guest for Mod {
         array_mut(&mut data, "claims")?.push(json!({"space": space, "worklist": worklist,
             "item": item, "holder": caller::identity(), "expires": now.saturating_add(ttl)}));
         save(&data)?;
-        changes::changed();
+        let _ = changes::changed().await;
         Ok(())
     }
 
-    fn claims(space: String) -> Result<Vec<api::ClaimRecord>, String> {
+    async fn claims(space: String) -> Result<Vec<api::ClaimRecord>, String> {
         authorize(&space, &[], false)?;
         let data = read_space(&space)?;
         let now = now_ms()?;
@@ -1521,7 +1568,7 @@ fn access_list_or_empty(value: &Data) -> Result<Vec<String>, String> {
 }
 
 impl owner::Guest for Mod {
-    fn followed() -> Result<Vec<owner::FollowedKey>, String> {
+    async fn followed() -> Result<Vec<owner::FollowedKey>, String> {
         if caller::identity() != "page" {
             return Err("owner_only".into());
         }
@@ -1534,7 +1581,7 @@ impl owner::Guest for Mod {
             })
             .collect())
     }
-    fn create_shared(
+    async fn create_shared(
         title: String,
         nonce: String,
         mut members: Vec<String>,
@@ -1579,16 +1626,16 @@ impl owner::Guest for Mod {
             subjects: vec![],
             attitudes: vec![],
         };
-        let bytes = sign_batch(&batch)?;
+        let bytes = sign_batch(&batch).await?;
         let asker = sharing::decode_file(&bytes).map_err(str::to_string)?.asker;
         data["shared_spaces"][&space] = json!({"title":title,"convener":own,"own_key":own,"asker":asker,"joined":true,"members":members,"last_check":{own.clone(): {"state":"shared","reason":null,"seen":seen_ms()}}});
         save(&data)?;
-        state::put(&batch_key(&space, &own), &bytes);
+        state::put(&batch_key(&space, &own), &bytes).map_err(|_| "state_unavailable")?;
         let _written = publish_bytes(&space, &bytes);
-        changes::changed();
+        let _ = changes::changed().await;
         Ok(space)
     }
-    fn invite(space: String, members: Vec<String>) -> Result<owner::SharedBatch, String> {
+    async fn invite(space: String, members: Vec<String>) -> Result<owner::SharedBatch, String> {
         if caller::identity() != "page" {
             return Err("owner_only".into());
         }
@@ -1626,21 +1673,21 @@ impl owner::Guest for Mod {
             subjects: previous.subjects,
             attitudes: previous.attitudes,
         };
-        let bytes = sign_batch(&batch)?;
+        let bytes = sign_batch(&batch).await?;
         data["shared_spaces"][&space]["members"] = json!(roster);
         data["shared_spaces"][&space]["last_check"][own] =
             json!({"state":"shared","reason":null,"seen":seen_ms()});
-        state::put(&batch_key(&space, own), &bytes);
+        state::put(&batch_key(&space, own), &bytes).map_err(|_| "state_unavailable")?;
         save(&data)?;
         let written = publish_bytes(&space, &bytes);
-        changes::changed();
+        let _ = changes::changed().await;
         Ok(owner::SharedBatch {
             seq: batch.seq,
             bytes: u32::try_from(bytes.len()).map_err(|_| "form")?,
             written,
         })
     }
-    fn join(invite: String) -> Result<String, String> {
+    async fn join(invite: String) -> Result<String, String> {
         if caller::identity() != "page" {
             return Err("owner_only".into());
         }
@@ -1672,7 +1719,7 @@ impl owner::Guest for Mod {
         save(&data)?;
         Ok(invite)
     }
-    fn offer(space: String, bytes: Vec<u8>) -> Result<String, String> {
+    async fn offer(space: String, bytes: Vec<u8>) -> Result<String, String> {
         if caller::identity() != "page" {
             return Err("owner_only".into());
         }
@@ -1680,9 +1727,9 @@ impl owner::Guest for Mod {
             .into_iter()
             .map(|entry| (entry.key, entry.compromised))
             .collect::<Vec<_>>();
-        ingest(space, bytes, None, &followed)
+        ingest(space, bytes, None, &followed).await
     }
-    fn publish(space: String) -> Result<owner::SharedBatch, String> {
+    async fn publish(space: String) -> Result<owner::SharedBatch, String> {
         if caller::identity() != "page" {
             return Err("owner_only".into());
         }
@@ -1697,7 +1744,7 @@ impl owner::Guest for Mod {
             written,
         })
     }
-    fn retract(space: String, id: String) -> Result<(), String> {
+    async fn retract(space: String, id: String) -> Result<(), String> {
         if !page_caller(&caller::who(), &caller::identity()) {
             return Err("owner_only".into());
         }
@@ -1730,10 +1777,10 @@ impl owner::Guest for Mod {
             "seq": seq, "state": "retracted", "value": [],
             "prov": {"capability": "page", "space": space, "source": "retraction"}}));
         save(&data)?;
-        changes::changed();
+        let _ = changes::changed().await;
         Ok(())
     }
-    fn enable_role(
+    async fn enable_role(
         space: String,
         identity: String,
         name: String,
@@ -1769,11 +1816,11 @@ impl owner::Guest for Mod {
             roles::disable(&mut data, &identity, &space, &name);
         }
         save(&data)?;
-        changes::changed();
+        let _ = changes::changed().await;
         Ok(())
     }
 
-    fn demo_space(space: String, enabled: bool) -> Result<(), String> {
+    async fn demo_space(space: String, enabled: bool) -> Result<(), String> {
         if caller::identity() != "page" {
             return Err("owner_only".into());
         }
@@ -1783,11 +1830,11 @@ impl owner::Guest for Mod {
         let mut data = load()?;
         data["demo_spaces"][&space] = json!(enabled);
         save(&data)?;
-        changes::changed();
+        let _ = changes::changed().await;
         Ok(())
     }
 
-    fn replay(
+    async fn replay(
         space: String,
         identity: String,
         name: String,
@@ -1809,10 +1856,10 @@ impl owner::Guest for Mod {
             &mut data, &space, &identity, &name, &item, &role, value, "recorded",
         )?;
         save(&data)?;
-        changes::changed();
+        let _ = changes::changed().await;
         Ok(id)
     }
-    fn access(space: String) -> Result<Vec<owner::AccessRecord>, String> {
+    async fn access(space: String) -> Result<Vec<owner::AccessRecord>, String> {
         if caller::identity() != "page" {
             return Err("owner_only".into());
         }
@@ -1832,7 +1879,7 @@ impl owner::Guest for Mod {
         Ok(rows)
     }
 
-    fn approve(
+    async fn approve(
         space: String,
         identity: String,
         reads: Vec<String>,
@@ -1844,11 +1891,11 @@ impl owner::Guest for Mod {
         let mut data = load()?;
         access::approve(&mut data, &identity, &space, reads, writes)?;
         save(&data)?;
-        changes::changed();
+        let _ = changes::changed().await;
         Ok(())
     }
 
-    fn withdraw(space: String, identity: String) -> Result<(), String> {
+    async fn withdraw(space: String, identity: String) -> Result<(), String> {
         if caller::identity() != "page" {
             return Err("owner_only".into());
         }
@@ -1859,11 +1906,11 @@ impl owner::Guest for Mod {
         grants.remove(&space);
         roles::withdraw(&mut data, &identity, &space);
         save(&data)?;
-        changes::changed();
+        let _ = changes::changed().await;
         Ok(())
     }
 
-    fn remove(identity: String) -> Result<(), String> {
+    async fn remove(identity: String) -> Result<(), String> {
         if caller::identity() != "page" {
             return Err("owner_only".into());
         }
@@ -1871,18 +1918,18 @@ impl owner::Guest for Mod {
         access::remove(&mut data, &identity)?;
         roles::remove(&mut data, &identity);
         save(&data)?;
-        changes::changed();
+        let _ = changes::changed().await;
         Ok(())
     }
 
-    fn confirm(space: String, decisions: Vec<owner::DraftDecision>) -> Result<(), String> {
+    async fn confirm(space: String, decisions: Vec<owner::DraftDecision>) -> Result<(), String> {
         if !page_caller(&caller::who(), &caller::identity()) {
             return Err("owner_only".into());
         }
         let mut data = load()?;
         resolve_drafts(&mut data, &space, decisions)?;
         save(&data)?;
-        changes::changed();
+        let _ = changes::changed().await;
         Ok(())
     }
 }
@@ -1959,7 +2006,7 @@ fn retained_outside_scope(
 }
 
 impl sharing_api::Guest for Mod {
-    fn spaces() -> Result<Vec<String>, String> {
+    async fn spaces() -> Result<Vec<String>, String> {
         let data = load()?;
         let mut spaces = Vec::new();
         if let Some(all) = data["shared_spaces"].as_object() {
@@ -1971,12 +2018,12 @@ impl sharing_api::Guest for Mod {
         }
         Ok(spaces)
     }
-    fn members(space: String) -> Result<sharing_api::SpaceInfo, String> {
+    async fn members(space: String) -> Result<sharing_api::SpaceInfo, String> {
         let data = load()?;
         shared_readable(&data, &space)?;
         member_info(&space, &shared_meta(&data, &space)?)
     }
-    fn refresh(space: String) -> Result<sharing_api::SpaceInfo, String> {
+    async fn refresh(space: String) -> Result<sharing_api::SpaceInfo, String> {
         let data = load()?;
         shared_readable(&data, &space)?;
         let followed = followed_list()?;
@@ -1993,8 +2040,10 @@ impl sharing_api::Guest for Mod {
             if key == own || meta["last_check"][&key]["state"] == "excluded" {
                 continue;
             }
-            let outcome =
-                fetch_plan(&key, &followed).and_then(|()| fetch_member(&space, &key, &trust));
+            let outcome = match fetch_plan(&key, &followed) {
+                Ok(()) => fetch_member(&space, &key, &trust).await,
+                Err(error) => Err(error),
+            };
             outcomes.push((key, outcome));
         }
         let mut data = load()?;
@@ -2012,7 +2061,7 @@ impl sharing_api::Guest for Mod {
         save(&data)?;
         member_info(&space, &shared_meta(&data, &space)?)
     }
-    fn pending(space: String, kinds: Vec<String>) -> Result<Vec<api::Attitude>, String> {
+    async fn pending(space: String, kinds: Vec<String>) -> Result<Vec<api::Attitude>, String> {
         authorize(&space, &kinds, false)?;
         let data = load()?;
         let meta = shared_meta(&data, &space)?;
@@ -2028,7 +2077,7 @@ impl sharing_api::Guest for Mod {
             &|subject| subject_kind(&data, &space, subject).ok(),
         )
     }
-    fn share(
+    async fn share(
         space: String,
         changes: Vec<sharing_api::ShareChange>,
     ) -> Result<sharing_api::SharedBatch, String> {
@@ -2076,8 +2125,7 @@ impl sharing_api::Guest for Mod {
             {
                 authorize(&space, &[owned(local, "kind")?], false)?;
             } else {
-                let subject_record =
-                    <Mod as api::Guest>::get(subject.clone())?.ok_or("subject_missing")?;
+                let subject_record = get_subject(subject.clone())?.ok_or("subject_missing")?;
                 if subject_record.space != space {
                     return Err("subject_missing".into());
                 }
@@ -2144,13 +2192,13 @@ impl sharing_api::Guest for Mod {
             subjects,
             attitudes,
         };
-        let file = sign_batch(&batch)?;
+        let file = sign_batch(&batch).await?;
         data["shared_spaces"][&space]["last_check"][&own] =
             json!({"state":"shared","reason":null,"seen":seen_ms()});
         save(&data)?;
-        state::put(&batch_key(&space, &own), &file);
+        state::put(&batch_key(&space, &own), &file).map_err(|_| "state_unavailable")?;
         let written = publish_bytes(&space, &file);
-        changes::changed();
+        let _ = changes::changed().await;
         Ok(sharing_api::SharedBatch {
             seq: batch.seq,
             bytes: u32::try_from(file.len()).map_err(|_| "form")?,
@@ -2482,10 +2530,10 @@ mod tests {
     fn recording<'a>(
         store: &'a BTreeMap<String, Vec<u8>>,
         asked: &'a RefCell<Vec<String>>,
-    ) -> impl Fn(&str) -> Option<Vec<u8>> + 'a {
+    ) -> impl Fn(&str) -> Result<Option<Vec<u8>>, String> + 'a {
         move |key| {
             asked.borrow_mut().push(key.to_string());
-            store.get(key).cloned()
+            Ok(store.get(key).cloned())
         }
     }
 
@@ -2652,7 +2700,7 @@ mod tests {
             serde_json::to_vec(&data).unwrap(),
         )]);
         assert_eq!(
-            read_space_with(&|key| old.get(key).cloned(), &space).unwrap()["subjects"]
+            read_space_with(&|key| Ok(old.get(key).cloned()), &space).unwrap()["subjects"]
                 .as_array()
                 .unwrap()
                 .len(),
@@ -2661,7 +2709,7 @@ mod tests {
         let new: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
         assert!(new.keys().all(|key| key.len() <= 1024));
         assert_eq!(
-            read_space_with(&|key| new.get(key).cloned(), &space).unwrap()["subjects"]
+            read_space_with(&|key| Ok(new.get(key).cloned()), &space).unwrap()["subjects"]
                 .as_array()
                 .unwrap()
                 .len(),
@@ -2686,8 +2734,8 @@ mod tests {
             "subjects":[{"id":"x:1","space":long,"kind":"k"},{"id":"x:2","space":short,"kind":"k"}],
             "logs":[],"claims":[],"declarations":{},"approvals":{}});
         let store: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
-        let in_long = read_space_with(&|key| store.get(key).cloned(), &long).unwrap();
-        let in_short = read_space_with(&|key| store.get(key).cloned(), &short).unwrap();
+        let in_long = read_space_with(&|key| Ok(store.get(key).cloned()), &long).unwrap();
+        let in_short = read_space_with(&|key| Ok(store.get(key).cloned()), &short).unwrap();
         let mine = |read: &Data, space: &str| {
             read["subjects"]
                 .as_array()
@@ -2706,7 +2754,7 @@ mod tests {
             "subjects":[{"id":long,"space":"a","kind":"k"},{"id":short,"space":"b","kind":"k"}],
             "logs":[],"claims":[],"declarations":{},"approvals":{}});
         let store: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
-        let got = read_subject_with(&|key| store.get(key).cloned(), &long).unwrap();
+        let got = read_subject_with(&|key| Ok(store.get(key).cloned()), &long).unwrap();
         assert_eq!(got.map(|s| s["id"].clone()), Some(json!(long)));
     }
 
@@ -2719,15 +2767,15 @@ mod tests {
             serde_json::to_vec(&wrong).unwrap(),
         );
         assert_eq!(
-            read_space_with(&|key| store.get(key).cloned(), "a").unwrap()["subjects"],
+            read_space_with(&|key| Ok(store.get(key).cloned()), "a").unwrap()["subjects"],
             json!([])
         );
         assert_eq!(
-            read_space_with(&|key| store.get(key).cloned(), "a").unwrap()["logs"],
+            read_space_with(&|key| Ok(store.get(key).cloned()), "a").unwrap()["logs"],
             json!([])
         );
         assert_eq!(
-            read_space_with(&|key| store.get(key).cloned(), "a").unwrap()["claims"],
+            read_space_with(&|key| Ok(store.get(key).cloned()), "a").unwrap()["claims"],
             json!([])
         );
     }
