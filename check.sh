@@ -34,7 +34,7 @@ if [ -f wit/world.wit ]; then
   AGENT_MOCK_DIR=$(python3 tests/role_mock.py --prepare "$AGENT_MOCK_TEMP")
   export AGENT_MOCK_DIR
   # S406: the gate runs on exactly the watane release the CI workflow pins.
-  [ "$(watane-dev --version)" = "watane-dev 0.1.5-rc.1" ] || { echo "check.sh: needs watane-dev 0.1.5-rc.1, found $(watane-dev --version)" >&2; exit 1; }
+  [ "$(watane-dev --version)" = "watane-dev 0.1.5-rc.8" ] || { echo "check.sh: needs watane-dev 0.1.5-rc.8, found $(watane-dev --version)" >&2; exit 1; }
   step watane-dev doctor --json
   step watane-dev test --json
   [ ! -f tests/fixtures/consumer/mod.toml ] || step watane-dev test --json --dir tests/fixtures/consumer
