@@ -1,4 +1,4 @@
-"""S406-1: attitudes pins watane v0.1.5-rc.8 exactly (TECHNICAL 8.7; F-SHR-5)."""
+"""S406-1: attitudes pins watane v0.1.5-rc.9 exactly (TECHNICAL 8.7; F-SHR-5)."""
 import os
 import re
 import subprocess
@@ -6,8 +6,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.1.5-rc.8"
-SHA256 = "2f23b6690d745bf4d69c7fffc741ce85c574e995fa8f2497f3ccbf12c5ef9457"
+VERSION = "0.1.5-rc.9"
+SHA256 = "64089172eeff702b953c7acab41a9416649db631eba37400c793a764ce53aa03"
 
 # AC1: the CI workflow downloads that release and checks its archive digest.
 workflow = (ROOT / ".github/workflows/factory-ci.yml").read_text()
