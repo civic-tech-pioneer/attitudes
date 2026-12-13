@@ -234,10 +234,11 @@ impl Guest for Probe {
         }
         let mut claimed = false;
         for _ in 0..100 {
-            if host_api::claims(space.clone())
-                .await
-                .is_ok_and(|claims| claims.iter().any(|claim| claim.item == item))
-            {
+            if host_api::claims(space.clone()).await.is_ok_and(|claims| {
+                claims
+                    .iter()
+                    .any(|claim| claim.item == item && claim.holder == "local/aggregate-probe")
+            }) {
                 claimed = true;
                 break;
             }

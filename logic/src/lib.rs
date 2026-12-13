@@ -11,6 +11,8 @@ use exports::mods::attitudes::{api, owner, sharing as sharing_api};
 use mods::agent::sessions;
 use mods::attitudes::changes;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::sync::{LazyLock, Mutex};
 use watane::host::{
     caller as host_caller, followed_keys, followed_read, identity_sign, picked_folder, state,
 };
@@ -29,6 +31,55 @@ struct Mod;
 
 type Data = Value;
 const MAX_CLAIM_TTL_MS: u64 = 3_600_000;
+
+struct RoleTurns {
+    instance: String,
+    live: BTreeSet<String>,
+}
+
+// Every role turn in a host instance dies with that instance. The key set is
+// authoritative for role claims made by this instance; older stored claims
+// have no live turn here, even if a clock-derived instance nonce repeats.
+static ROLE_TURNS: LazyLock<Mutex<RoleTurns>> = LazyLock::new(|| {
+    Mutex::new(RoleTurns {
+        instance: format!(
+            "{:x}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ),
+        live: BTreeSet::new(),
+    })
+});
+
+fn role_instance() -> Result<String, api::RoleFailure> {
+    ROLE_TURNS
+        .lock()
+        .map(|turns| turns.instance.clone())
+        .map_err(|_| api::RoleFailure::Failed)
+}
+
+struct LiveRoleTurn(String);
+
+impl LiveRoleTurn {
+    fn new(key: String) -> Result<Self, api::RoleFailure> {
+        ROLE_TURNS
+            .lock()
+            .map_err(|_| api::RoleFailure::Failed)?
+            .live
+            .insert(key.clone());
+        Ok(Self(key))
+    }
+}
+
+impl Drop for LiveRoleTurn {
+    fn drop(&mut self) {
+        if let Ok(mut turns) = ROLE_TURNS.lock() {
+            turns.live.remove(&self.0);
+        }
+    }
+}
 
 fn shared_meta(data: &Data, space: &str) -> Result<Data, String> {
     let meta = &data["shared_spaces"][space];
@@ -793,6 +844,13 @@ fn next(data: &mut Data) -> Result<u64, String> {
     Ok(number)
 }
 
+fn next_role_turn(data: &mut Data) -> Result<u64, String> {
+    let number = data["role_turn_seq"].as_u64().unwrap_or(0);
+    let next = number.checked_add(1).ok_or("id_exhausted")?;
+    data["role_turn_seq"] = json!(next);
+    Ok(next)
+}
+
 fn array<'a>(data: &'a Data, key: &str) -> Result<&'a Vec<Data>, String> {
     data[key].as_array().ok_or_else(|| "corrupt_store".into())
 }
@@ -959,10 +1017,21 @@ async fn append(
     Ok(id)
 }
 
-fn claim_active(claim: &Data, now: u64) -> bool {
-    claim["expires"]
+fn claim_active_for(claim: &Data, now: u64, instance: &str, live: &BTreeSet<String>) -> bool {
+    let within_ttl = claim["expires"]
         .as_u64()
-        .is_some_and(|expires| expires > now && expires - now <= MAX_CLAIM_TTL_MS)
+        .is_some_and(|expires| expires > now && expires - now <= MAX_CLAIM_TTL_MS);
+    within_ttl
+        && claim["instance"].as_str().is_none_or(|owner| {
+            owner == instance && claim["key"].as_str().is_some_and(|key| live.contains(key))
+        })
+}
+
+fn claim_active(claim: &Data, now: u64) -> bool {
+    ROLE_TURNS.lock().map_or_else(
+        |_| claim_active_for(claim, now, "", &BTreeSet::new()),
+        |turns| claim_active_for(claim, now, &turns.instance, &turns.live),
+    )
 }
 
 /// Retry after a conflict. The first snapshot predates any partial final write;
@@ -1055,6 +1124,35 @@ where
 
 fn valid_claim_ttl(ttl: u64) -> bool {
     (1..=MAX_CLAIM_TTL_MS).contains(&ttl)
+}
+
+fn role_turn_preflight(
+    data: &Data,
+    identity: &str,
+    space: &str,
+    name: &str,
+    ttl: u64,
+) -> Result<Data, api::RoleFailure> {
+    if !valid_claim_ttl(ttl) {
+        return Err(api::RoleFailure::Refused);
+    }
+    let role = roles::enabled(data, identity, space, name)
+        .map_err(|_| api::RoleFailure::Refused)?
+        .clone();
+    require_role_grants(data, identity, space, &role).map_err(|_| api::RoleFailure::Refused)?;
+    if space.starts_with("shared:") && role["mode"] == "stated" {
+        return Err(api::RoleFailure::Refused);
+    }
+    Ok(role)
+}
+
+fn role_validation_failure(error: &str) -> api::RoleFailure {
+    match error {
+        "agent_voice_not_shared" | "not_granted" | "not_declared" | "subject_missing" => {
+            api::RoleFailure::Refused
+        }
+        _ => api::RoleFailure::Failed,
+    }
 }
 
 fn claim_item_kind<'a>(data: &'a Data, claim: &Data, space: &str) -> Option<&'a str> {
@@ -1230,13 +1328,7 @@ impl api::Guest for Mod {
         }
         let identity = caller::identity();
         let mut data = load().map_err(|_| Failed)?;
-        let role = roles::enabled(&data, &identity, &space, &name)
-            .map_err(|_| Refused)?
-            .clone();
-        require_role_grants(&data, &identity, &space, &role).map_err(|_| Refused)?;
-        if space.starts_with("shared:") && role["mode"] == "stated" {
-            return Err(Refused);
-        }
+        let role = role_turn_preflight(&data, &identity, &space, &name, ttl)?;
         let ask = roles::ask(
             &data,
             &identity,
@@ -1255,24 +1347,38 @@ impl api::Guest for Mod {
         {
             return Err(Refused);
         }
-        let key = format!("role:{identity}:{space}:{name}:{item}:{now}");
+        let turn = next_role_turn(&mut data).map_err(|_| Failed)?;
+        let key = format!("role:{identity}:{space}:{name}:{item}:{turn}");
         let profile = owned(&role, "profile").map_err(|_| Failed)?;
+        array_mut(&mut data, "claims")
+            .map_err(|_| Failed)?
+            .retain(|claim| claim_active(claim, now));
+        let _live_turn = LiveRoleTurn::new(key.clone())?;
         array_mut(&mut data, "claims")
             .map_err(|_| Failed)?
             .push(json!({
                 "space":space,"worklist":role["worklist"],"item":item,
                 "holder":identity,"role":name,"role_snapshot":role,
-                "key":key,"expires":now.saturating_add(ttl)
+                "key":key,"instance":role_instance()?,
+                "expires":now.saturating_add(ttl)
             }));
         save(&data).map_err(|_| Failed)?;
         // Publish the claim before awaiting the agent, so other takers see it.
         state::commit().map_err(|_| Failed)?;
         let _ = changes::changed().await;
+        // The cancellation signal can arrive while changed is awaiting. The
+        // cancelled task may change guest memory, but cannot write host state.
+        if host_caller::cancelled() {
+            return Err(Failed);
+        }
         let answer = role_answer_or_cancel(
             sessions::role_turn(key.clone(), profile, ask),
             host_caller::on_cancel(),
         )
         .await;
+        if host_caller::cancelled() {
+            return Err(Failed);
+        }
         let result: Result<(String, Data), api::RoleFailure> = match answer {
             Ok(answer) => (|| {
                 let mut latest = load().map_err(|_| Failed)?;
@@ -1298,13 +1404,7 @@ impl api::Guest for Mod {
                     value,
                     &format!("session:{}", answer.session),
                 )
-                .map_err(|error| match error.as_str() {
-                    "agent_voice_not_shared"
-                    | "not_granted"
-                    | "not_declared"
-                    | "subject_missing" => Refused,
-                    _ => Failed,
-                })?;
+                .map_err(|error| role_validation_failure(&error))?;
                 Ok((id, latest))
             })(),
             Err(error) => Err(error),
@@ -1590,6 +1690,7 @@ impl api::Guest for Mod {
         {
             return Err("already_claimed".into());
         }
+        array_mut(&mut data, "claims")?.retain(|claim| claim_active(claim, now));
         array_mut(&mut data, "claims")?.push(json!({"space": space, "worklist": worklist,
             "item": item, "holder": caller::identity(), "expires": now.saturating_add(ttl)}));
         save(&data)?;
@@ -2327,11 +2428,79 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
-    fn s500_ac3_observed_cancel_releases_claim() {
-        // F-WRK-4: if the host resolves on-cancel, the callee takes the release path.
+    fn s507_ac2_dead_turn_and_old_instance_release_claim_before_ttl() {
+        // F-WRK-3 / F-WRK-4: only a turn alive in this instance blocks a taker.
+        let claim = json!({"key":"turn-1", "instance":"instance-1", "expires": 60_000});
+        let mut live = BTreeSet::from(["turn-1".to_string()]);
+        assert!(claim_active_for(&claim, 1, "instance-1", &live));
+        assert!(!claim_active_for(&claim, 1, "instance-2", &live));
+        live.remove("turn-1");
+        assert!(!claim_active_for(&claim, 1, "instance-1", &live));
+    }
+
+    #[test]
+    fn s507_ac2_dropped_turn_is_dead_in_instance_memory() {
+        // F-WRK-3: ending a turn needs only guest memory, no state import.
+        let now = now_ms().expect("clock");
+        let key = "s507-dropped-turn";
+        let claim = json!({"key": key, "instance": role_instance().expect("instance"),
+            "expires": now + 60_000});
+        let turn = LiveRoleTurn::new(key.into()).expect("register");
+        assert!(claim_active(&claim, now));
+        drop(turn);
+        assert!(!claim_active(&claim, now));
+    }
+
+    #[test]
+    fn s507_ac2_turn_key_does_not_consume_attitude_sequence() {
+        // F-ATT-1: claim keys must not make gaps in attitude log sequence ids.
+        let mut data = json!({"next": 7});
+        assert_eq!(next_role_turn(&mut data).expect("first"), 1);
+        assert_eq!(next_role_turn(&mut data).expect("second"), 2);
+        assert_eq!(data["next"], 7);
+    }
+
+    #[test]
+    fn s507_followup_preflight_and_validation_failure_cases() {
+        // F-WRK-4: zero TTL and shared-space stated mode refuse an enabled,
+        // granted role before a C5 session starts.
+        let mut data = judge_store("stated");
+        assert!(matches!(
+            role_turn_preflight(&data, "local/delib", "demo", "judge", 0),
+            Err(api::RoleFailure::Refused)
+        ));
+        data["approvals"]["local/delib"]["shared:demo"] =
+            data["approvals"]["local/delib"]["demo"].clone();
+        data["role_enabled"]["local/delib"]["shared:demo"]["judge"] = json!(true);
+        assert!(matches!(
+            role_turn_preflight(&data, "local/delib", "shared:demo", "judge", 1),
+            Err(api::RoleFailure::Refused)
+        ));
+        role_turn_preflight(&data, "local/delib", "demo", "judge", 1)
+            .expect("enabled granted role");
+        for error in [
+            "agent_voice_not_shared",
+            "not_granted",
+            "not_declared",
+            "subject_missing",
+        ] {
+            assert!(matches!(
+                role_validation_failure(error),
+                api::RoleFailure::Refused
+            ));
+        }
+        assert!(matches!(
+            role_validation_failure("corrupt_store"),
+            api::RoleFailure::Failed
+        ));
+    }
+
+    #[test]
+    fn s500_ac3_failed_c5_turn_releases_claim() {
+        // F-WRK-4: a live call that gets a C5 failure can write its release.
         let answer = futures::executor::block_on(role_answer_or_cancel(
-            futures::future::pending::<Result<sessions::RoleAnswer, sessions::RoleError>>(),
-            futures::future::ready(()),
+            futures::future::ready(Err(sessions::RoleError::Failed("bad".into()))),
+            futures::future::pending::<()>(),
         ));
         assert!(matches!(answer, Err(api::RoleFailure::Failed)));
         let state = RefCell::new(BTreeMap::<String, Vec<u8>>::new());

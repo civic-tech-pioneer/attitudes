@@ -140,9 +140,12 @@ closed `role-failure` case `refused`, `unavailable` or `failed`. C5's
 `not-allowed` and `refused` map to `refused`, `unavailable` to `unavailable`,
 and `failed` and `unreadable` to `failed`. Local validation and grant refusal
 map to `refused`; storage and invalid answers map to `failed`. Dropping the
-call signals cancellation to C5; attitudes ends the wait and removes its
-claim. It also removes the claim after a successful write, or when C5,
-validation or the final write fails. `relay-role` remains separate and unchanged in meaning.
+call signals cancellation to C5; attitudes ends the wait and marks that
+turn dead in instance memory without a host write. Each role claim records
+the instance nonce and turn key. A live `claims` read or claim attempt treats
+it as released if that instance is gone or its turn is dead; a claim write
+also prunes stale claim records. A successful turn or observed failure removes
+its claim after the final write. `relay-role` remains separate and unchanged in meaning.
 
 A capability that relays an assessment from
 another capability (a C8 judge verdict) calls `relay-role(space, name, item,
@@ -174,20 +177,22 @@ claims. Those items can block people and other roles for up to the claim TTL
 Known limit R5.5: capability replay ignores active claims, so it may seed an
 item another role has claimed in an otherwise empty demo space; the result
 remains labelled `recorded`.
-Known limit R5.6 (#132): on watane v0.1.5-rc.9, a dropped `role-turn`
-keeps its claim until TTL. The host resolves `caller.on-cancel()`, but refuses
-state writes from that cancelled task. The opt-in red probe is
-`S500_DROP_PROBE=1 python3 tests/role_mock.py`.
+S507 closes R5.6 (#132): on watane v0.1.5-rc.9, the host resolves
+`caller.on-cancel()` but refuses state writes from that cancelled task.
+Instance memory records the dead turn; the real-host `tests/role_mock.py`
+drop probe runs in the default gate and checks immediate claims and retry.
+Older role claims without an instance marker retain their TTL backstop.
 Known limit A1.1: a host read refusal before finalization can turn a successful
-turn into `failed` and leave its claim until TTL.
+turn into `failed` and leave a stale claim record until a live write or TTL;
+its finished turn no longer blocks a taker.
 Known limit A1.2: if a final commit conflicts, the host keeps its per-commit
 byte count, and state exceeds about 8 MiB, a second full save may fail and
-leave the claim until TTL.
-Known limit A1.3: host refusal of `put` or `commit` after cancellation leaves
-the claim until TTL; partial writes are not committed.
-The final write preflights the host's 4 MiB per-value limit. The v1 write
-source's 4 MiB bound currently keeps the sum of all shard values below the
-host's 16 MiB per-commit limit; that sum is not separately preflighted.
+leave a stale record; its finished turn no longer blocks a taker.
+A1.3 is resolved without a cancelled-task write: that task marks its turn
+dead in memory, and a later live claim write removes the stale record.
+The final write preflights the host's 4 MiB per-value limit. It does not
+preflight the 16 MiB per-commit total, which counts keys and values; the host
+can refuse a save near that limit.
 
 ## 6. Pages
 
@@ -904,7 +909,7 @@ in the space, and it can never be `self`.
   Not protected R1.4 (S387 R1.1, accepted): the static scan misses other shapes of a remote URL (concatenation around `//`, a quote inside the URL, `${}` in a template literal, `https:host`, encodings such as `\x2f` or `atob`); only the replay of the paths it drives catches them.
 - **Voice and confirmation (F-AGT-1, F-AGT-2, F-AGT-3).** `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/value.ts`, `ui-src/src/App.tsx`, and `ui/` hold authenticated voice attribution and owner only confirmation.
   Not protected F-AGT-1: `enable-role` binds identity and name, not the declaration shown; a redeclaration between render and click is not protected.
-- **Role claim lifecycle (F-WRK-3, F-WRK-4, F-AGT-1).** `logic/src/lib.rs`, `tests/role_mock.py`, and `tests/fixtures/aggregate/` hold the claim before C5, its release after completion or observed failure, and the red dropped-import probe. R5.6 is the host cancellation limit.
+- **Role claim lifecycle (F-WRK-3, F-WRK-4, F-AGT-1).** `logic/src/lib.rs`, `tests/role_mock.py`, and `tests/fixtures/aggregate/` hold the claim before C5, its release after completion or observed failure, and the default dropped-import probe. A cancelled call marks its turn dead in memory; live calls ignore its claim (section 5).
 - **Shared batches (F-SHR-3, F-SHR-5, F-SHR-6).** `logic/src/sharing/`, `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `mod.toml`, `wit/deps/watane-host/host.wit`, `tests/sharing*.json`, and `tests/fixtures/sharing/` hold the batch form, the share and its one confirmation, its share scope and staging (8.3), and the checks of 8.4: strict form, asker, own space, expected author, followed and not compromised, signature under the followed key, roster, and order by `seq`. A fetch asks watane's `followed-read` only for a followed, uncompromised member with a location, by that member's key and the fixed batch path; watane chooses the base (S406). A change to these files must keep every check, in that order, before a batch is stored or read, and keep every C10 read and share within the caller's approved kinds.
   Not protected S1: a member's static host, or the member, can withhold newer batches; a home then counts the newest it holds and shows its `seq` and `seen`. Homes agree only when they hold the same `(author, seq)` set.
   Not protected S2: the app shows the asker, purpose, length and digest, not the attitudes; a granted capability can put values of the kinds it may write into the person's batch that its page did not show. The person's yes covers them; the attitudes page lists each own batch after it is signed.

@@ -115,7 +115,7 @@ def main():
             page(preview, 'agent', 'script.allow', {'client': 'local/other-probe',
                  'profile': CASSETTE['profile']})
             # S500 / #128: a profile the agent layer has not allowed is refused
-            # without a session; the later success must still be mock-1.
+            # without a session; after allow, this same item succeeds as mock-1.
             page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
                 'identity': IDENTITY, 'name': 'rater', 'enabled': True})
             unallowed = mcp(preview, 'role-turn', {'space': SPACE, 'item': item})
@@ -307,20 +307,20 @@ def main():
                     page(preview, 'agent', 'script.release', {'profile': CASSETTE['profile'], 'subject': subject})
                 assert turn.result(timeout=20) == 'error:refused'
             assert all(claim['item'] != second for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
-            if os.environ.get('S500_DROP_PROBE') == '1':
-                # S500 AC1 / F-AGT-1: red until watane#755 delivers callee cleanup.
-                page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
-                    'identity': IDENTITY, 'name': 'rater', 'enabled': True})
-                dropped_item = mcp(preview, 'role-item', {'space': SPACE})
-                page(preview, 'agent', 'script.hold', {'profile': CASSETTE['profile'], 'subject': subject})
-                assert mcp(preview, 'turn-dropped', {'space': SPACE, 'item': dropped_item}) == 'dropped'
-                claims = page(preview, 'attitudes', 'api.claims', {'space': SPACE})
-                page(preview, 'agent', 'script.release', {'profile': CASSETTE['profile'], 'subject': subject})
-                retry = mcp(preview, 'role-turn', {'space': SPACE, 'item': dropped_item})
-                assert all(claim['item'] != dropped_item for claim in claims), (claims, retry)
-                assert retry != 'error:refused', retry
-                page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
-                    'identity': IDENTITY, 'name': 'rater', 'enabled': False})
+            # S507 AC1 / F-WRK-3 / F-WRK-4: a dropped turn releases its claim
+            # before TTL and permits an immediate retry on the real host.
+            page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
+                'identity': IDENTITY, 'name': 'rater', 'enabled': True})
+            dropped_item = mcp(preview, 'role-item', {'space': SPACE})
+            page(preview, 'agent', 'script.hold', {'profile': CASSETTE['profile'], 'subject': subject})
+            assert mcp(preview, 'turn-dropped', {'space': SPACE, 'item': dropped_item}) == 'dropped'
+            claims = page(preview, 'attitudes', 'api.claims', {'space': SPACE})
+            page(preview, 'agent', 'script.release', {'profile': CASSETTE['profile'], 'subject': subject})
+            retry = mcp(preview, 'role-turn', {'space': SPACE, 'item': dropped_item})
+            assert all(claim['item'] != dropped_item for claim in claims), (claims, retry)
+            assert retry != 'error:refused', retry
+            page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
+                'identity': IDENTITY, 'name': 'rater', 'enabled': False})
             # F-WRK-4: disabling the role releases its claim and lets a person take the next item.
             available = mcp(preview, 'role-item', {'space': SPACE})
             assert mcp(preview, 'role-turn', {'space': SPACE, 'item': available}) == 'error:refused'
