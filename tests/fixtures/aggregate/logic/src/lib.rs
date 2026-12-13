@@ -14,9 +14,95 @@ use attitudes_agg::{
     Aggregate, Attitude, Definition, Engine, Input, Lens, Output, Recompute, WorkItem,
 };
 use exports::mods::aggregate_probe::probe::Guest;
-use mods::attitudes::api;
+use mods::attitudes::api as host_api;
 use serde_json::json;
 
+mod api {
+    use super::host_api;
+    pub use host_api::SourceProvenance;
+    pub async fn current(
+        space: &str,
+        kinds: &[String],
+        subjects: Option<&[String]>,
+    ) -> Result<Vec<host_api::Attitude>, String> {
+        host_api::current(
+            space.into(),
+            kinds.to_vec(),
+            subjects.map(<[String]>::to_vec),
+        )
+        .await
+    }
+    pub async fn get(id: &str) -> Result<Option<host_api::SubjectRecord>, String> {
+        host_api::get(id.into()).await
+    }
+    pub async fn declare(reads: &[String], writes: &[String]) -> Result<(), String> {
+        host_api::declare(reads.to_vec(), writes.to_vec()).await
+    }
+    pub async fn declare_role(
+        name: &str,
+        profile: &str,
+        worklist: &str,
+        item_kind: &str,
+        output_kind: &str,
+        basis: &str,
+        mode: &str,
+    ) -> Result<(), String> {
+        host_api::declare_role(
+            name.into(),
+            profile.into(),
+            worklist.into(),
+            item_kind.into(),
+            output_kind.into(),
+            basis.into(),
+            mode.into(),
+        )
+        .await
+    }
+    pub async fn subject(
+        space: &str,
+        kind: &str,
+        title: &str,
+        body: &str,
+        refs: &[String],
+    ) -> Result<String, String> {
+        host_api::subject(
+            space.into(),
+            kind.into(),
+            title.into(),
+            body.into(),
+            refs.to_vec(),
+        )
+        .await
+    }
+    pub async fn state(
+        space: &str,
+        subject: &str,
+        kind: &str,
+        value: &[u8],
+        basis: &str,
+        prov: &SourceProvenance,
+        voice: &str,
+    ) -> Result<String, String> {
+        host_api::state(
+            space.into(),
+            subject.into(),
+            kind.into(),
+            value.to_vec(),
+            basis.into(),
+            prov.clone(),
+            voice.into(),
+        )
+        .await
+    }
+    pub async fn role_turn(
+        space: &str,
+        name: &str,
+        item: &str,
+        ttl: u64,
+    ) -> Result<String, host_api::RoleFailure> {
+        host_api::role_turn(space.into(), name.into(), item.into(), ttl).await
+    }
+}
 const SPACE: &str = "s240-aggregate-fixture";
 const ITEM: &str = "local/aggregate-probe#subject.item";
 const SCORE: &str = "local/aggregate-probe#rating.score";
@@ -41,9 +127,11 @@ fn todo(input: Input<'_>) -> Output {
     )
 }
 
-fn compute(subject: &str) -> Option<(Output, Output, usize)> {
-    let rows = api::current(SPACE, &[SCORE.into()], Some(&[subject.into()])).ok()?;
-    let subject_type = api::get(subject).ok()??.kind;
+async fn compute(subject: &str) -> Option<(Output, Output, usize)> {
+    let rows = api::current(SPACE, &[SCORE.into()], Some(&[subject.into()]))
+        .await
+        .ok()?;
+    let subject_type = api::get(subject).await.ok()??.kind;
     let current: Vec<Attitude> = rows
         .into_iter()
         .map(|row| Attitude {
@@ -86,18 +174,21 @@ fn compute(subject: &str) -> Option<(Output, Output, usize)> {
 
 struct Probe;
 impl Guest for Probe {
-    fn ping() -> bool {
+    async fn ping() -> bool {
         true
     }
-    fn declare() -> bool {
-        api::declare(&[ITEM.into(), SCORE.into()], &[ITEM.into(), SCORE.into()]).is_ok()
+    async fn declare() -> bool {
+        api::declare(&[ITEM.into(), SCORE.into()], &[ITEM.into(), SCORE.into()])
+            .await
+            .is_ok()
     }
 
-    fn role_declare() -> bool {
+    async fn role_declare() -> bool {
         api::declare(
             &[ITEM.into(), WORK.into(), SCORE.into()],
             &[ITEM.into(), WORK.into(), SCORE.into()],
         )
+        .await
         .is_ok()
             && api::declare_role(
                 "rater",
@@ -108,34 +199,43 @@ impl Guest for Probe {
                 "assessment",
                 "stated",
             )
+            .await
             .is_ok()
     }
 
-    fn role_item(space: String) -> String {
+    async fn role_item(space: String) -> String {
         api::subject(&space, ITEM, "Fixture role item", "Rate this fixture.", &[])
+            .await
             .unwrap_or_else(|e| format!("error:{e}"))
     }
 
-    fn role_run(space: String, item: String) -> String {
-        api::run_role(&space, "rater", &item, 60_000).unwrap_or_else(|e| format!("error:{e}"))
+    async fn role_turn(space: String, item: String) -> String {
+        api::role_turn(&space, "rater", &item, 60_000)
+            .await
+            .unwrap_or_else(|e| {
+                format!(
+                    "error:{}",
+                    match e {
+                        host_api::RoleFailure::Refused => "refused",
+                        host_api::RoleFailure::Unavailable => "unavailable",
+                        host_api::RoleFailure::Failed => "failed",
+                    }
+                )
+            })
     }
 
-    fn role_complete(space: String, item: String) -> String {
-        api::complete_role(&space, "rater", &item).unwrap_or_else(|e| format!("error:{e}"))
-    }
-
-    fn role_current(space: String, item: String) -> String {
-        match api::current(&space, &[SCORE.into()], Some(&[item])) {
+    async fn role_current(space: String, item: String) -> String {
+        match api::current(&space, &[SCORE.into()], Some(&[item])).await {
             Ok(rows) => json!(rows.iter().map(|r| json!({"value":r.value,"source":r.prov.source,"voice":r.voice,"state":r.state,"basis":r.basis})).collect::<Vec<_>>()).to_string(),
             Err(e) => format!("error:{e}"),
         }
     }
 
-    fn run() -> String {
-        let Ok(subject) = api::subject(SPACE, ITEM, "Item", "", &[]) else {
+    async fn run() -> String {
+        let Ok(subject) = api::subject(SPACE, ITEM, "Item", "", &[]).await else {
             return "subject failed".into();
         };
-        let Some(before) = compute(&subject) else {
+        let Some(before) = compute(&subject).await else {
             return "before failed".into();
         };
         let prov = api::SourceProvenance {
@@ -150,11 +250,12 @@ impl Guest for Probe {
             &prov,
             "agent:local/aggregate-probe",
         )
+        .await
         .is_err()
         {
             return "state failed".into();
         }
-        let Some(after) = compute(&subject) else {
+        let Some(after) = compute(&subject).await else {
             return "after failed".into();
         };
         let (
