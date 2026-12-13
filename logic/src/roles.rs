@@ -163,44 +163,6 @@ pub fn parse_role_answer(answer: &str) -> Result<Vec<u8>, String> {
 }
 
 #[cfg(test)]
-pub fn parse_answer(entries: &[String]) -> Result<Vec<u8>, String> {
-    let mut answer = None;
-    let mut complete = false;
-    for line in entries {
-        let entry: Value = serde_json::from_str(line).map_err(|_| "invalid_response")?;
-        if entry["kind"] == "message" && entry["body"]["role"] == "agent" {
-            let blocks = entry["body"]["content"]
-                .as_array()
-                .ok_or("invalid_response")?;
-            if blocks.len() != 1 || blocks[0]["type"] != "text" {
-                return Err("invalid_response".into());
-            }
-            let text = blocks[0]["text"].as_str().ok_or("invalid_response")?;
-            // A JSON byte array (scripted and recorded answers), else the agent's own text.
-            let bytes: Vec<u8> =
-                serde_json::from_str(text).unwrap_or_else(|_| text.trim().as_bytes().to_vec());
-            if bytes.is_empty() {
-                return Err("invalid_response".into());
-            }
-            if bytes.len() > 4096 {
-                return Err("value_too_large".into());
-            }
-            answer = Some(bytes);
-        }
-        if entry["kind"] == "turn"
-            && entry["body"]["state"] == "idle"
-            && entry["body"]["stop"]["kind"] == "completed"
-        {
-            complete = true;
-        }
-    }
-    if !complete {
-        return Err("session_incomplete".into());
-    }
-    answer.ok_or_else(|| "invalid_response".into())
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -490,66 +452,6 @@ mod tests {
         data["role_enabled"]["local/rating"]["s"]["rater"] = json!(true);
         assert_eq!(enabled(&data, "local/rating", "s", "rater"), Ok(&json!({})));
     }
-    #[test]
-    fn ac4_invalid_agent_answer_is_refused() {
-        assert_eq!(parse_answer(&[json!({"kind":"message","body":{"role":"agent","content":[{"type":"text","text":"  "}]}}).to_string(),json!({"kind":"turn","body":{"state":"idle","stop":{"kind":"completed"}}}).to_string()]), Err("invalid_response".into()));
-    }
-
-    #[test]
-    fn plain_text_agent_answer_is_the_value() {
-        let completed =
-            json!({"kind":"turn","body":{"state":"idle","stop":{"kind":"completed"}}}).to_string();
-        let message = |text: &str| {
-            json!({"kind":"message","body":{"role":"agent","content":[{"type":"text","text":text}]}})
-                .to_string()
-        };
-        assert_eq!(
-            parse_answer(&[message(" 8\n"), completed.clone()]),
-            Ok(b"8".to_vec())
-        );
-        assert_eq!(
-            parse_answer(&[message(r#"{"proposals":[]}"#), completed]),
-            Ok(br#"{"proposals":[]}"#.to_vec())
-        );
-    }
-
-    #[test]
-    fn p1_2_agent_answer_refusals() {
-        let message = |blocks: Value| {
-            json!({"kind":"message","body":{"role":"agent","content":blocks}}).to_string()
-        };
-        let completed =
-            json!({"kind":"turn","body":{"state":"idle","stop":{"kind":"completed"}}}).to_string();
-        assert_eq!(
-            parse_answer(&[message(json!([{"type":"text","text":"[1]"}]))]),
-            Err("session_incomplete".into())
-        );
-        assert_eq!(
-            parse_answer(&[
-                message(json!([{"type":"text","text":"[1]"},{"type":"text","text":"[2]"}])),
-                completed.clone()
-            ]),
-            Err("invalid_response".into())
-        );
-        let oversized = serde_json::to_string(&vec![1_u8; 4097]).unwrap();
-        assert_eq!(
-            parse_answer(&[
-                message(json!([{"type":"text","text":oversized}])),
-                completed
-            ]),
-            Err("value_too_large".into())
-        );
-    }
-
-    #[test]
-    fn ac1_completed_agent_answer_yields_value() {
-        let entries = [
-            json!({"kind":"message","body":{"role":"agent","content":[{"type":"text","text":"[42]"}]}}).to_string(),
-            json!({"kind":"turn","body":{"state":"idle","stop":{"kind":"completed"}}}).to_string(),
-        ];
-        assert_eq!(parse_answer(&entries), Ok(vec![42]));
-    }
-
     #[test]
     fn ac4_removed_capability_cannot_resurrect_role_enablement() {
         let mut data = json!({"roles":{"local/rating":{"rater":{}}},"role_enabled":{"local/rating":{"demo":{"rater":true}}}});
