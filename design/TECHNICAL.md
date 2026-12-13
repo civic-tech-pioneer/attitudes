@@ -174,7 +174,20 @@ claims. Those items can block people and other roles for up to the claim TTL
 Known limit R5.5: capability replay ignores active claims, so it may seed an
 item another role has claimed in an otherwise empty demo space; the result
 remains labelled `recorded`.
-Known limit R5.6 (watane#755): on watane up to v0.1.5-rc.9, a dropped `role-turn` keeps its claim until TTL because the host does not resolve `caller.on-cancel()` in the callee; attitudes' release-on-cancel branch is in place, and the opt-in red consumer probe pins the gap.
+Known limit R5.6 (#132): on watane v0.1.5-rc.9, a dropped `role-turn`
+keeps its claim until TTL. The host resolves `caller.on-cancel()`, but refuses
+state writes from that cancelled task. The opt-in red probe is
+`S500_DROP_PROBE=1 python3 tests/role_mock.py`.
+Known limit A1.1: a host read refusal before finalization can turn a successful
+turn into `failed` and leave its claim until TTL.
+Known limit A1.2: if a final commit conflicts, the host keeps its per-commit
+byte count, and state exceeds about 8 MiB, a second full save may fail and
+leave the claim until TTL.
+Known limit A1.3: host refusal of `put` or `commit` after cancellation leaves
+the claim until TTL; partial writes are not committed.
+The final write preflights the host's 4 MiB per-value limit. The v1 write
+source's 4 MiB bound currently keeps the sum of all shard values below the
+host's 16 MiB per-commit limit; that sum is not separately preflighted.
 
 ## 6. Pages
 
@@ -325,7 +338,8 @@ the rating and ranking worklist wiring slices when each copies the current kit.
 retain their values, errors, grants and source guarantee. `run-role` and
 `complete-role` are replaced by the one awaited `role-turn` of section 5.
 Host state refusal or conflict is returned as `state_unavailable` by calls
-that expose string errors; the error is retained rather than ignored.
+that expose string errors; `role-turn` reports `failed` instead. The error
+is retained rather than ignored.
 
 `attitudes.wit` is the C1 interface. A capability calls `api`; the participant uses
 `owner` from the attitudes page.

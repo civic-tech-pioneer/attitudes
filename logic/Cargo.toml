@@ -10,7 +10,7 @@ crate-type = ["cdylib"]
 [dependencies]
 wit-bindgen = "0.63"
 serde_json = "1"
-futures = { version = "0.3", default-features = false, features = ["std"] }
+futures = { version = "0.3", default-features = false }
 ed25519-compact = { version = "2.6", default-features = false }
 
 [dev-dependencies]
