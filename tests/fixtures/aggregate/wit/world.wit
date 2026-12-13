@@ -1,4 +1,4 @@
-package mods:aggregate-probe@0.1.0;
+package mods:aggregate-probe@0.2.0;
 interface probe {
   ping: func() -> bool;
   declare: func() -> bool;
@@ -10,6 +10,6 @@ interface probe {
   role-current: func(space: string, item: string) -> string;
 }
 world aggregate-probe {
-  import mods:attitudes/api@0.1.0;
+  import mods:attitudes/api@0.2.0;
   export probe;
 }

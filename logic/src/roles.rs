@@ -149,6 +149,20 @@ pub fn ask(
     )
 }
 
+/// Parse the one-call C5 answer, preserving scripted byte arrays and text answers.
+pub fn parse_role_answer(answer: &str) -> Result<Vec<u8>, String> {
+    let bytes: Vec<u8> =
+        serde_json::from_str(answer).unwrap_or_else(|_| answer.trim().as_bytes().to_vec());
+    if bytes.is_empty() {
+        return Err("invalid_response".into());
+    }
+    if bytes.len() > 4096 {
+        return Err("value_too_large".into());
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
 pub fn parse_answer(entries: &[String]) -> Result<Vec<u8>, String> {
     let mut answer = None;
     let mut complete = false;
@@ -205,6 +219,17 @@ mod tests {
             "logs":[{"id":"a:7","space":"demo","subject":"local/ranking#entry:1","kind":"local/ranking#score","voice":"alice","author":"self","value":[99],"prov":{"source":"secret-source"}}],
             "claims":[{"space":"demo","item":"local/ranking#pair:3","holder":"bob","session":"secret-session"}]
         })
+    }
+
+    #[test]
+    fn s493_ac1_one_call_answer_bytes_and_failures() {
+        assert_eq!(parse_role_answer("[42]"), Ok(vec![42]));
+        assert_eq!(parse_role_answer("  hello  "), Ok(b"hello".to_vec()));
+        assert_eq!(parse_role_answer("  "), Err("invalid_response".into()));
+        assert_eq!(
+            parse_role_answer(&"x".repeat(4097)),
+            Err("value_too_large".into())
+        );
     }
 
     #[test]
