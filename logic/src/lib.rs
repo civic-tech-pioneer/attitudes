@@ -512,6 +512,7 @@ fn decode_state(bytes: &[u8]) -> Result<Data, String> {
 }
 
 type StateReader<'a> = dyn Fn(&str) -> Result<Option<Vec<u8>>, String> + 'a;
+type StateWriter<'a> = dyn Fn(&str, &[u8]) -> Result<(), String> + 'a;
 
 fn load_with(get: &StateReader<'_>) -> Result<Data, String> {
     match get("attitudes-v1")? {
@@ -764,7 +765,7 @@ fn shards(data: &Data) -> Result<Vec<(String, Vec<u8>)>, String> {
     Ok(out)
 }
 
-fn save_with(data: &Data, put: &dyn Fn(&str, &[u8]) -> Result<(), String>) -> Result<(), String> {
+fn save_with(data: &Data, put: &StateWriter<'_>) -> Result<(), String> {
     for (key, bytes) in shards(data)? {
         put(&key, &bytes)?;
     }
@@ -965,21 +966,30 @@ async fn release_role_claim(key: &str) -> Result<(), String> {
         }
         claims.retain(|claim| claim["key"] != key);
         save(&data)?;
-        let _ = changes::changed().await;
         if state::commit().is_ok() {
+            let _ = changes::changed().await;
             return Ok(());
         }
     }
     Err("state_conflict".into())
 }
 
-async fn finalize_role_turn_with<Load, Save, Commit, Release, ReleaseFuture>(
+async fn finalize_role_turn_with<
+    Load,
+    Save,
+    Commit,
+    Release,
+    ReleaseFuture,
+    Changed,
+    ChangedFuture,
+>(
     key: &str,
     result: Result<(String, Data), api::RoleFailure>,
     load: Load,
     save: Save,
     commit: Commit,
     release: Release,
+    changed: Changed,
 ) -> Result<String, api::RoleFailure>
 where
     Load: Fn() -> Result<Data, String>,
@@ -987,20 +997,24 @@ where
     Commit: Fn() -> Result<(), String>,
     Release: FnOnce(String) -> ReleaseFuture,
     ReleaseFuture: std::future::Future<Output = Result<(), String>>,
+    Changed: FnOnce() -> ChangedFuture,
+    ChangedFuture: std::future::Future<Output = ()>,
 {
     use api::RoleFailure::Failed;
-    let mut latest = match &result {
-        Ok((_, data)) => data.clone(),
-        Err(_) => load().map_err(|_| Failed)?,
-    };
-    array_mut(&mut latest, "claims")
-        .map_err(|_| Failed)?
-        .retain(|claim| claim["key"] != key);
-    save(&latest).map_err(|_| Failed)?;
-    if commit().is_err() {
+    let write = (|| {
+        let mut latest = match &result {
+            Ok((_, data)) => data.clone(),
+            Err(_) => load()?,
+        };
+        array_mut(&mut latest, "claims")?.retain(|claim| claim["key"] != key);
+        save(&latest)?;
+        commit()
+    })();
+    if write.is_err() {
         let _ = release(key.to_string()).await;
         return Err(Failed);
     }
+    changed().await;
     result.map(|(id, _)| id)
 }
 
@@ -1230,12 +1244,11 @@ impl api::Guest for Mod {
         let result: Result<(String, Data), api::RoleFailure> = match answer {
             Ok(answer) => (|| {
                 let mut latest = load().map_err(|_| Failed)?;
+                let observed = now_ms().map_err(|_| Failed)?;
                 let live = array(&latest, "claims")
                     .map_err(|_| Failed)?
                     .iter()
-                    .any(|claim| {
-                        claim["key"] == key && claim_active(claim, now_ms().unwrap_or(u64::MAX))
-                    });
+                    .any(|claim| claim["key"] == key && claim_active(claim, observed));
                 if !live
                     || roles::enabled(&latest, &identity, &space, &name).is_err()
                     || require_role_grants(&latest, &identity, &space, &role).is_err()
@@ -1258,17 +1271,18 @@ impl api::Guest for Mod {
             })(),
             Err(error) => Err(error),
         };
-        let output = finalize_role_turn_with(
+        finalize_role_turn_with(
             &key,
             result,
             load,
             save,
             || state::commit().map_err(|_| "state_unavailable".into()),
             |key| async move { release_role_claim(&key).await },
+            || async {
+                let _ = changes::changed().await;
+            },
         )
-        .await;
-        let _ = changes::changed().await;
-        output
+        .await
     }
 
     async fn relay_role(
@@ -2302,6 +2316,7 @@ mod tests {
                     save_with(&data, put)
                 }
             },
+            || async {},
         ));
         assert!(matches!(output, Err(api::RoleFailure::Failed)));
         assert!(
