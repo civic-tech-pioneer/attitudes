@@ -1,26 +1,26 @@
 package mods:attitudes-consumer@0.2.0;
 interface probe {
-  ping: func() -> bool;
-  changed-count: func() -> u64;
-  declare: func() -> bool;
-  run: func() -> bool;
-  denied: func(space: string) -> bool;
-  denial-code: func(space: string) -> string;
-  undeclared-kind: func(space: string) -> bool;
-  refusal-codes: func(space: string, subject: string) -> list<string>;
-  voice-refusals: func(space: string, subject: string) -> list<string>;
-  subject-leak: func(space: string) -> bool;
-  leak-blocked: func(space: string) -> bool;
-  history-check: func(space: string) -> list<string>;
-  history-foreign: func(space: string) -> string;
-  role-declare: func() -> bool;
-  relay: func(space: string, item: string, request: string) -> string;
-  replay: func(space: string, name: string, item: string) -> string;
-  make-item: func(space: string) -> string;
-  c10-spaces: func() -> list<string>;
-  c10-pending: func(space: string, kinds: list<string>) -> list<string>;
-  c10-current: func(space: string, kinds: list<string>) -> list<string>;
-  c10-share: func(space: string, subject: string, kind: string, value: list<u8>) -> string;
+  ping: async func() -> bool;
+  changed-count: async func() -> u64;
+  declare: async func() -> bool;
+  run: async func() -> bool;
+  denied: async func(space: string) -> bool;
+  denial-code: async func(space: string) -> string;
+  undeclared-kind: async func(space: string) -> bool;
+  refusal-codes: async func(space: string, subject: string) -> list<string>;
+  voice-refusals: async func(space: string, subject: string) -> list<string>;
+  subject-leak: async func(space: string) -> bool;
+  leak-blocked: async func(space: string) -> bool;
+  history-check: async func(space: string) -> list<string>;
+  history-foreign: async func(space: string) -> string;
+  role-declare: async func() -> bool;
+  relay: async func(space: string, item: string, request: string) -> string;
+  replay: async func(space: string, name: string, item: string) -> string;
+  make-item: async func(space: string) -> string;
+  c10-spaces: async func() -> list<string>;
+  c10-pending: async func(space: string, kinds: list<string>) -> list<string>;
+  c10-current: async func(space: string, kinds: list<string>) -> list<string>;
+  c10-share: async func(space: string, subject: string, kind: string, value: list<u8>) -> string;
 }
 world attitudes-consumer {
   import mods:attitudes/api@0.2.0;

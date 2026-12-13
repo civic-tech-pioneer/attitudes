@@ -1,15 +1,15 @@
 package mods:aggregate-probe@0.2.0;
 interface probe {
-  ping: func() -> bool;
-  declare: func() -> bool;
-  run: func() -> string;
-  role-declare: func() -> bool;
-  role-item: func(space: string) -> string;
-  role-run: func(space: string, item: string) -> string;
-  role-complete: func(space: string, item: string) -> string;
-  role-current: func(space: string, item: string) -> string;
+  ping: async func() -> bool;
+  declare: async func() -> bool;
+  run: async func() -> string;
+  role-declare: async func() -> bool;
+  role-item: async func(space: string) -> string;
+  role-turn: async func(space: string, item: string) -> string;
+  role-current: async func(space: string, item: string) -> string;
 }
 world aggregate-probe {
   import mods:attitudes/api@0.2.0;
+  import watane:host/caller@0.2.0;
   export probe;
 }

@@ -2,15 +2,186 @@
 #![expect(unsafe_code, reason = "wit-bindgen generates component ABI exports")]
 wit_bindgen::generate!({ path: "../wit", world: "attitudes-consumer", generate_all });
 use exports::mods::attitudes_consumer::probe::Guest;
-use mods::attitudes::{api, sharing};
-use watane::host::state;
+use mods::attitudes::{api as host_api, sharing as host_sharing};
+use watane::host::{refusal, state};
+// Borrowed-argument adapters preserve the probe's original contract assertions.
+mod api {
+    use super::host_api;
+    pub use host_api::{Attitude, ClaimRecord, HistoryEntry, SourceProvenance, SubjectRecord};
+    pub async fn declare(reads: &[String], writes: &[String]) -> Result<(), String> {
+        host_api::declare(reads.to_vec(), writes.to_vec()).await
+    }
+    pub async fn subject(
+        space: &str,
+        kind: &str,
+        title: &str,
+        body: &str,
+        refs: &[String],
+    ) -> Result<String, String> {
+        host_api::subject(
+            space.into(),
+            kind.into(),
+            title.into(),
+            body.into(),
+            refs.to_vec(),
+        )
+        .await
+    }
+    pub async fn get(id: &str) -> Result<Option<SubjectRecord>, String> {
+        host_api::get(id.into()).await
+    }
+    pub async fn state(
+        space: &str,
+        subject: &str,
+        kind: &str,
+        value: &[u8],
+        basis: &str,
+        prov: &SourceProvenance,
+        voice: &str,
+    ) -> Result<String, String> {
+        host_api::state(
+            space.into(),
+            subject.into(),
+            kind.into(),
+            value.to_vec(),
+            basis.into(),
+            prov.clone(),
+            voice.into(),
+        )
+        .await
+    }
+    pub async fn draft(
+        space: &str,
+        subject: &str,
+        kind: &str,
+        value: &[u8],
+        basis: &str,
+        prov: &SourceProvenance,
+        voice: &str,
+    ) -> Result<String, String> {
+        host_api::draft(
+            space.into(),
+            subject.into(),
+            kind.into(),
+            value.to_vec(),
+            basis.into(),
+            prov.clone(),
+            voice.into(),
+        )
+        .await
+    }
+    pub async fn retract(
+        space: &str,
+        subject: &str,
+        kind: &str,
+        voice: &str,
+    ) -> Result<(), String> {
+        host_api::retract(space.into(), subject.into(), kind.into(), voice.into()).await
+    }
+    pub async fn current(
+        space: &str,
+        kinds: &[String],
+        subjects: Option<&[String]>,
+    ) -> Result<Vec<Attitude>, String> {
+        host_api::current(
+            space.into(),
+            kinds.to_vec(),
+            subjects.map(<[String]>::to_vec),
+        )
+        .await
+    }
+    pub async fn history(
+        space: &str,
+        kinds: &[String],
+        subjects: Option<&[String]>,
+    ) -> Result<Vec<HistoryEntry>, String> {
+        host_api::history(
+            space.into(),
+            kinds.to_vec(),
+            subjects.map(<[String]>::to_vec),
+        )
+        .await
+    }
+    pub async fn drafts(space: &str) -> Result<Vec<Attitude>, String> {
+        host_api::drafts(space.into()).await
+    }
+    pub async fn claim(space: &str, worklist: &str, item: &str, ttl: u64) -> Result<(), String> {
+        host_api::claim(space.into(), worklist.into(), item.into(), ttl).await
+    }
+    pub async fn claims(space: &str) -> Result<Vec<ClaimRecord>, String> {
+        host_api::claims(space.into()).await
+    }
+    pub async fn declare_role(
+        name: &str,
+        profile: &str,
+        worklist: &str,
+        item_kind: &str,
+        output_kind: &str,
+        basis: &str,
+        mode: &str,
+    ) -> Result<(), String> {
+        host_api::declare_role(
+            name.into(),
+            profile.into(),
+            worklist.into(),
+            item_kind.into(),
+            output_kind.into(),
+            basis.into(),
+            mode.into(),
+        )
+        .await
+    }
+    pub async fn relay_role(
+        space: &str,
+        name: &str,
+        item: &str,
+        value: &[u8],
+        request: &str,
+    ) -> Result<String, String> {
+        host_api::relay_role(
+            space.into(),
+            name.into(),
+            item.into(),
+            value.to_vec(),
+            request.into(),
+        )
+        .await
+    }
+    pub async fn replay(
+        space: &str,
+        name: &str,
+        item: &str,
+        value: &[u8],
+    ) -> Result<String, String> {
+        host_api::replay(space.into(), name.into(), item.into(), value.to_vec()).await
+    }
+}
+mod sharing {
+    use super::{api, host_sharing};
+    pub use host_sharing::{ShareChange, ShareStatement};
+    pub async fn spaces() -> Result<Vec<String>, String> {
+        host_sharing::spaces().await
+    }
+    pub async fn pending(space: &str, kinds: &[String]) -> Result<Vec<api::Attitude>, String> {
+        host_sharing::pending(space.into(), kinds.to_vec()).await
+    }
+    pub async fn share(
+        space: &str,
+        changes: &[ShareChange],
+    ) -> Result<host_sharing::SharedBatch, String> {
+        host_sharing::share(space.into(), changes.to_vec()).await
+    }
+}
 impl exports::mods::attitudes::changes::Guest for Consumer {
-    fn changed() {
-        state::put("changed-count", (read_count() + 1).to_string().as_bytes());
+    async fn changed() -> Result<(), refusal::Code> {
+        state::put("changed-count", (read_count() + 1).to_string().as_bytes())
+            .map_err(|_| refusal::Code::Internal)
     }
 }
 fn read_count() -> u64 {
     state::get("changed-count")
+        .ok()
+        .flatten()
         .and_then(|bytes| String::from_utf8(bytes).ok())
         .and_then(|s| s.parse().ok())
         .unwrap_or(0)
@@ -22,11 +193,13 @@ const SCORE: &str = "local/attitudes-consumer#rating.score";
 const WORK: &str = "local/attitudes-consumer#rating.todo";
 const SPACE: &str = "s236-conformance";
 impl Guest for Consumer {
-    fn c10_spaces() -> Vec<String> {
-        sharing::spaces().unwrap_or_else(|code| vec![format!("error:{code}")])
+    async fn c10_spaces() -> Vec<String> {
+        sharing::spaces()
+            .await
+            .unwrap_or_else(|code| vec![format!("error:{code}")])
     }
-    fn c10_pending(space: String, kinds: Vec<String>) -> Vec<String> {
-        match sharing::pending(&space, &kinds) {
+    async fn c10_pending(space: String, kinds: Vec<String>) -> Vec<String> {
+        match sharing::pending(&space, &kinds).await {
             Ok(rows) => rows
                 .into_iter()
                 .map(|row| {
@@ -41,8 +214,8 @@ impl Guest for Consumer {
             Err(code) => vec![format!("error:{code}")],
         }
     }
-    fn c10_current(space: String, kinds: Vec<String>) -> Vec<String> {
-        match api::current(&space, &kinds, None) {
+    async fn c10_current(space: String, kinds: Vec<String>) -> Vec<String> {
+        match api::current(&space, &kinds, None).await {
             Ok(rows) => rows
                 .into_iter()
                 .map(|row| {
@@ -57,7 +230,7 @@ impl Guest for Consumer {
             Err(code) => vec![format!("error:{code}")],
         }
     }
-    fn c10_share(space: String, subject: String, kind: String, value: Vec<u8>) -> String {
+    async fn c10_share(space: String, subject: String, kind: String, value: Vec<u8>) -> String {
         let changes = vec![sharing::ShareChange::State(sharing::ShareStatement {
             subject,
             kind,
@@ -65,30 +238,32 @@ impl Guest for Consumer {
             basis: "opinion".into(),
             source: "consumer C10 probe".into(),
         })];
-        match sharing::share(&space, &changes) {
+        match sharing::share(&space, &changes).await {
             Ok(batch) => format!("ok:{}:{}:{}", batch.seq, batch.bytes, batch.written),
             Err(code) => format!("error:{code}"),
         }
     }
-    fn ping() -> bool {
+    async fn ping() -> bool {
         true
     }
-    fn changed_count() -> u64 {
+    async fn changed_count() -> u64 {
         read_count()
     }
-    fn declare() -> bool {
+    async fn declare() -> bool {
         api::declare(
             &[ITEM.into(), COMPARE.into(), SCORE.into(), WORK.into()],
             &[ITEM.into(), COMPARE.into(), SCORE.into(), WORK.into()],
         )
+        .await
         .is_ok()
     }
-    fn denial_code(space: String) -> String {
+    async fn denial_code(space: String) -> String {
         api::subject(&space, ITEM, "denied", "", &[])
+            .await
             .err()
             .unwrap_or_default()
     }
-    fn undeclared_kind(space: String) -> bool {
+    async fn undeclared_kind(space: String) -> bool {
         api::subject(
             &space,
             "local/attitudes-consumer#subject.secret",
@@ -96,14 +271,16 @@ impl Guest for Consumer {
             "",
             &[],
         )
+        .await
         .is_err()
     }
-    fn voice_refusals(space: String, subject: String) -> Vec<String> {
+    async fn voice_refusals(space: String, subject: String) -> Vec<String> {
         let prov = api::SourceProvenance {
             source: "voice refusal".into(),
         };
         vec![
             api::state(&space, &subject, SCORE, &[1], "opinion", &prov, "self")
+                .await
                 .err()
                 .unwrap_or_default(),
             api::state(
@@ -115,12 +292,15 @@ impl Guest for Consumer {
                 &prov,
                 "agent:local/other",
             )
+            .await
             .err()
             .unwrap_or_default(),
             api::draft(&space, &subject, SCORE, &[1], "opinion", &prov, "self")
+                .await
                 .err()
                 .unwrap_or_default(),
             api::retract(&space, &subject, SCORE, "self")
+                .await
                 .err()
                 .unwrap_or_default(),
             api::state(
@@ -132,19 +312,21 @@ impl Guest for Consumer {
                 &prov,
                 "agent:local/attitudes-consumer",
             )
+            .await
             .err()
             .unwrap_or_default(),
         ]
     }
-    fn refusal_codes(space: String, subject: String) -> Vec<String> {
+    async fn refusal_codes(space: String, subject: String) -> Vec<String> {
         let prov = api::SourceProvenance {
             source: "refusal check".into(),
         };
         vec![
             api::subject(&space, ITEM, "X", "", &[])
+                .await
                 .err()
                 .unwrap_or_default(),
-            api::get(&subject).err().unwrap_or_default(),
+            api::get(&subject).await.err().unwrap_or_default(),
             api::state(
                 &space,
                 &subject,
@@ -154,6 +336,7 @@ impl Guest for Consumer {
                 &prov,
                 "agent:local/attitudes-consumer",
             )
+            .await
             .err()
             .unwrap_or_default(),
             api::draft(
@@ -165,39 +348,48 @@ impl Guest for Consumer {
                 &prov,
                 "agent:local/attitudes-consumer",
             )
+            .await
             .err()
             .unwrap_or_default(),
             api::retract(&space, &subject, SCORE, "agent:local/attitudes-consumer")
+                .await
                 .err()
                 .unwrap_or_default(),
-            api::current(&space, &[SCORE.into()], Some(&[subject.clone()]))
-                .err()
-                .unwrap_or_default(),
-            api::drafts(&space).err().unwrap_or_default(),
+            api::current(
+                &space,
+                &[SCORE.into()],
+                Some(std::slice::from_ref(&subject)),
+            )
+            .await
+            .err()
+            .unwrap_or_default(),
+            api::drafts(&space).await.err().unwrap_or_default(),
             api::claim(&space, WORK, &subject, 1000)
+                .await
                 .err()
                 .unwrap_or_default(),
-            api::claims(&space).err().unwrap_or_default(),
+            api::claims(&space).await.err().unwrap_or_default(),
             api::history(
                 &space,
                 &[SCORE.into()],
                 Some(std::slice::from_ref(&subject)),
             )
+            .await
             .err()
             .unwrap_or_default(),
         ]
     }
-    fn denied(space: String) -> bool {
-        api::subject(&space, ITEM, "denied", "", &[]).is_err()
-            && api::current(&space, &[SCORE.into()], None).is_err()
-            && api::drafts(&space).is_err()
-            && api::claims(&space).is_err()
+    async fn denied(space: String) -> bool {
+        api::subject(&space, ITEM, "denied", "", &[]).await.is_err()
+            && api::current(&space, &[SCORE.into()], None).await.is_err()
+            && api::drafts(&space).await.is_err()
+            && api::claims(&space).await.is_err()
     }
-    fn run() -> bool {
-        let Ok(first) = api::subject(SPACE, ITEM, "A", "", &[]) else {
+    async fn run() -> bool {
+        let Ok(first) = api::subject(SPACE, ITEM, "A", "", &[]).await else {
             return false;
         };
-        let Ok(second) = api::subject(SPACE, ITEM, "B", "", &[]) else {
+        let Ok(second) = api::subject(SPACE, ITEM, "B", "", &[]).await else {
             return false;
         };
         let Ok(pair) = api::subject(
@@ -206,10 +398,12 @@ impl Guest for Consumer {
             "A then B",
             "",
             &[first.clone(), second.clone()],
-        ) else {
+        )
+        .await
+        else {
             return false;
         };
-        let Ok(Some(found)) = api::get(&pair) else {
+        let Ok(Some(found)) = api::get(&pair).await else {
             return false;
         };
         let prov = api::SourceProvenance {
@@ -223,7 +417,9 @@ impl Guest for Consumer {
             "assessment",
             &prov,
             "agent:local/attitudes-consumer",
-        ) else {
+        )
+        .await
+        else {
             return false;
         };
         let Ok(replacement) = api::state(
@@ -234,7 +430,9 @@ impl Guest for Consumer {
             "assessment",
             &prov,
             "agent:local/attitudes-consumer",
-        ) else {
+        )
+        .await
+        else {
             return false;
         };
         let Ok(draft) = api::draft(
@@ -245,27 +443,30 @@ impl Guest for Consumer {
             "opinion",
             &prov,
             "agent:local/attitudes-consumer",
-        ) else {
+        )
+        .await
+        else {
             return false;
         };
-        let Ok(current) = api::current(SPACE, &[SCORE.into()], None) else {
+        let Ok(current) = api::current(SPACE, &[SCORE.into()], None).await else {
             return false;
         };
-        let by_pair = matches!(api::current(SPACE, &[SCORE.into()], Some(&[pair.clone()])), Ok(rows) if rows.len() == 1);
-        let by_first = matches!(api::current(SPACE, &[SCORE.into()], Some(&[first.clone()])), Ok(rows) if rows.is_empty());
-        let Ok(pending) = api::drafts(SPACE) else {
+        let by_pair = matches!(api::current(SPACE, &[SCORE.into()], Some(std::slice::from_ref(&pair))).await, Ok(rows) if rows.len() == 1);
+        let by_first = matches!(api::current(SPACE, &[SCORE.into()], Some(std::slice::from_ref(&first))).await, Ok(rows) if rows.is_empty());
+        let Ok(pending) = api::drafts(SPACE).await else {
             return false;
         };
-        let Ok(()) = api::claim(SPACE, WORK, &pair, 60_000) else {
+        let Ok(()) = api::claim(SPACE, WORK, &pair, 60_000).await else {
             return false;
         };
-        let Ok(claims) = api::claims(SPACE) else {
+        let Ok(claims) = api::claims(SPACE).await else {
             return false;
         };
-        let Ok(()) = api::retract(SPACE, &pair, SCORE, "agent:local/attitudes-consumer") else {
+        let Ok(()) = api::retract(SPACE, &pair, SCORE, "agent:local/attitudes-consumer").await
+        else {
             return false;
         };
-        let Ok(after) = api::current(SPACE, &[SCORE.into()], None) else {
+        let Ok(after) = api::current(SPACE, &[SCORE.into()], None).await else {
             return false;
         };
         found.refs == [first, second]
@@ -286,38 +487,45 @@ impl Guest for Consumer {
             && claims.len() == 1
             && after.is_empty()
     }
-    fn leak_blocked(space: String) -> bool {
-        matches!(api::current(&space, &[SCORE.into()], None), Ok(rows) if rows.is_empty())
-            && matches!(api::drafts(&space), Ok(rows) if rows.is_empty())
-            && matches!(api::history(&space, &[SCORE.into()], None), Ok(rows) if rows.is_empty())
+    async fn leak_blocked(space: String) -> bool {
+        matches!(api::current(&space, &[SCORE.into()], None).await, Ok(rows) if rows.is_empty())
+            && matches!(api::drafts(&space).await, Ok(rows) if rows.is_empty())
+            && matches!(api::history(&space, &[SCORE.into()], None).await, Ok(rows) if rows.is_empty())
     }
-    fn history_check(space: String) -> Vec<String> {
-        match api::history(&space, &[SCORE.into()], None) {
+    async fn history_check(space: String) -> Vec<String> {
+        match api::history(&space, &[SCORE.into()], None).await {
             Ok(rows) => rows.into_iter().map(|row| row.status).collect(),
             Err(code) => vec![format!("error:{code}")],
         }
     }
-    fn history_foreign(space: String) -> String {
+    async fn history_foreign(space: String) -> String {
         api::history(&space, &["local/other#rating.score".into()], None)
+            .await
             .err()
             .unwrap_or_default()
     }
-    fn role_declare() -> bool {
-        api::declare_role("judge", "jev", WORK, ITEM, SCORE, "assessment", "stated").is_ok()
+    async fn role_declare() -> bool {
+        api::declare_role("judge", "jev", WORK, ITEM, SCORE, "assessment", "stated")
+            .await
+            .is_ok()
     }
-    fn relay(space: String, item: String, request: String) -> String {
+    async fn relay(space: String, item: String, request: String) -> String {
         api::relay_role(&space, "judge", &item, &[7], &request)
+            .await
             .unwrap_or_else(|code| format!("error:{code}"))
     }
-    fn replay(space: String, name: String, item: String) -> String {
-        api::replay(&space, &name, &item, &[8]).unwrap_or_else(|code| format!("error:{code}"))
+    async fn replay(space: String, name: String, item: String) -> String {
+        api::replay(&space, &name, &item, &[8])
+            .await
+            .unwrap_or_else(|code| format!("error:{code}"))
     }
-    fn make_item(space: String) -> String {
+    async fn make_item(space: String) -> String {
         api::subject(&space, ITEM, "demo item", "", &[])
+            .await
             .unwrap_or_else(|code| format!("error:{code}"))
     }
-    fn subject_leak(space: String) -> bool {
-        let Ok(item) = api::subject(&space, ITEM, "hidden subject", "", &[]) else {
+    async fn subject_leak(space: String) -> bool {
+        let Ok(item) = api::subject(&space, ITEM, "hidden subject", "", &[]).await else {
             return false;
         };
         let prov = api::SourceProvenance {
@@ -332,7 +540,9 @@ impl Guest for Consumer {
             "opinion",
             &prov,
             "agent:local/attitudes-consumer",
-        ) else {
+        )
+        .await
+        else {
             return false;
         };
         let Ok(_) = api::draft(
@@ -343,7 +553,9 @@ impl Guest for Consumer {
             "opinion",
             &prov,
             "agent:local/attitudes-consumer",
-        ) else {
+        )
+        .await
+        else {
             return false;
         };
         true
