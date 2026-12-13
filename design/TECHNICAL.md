@@ -174,13 +174,7 @@ claims. Those items can block people and other roles for up to the claim TTL
 Known limit R5.5: capability replay ignores active claims, so it may seed an
 item another role has claimed in an otherwise empty demo space; the result
 remains labelled `recorded`.
-Known limit R5.6 (S500, rc.9): a consumer dropping a pending imported
-`role-turn` leaves its committed claim until TTL. The host gives attitudes no
-observable callee cleanup in this path, so the cancellation branch cannot
-release it; a retry during that interval is refused. The S500 consumer probe
-pins this as a red contract test until the host contract is resolved.
-Known test limit R5.7: a unit test drives the callee's `on-cancel` branch and
-claim release, but rc.9 does not trigger it for a dropped import in the real-host suite.
+Known limit R5.6 (watane#755): on watane up to v0.1.5-rc.9, a dropped `role-turn` keeps its claim until TTL because the host does not resolve `caller.on-cancel()` in the callee; attitudes' release-on-cancel branch is in place, and the opt-in red consumer probe pins the gap.
 
 ## 6. Pages
 
