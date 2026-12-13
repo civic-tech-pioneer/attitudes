@@ -6,6 +6,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
 import urllib.request
 from urllib.parse import urlparse
 
@@ -106,10 +108,11 @@ def main():
             # S250: the session sees the item's stored type, title and body, never its id or attitudes.
             ask = json.dumps({'type': created['kind'], 'title': created['title'],
                               'body': created['body'], 'refs': []}, sort_keys=True, separators=(',', ':'))
-            subject = json.dumps([{'type': 'text', 'text': ask}], sort_keys=True, separators=(',', ':'))
-            answer = json.dumps(CASSETTE['mock_answer'], separators=(',', ':'))
+            subject = ask
+            answer = json.dumps([{'type': 'text', 'text': json.dumps(CASSETTE['answer'], separators=(',', ':'))}], separators=(',', ':'))
             page(preview, 'agent', 'script.install', {'profile': CASSETTE['profile'],
                  'subject': subject, 'answer': answer, 'failed': False})
+            page(preview, 'agent', 'script.allow', {'client': 'local/attitudes', 'profile': CASSETTE['profile']})
             browser_claim_item = mcp(preview, 'role-item', {'space': SPACE})
             with sync_playwright() as playwright:
                 local_chromium = Path('/usr/bin/chromium')
@@ -253,33 +256,64 @@ def main():
             person_item = mcp(preview, 'role-item', {'space': SPACE})
             page(preview, 'attitudes', 'api.claim', {'space': SPACE, 'worklist': WORK,
                  'item': person_item, 'ttl': 60_000})
-            # F-WRK-2, F-WRK-3: the role reads the same demo item but skips the person's active claim.
-            assert mcp(preview, 'role-run', {'space': SPACE, 'item': person_item}) == 'error:already_claimed'
-            session = mcp(preview, 'role-run', {'space': SPACE, 'item': item})
-            assert session == 'mock-1', session
-            assert page(preview, 'attitudes', 'api.claim', {'space': SPACE, 'worklist': WORK,
-                'item': item, 'ttl': 60_000}, expect_error=True) == 'already_claimed'
-            claims = page(preview, 'attitudes', 'api.claims', {'space': SPACE})
-            assert len(claims) == 3 and any(claim['item'] == item for claim in claims)
-            completed = mcp(preview, 'role-complete', {'space': SPACE, 'item': item})
+            # F-WRK-3: a person's claim refuses a role turn in the same item.
+            assert mcp(preview, 'role-turn', {'space': SPACE, 'item': person_item}) == 'error:refused'
+            page(preview, 'agent', 'script.hold', {'profile': CASSETTE['profile'], 'subject': subject})
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                turn = pool.submit(mcp, preview, 'role-turn', {'space': SPACE, 'item': item})
+                try:
+                    for _ in range(100):
+                        claims = page(preview, 'attitudes', 'api.claims', {'space': SPACE})
+                        if any(claim['item'] == item for claim in claims):
+                            break
+                        time.sleep(0.05)
+                    assert any(claim['item'] == item for claim in claims), claims
+                    assert page(preview, 'attitudes', 'api.claim', {'space': SPACE, 'worklist': WORK,
+                        'item': item, 'ttl': 60_000}, expect_error=True) == 'already_claimed'
+                finally:
+                    page(preview, 'agent', 'script.release', {'profile': CASSETTE['profile'], 'subject': subject})
+                completed = turn.result(timeout=20)
             assert completed and not completed.startswith('error:'), completed
             rows = mcp(preview, 'role-current', {'space': SPACE, 'item': item})
-            assert rows == [{'value': [42], 'source': f'session:{session}',
+            assert rows == [{'value': CASSETTE['answer'], 'source': 'session:mock-1',
                 'voice': f'agent:{IDENTITY}/rater/fixture-rater', 'state': 'stated',
-                'basis': 'assessment'}], rows  # ac2: C5 session answer became an attitude
+                'basis': 'assessment'}], rows  # S493 AC1: one C5 answer became an attitude
             assert all(claim['item'] != item for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
             second = mcp(preview, 'role-item', {'space': SPACE})
-            assert mcp(preview, 'role-run', {'space': SPACE, 'item': second}) == 'mock-2'
-            page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
-                'identity': IDENTITY, 'name': 'rater', 'enabled': False})
+            page(preview, 'agent', 'script.hold', {'profile': CASSETTE['profile'], 'subject': subject})
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                turn = pool.submit(mcp, preview, 'role-turn', {'space': SPACE, 'item': second})
+                try:
+                    for _ in range(100):
+                        claims = page(preview, 'attitudes', 'api.claims', {'space': SPACE})
+                        if any(claim['item'] == second for claim in claims):
+                            break
+                        time.sleep(0.05)
+                    assert any(claim['item'] == second for claim in claims), claims
+                    page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
+                        'identity': IDENTITY, 'name': 'rater', 'enabled': False})
+                finally:
+                    page(preview, 'agent', 'script.release', {'profile': CASSETTE['profile'], 'subject': subject})
+                assert turn.result(timeout=20) == 'error:refused'
             assert all(claim['item'] != second for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
-            # F-WRK-4: the person can claim an unclaimed item while a disabled role cannot run it.
+            # F-WRK-4: disabling the role releases its claim and lets a person take the next item.
             available = mcp(preview, 'role-item', {'space': SPACE})
-            assert mcp(preview, 'role-run', {'space': SPACE, 'item': available}) == 'error:role_disabled'
+            assert mcp(preview, 'role-turn', {'space': SPACE, 'item': available}) == 'error:refused'
             page(preview, 'attitudes', 'api.claim', {'space': SPACE, 'worklist': WORK,
                  'item': available, 'ttl': 60_000})
-            assert mcp(preview, 'role-complete', {'space': SPACE, 'item': second}) == 'error:role_disabled'
-            print('role mock: recorded cassette and C5 session completion passed')
+            # S493 AC1 and AC2: C5 unavailable and failed remain distinct, and neither leaves a claim.
+            page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
+                'identity': IDENTITY, 'name': 'rater', 'enabled': True})
+            outage_item = mcp(preview, 'role-item', {'space': SPACE})
+            page(preview, 'agent', 'script.outage', {'profile': CASSETTE['profile'], 'subject': subject})
+            assert mcp(preview, 'role-turn', {'space': SPACE, 'item': outage_item}) == 'error:unavailable'
+            assert all(claim['item'] != outage_item for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
+            page(preview, 'agent', 'script.install', {'profile': CASSETTE['profile'],
+                 'subject': subject, 'answer': answer, 'failed': True})
+            failed_item = mcp(preview, 'role-item', {'space': SPACE})
+            assert mcp(preview, 'role-turn', {'space': SPACE, 'item': failed_item}) == 'error:failed'
+            assert all(claim['item'] != failed_item for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
+            print('role mock: recorded cassette and one-call C5 turn passed')
         finally:
             if preview is not None:
                 command('watane-dev', 'serve', '--stop', '--dir', str(tmp / 'aggregate'))

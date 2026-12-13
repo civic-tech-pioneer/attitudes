@@ -511,7 +511,9 @@ fn decode_state(bytes: &[u8]) -> Result<Data, String> {
     serde_json::from_slice(bytes).map_err(|_| "corrupt_store".into())
 }
 
-fn load_with(get: &dyn Fn(&str) -> Result<Option<Vec<u8>>, String>) -> Result<Data, String> {
+type StateReader<'a> = dyn Fn(&str) -> Result<Option<Vec<u8>>, String> + 'a;
+
+fn load_with(get: &StateReader<'_>) -> Result<Data, String> {
     match get("attitudes-v1")? {
         None => Ok(
             json!({"next": 1, "subjects": [], "logs": [], "claims": [], "declarations": {}, "approvals": {}}),
@@ -520,7 +522,7 @@ fn load_with(get: &dyn Fn(&str) -> Result<Option<Vec<u8>>, String>) -> Result<Da
     }
 }
 
-fn read_access_with(get: &dyn Fn(&str) -> Result<Option<Vec<u8>>, String>) -> Result<Data, String> {
+fn read_access_with(get: &StateReader<'_>) -> Result<Data, String> {
     match get("attitudes-v2-access")? {
         Some(bytes) => decode_state(&bytes),
         None => load_with(get), // pre-slice homes use v1 until their first write
@@ -531,10 +533,7 @@ fn read_access() -> Result<Data, String> {
     read_access_with(&host_get)
 }
 
-fn read_subject_with(
-    get: &dyn Fn(&str) -> Result<Option<Vec<u8>>, String>,
-    id: &str,
-) -> Result<Option<Data>, String> {
+fn read_subject_with(get: &StateReader<'_>, id: &str) -> Result<Option<Data>, String> {
     if let Some(bytes) = get(&keyed("attitudes-v2-subject:", id))? {
         let subject = decode_state(&bytes)?;
         return if subject["id"] == id {
@@ -556,10 +555,7 @@ fn read_subject(id: &str) -> Result<Option<Data>, String> {
     read_subject_with(&host_get, id)
 }
 
-fn read_space_with(
-    get: &dyn Fn(&str) -> Result<Option<Vec<u8>>, String>,
-    space: &str,
-) -> Result<Data, String> {
+fn read_space_with(get: &StateReader<'_>, space: &str) -> Result<Data, String> {
     let Some(bytes) = get(&keyed("attitudes-v2-space:", space))? else {
         if get("attitudes-v2-access")?.is_some() {
             let mut data = read_access_with(get)?;
@@ -953,6 +949,24 @@ fn claim_active(claim: &Data, now: u64) -> bool {
         .is_some_and(|expires| expires > now && expires - now <= MAX_CLAIM_TTL_MS)
 }
 
+/// Re-read on a commit conflict so a failed role turn cannot strand its own claim.
+async fn release_role_claim(key: &str) -> Result<(), String> {
+    for _ in 0..3 {
+        let mut data = load()?;
+        let claims = array_mut(&mut data, "claims")?;
+        if !claims.iter().any(|claim| claim["key"] == key) {
+            return Ok(());
+        }
+        claims.retain(|claim| claim["key"] != key);
+        save(&data)?;
+        let _ = changes::changed().await;
+        if state::commit().is_ok() {
+            return Ok(());
+        }
+    }
+    Err("state_conflict".into())
+}
+
 fn valid_claim_ttl(ttl: u64) -> bool {
     (1..=MAX_CLAIM_TTL_MS).contains(&ttl)
 }
@@ -1084,7 +1098,7 @@ impl api::Guest for Mod {
         )?;
         save(&data)?;
         // Lists attitudes as a client of the agent layer, so the participant can allow this
-        // profile before the role first runs; refusals are for `run-role` (TECHNICAL 5).
+        // profile before the role first runs; refusals are for `role-turn` (TECHNICAL 5).
         let _ = sessions::check(profile, "{}".to_string()).await;
         let _ = changes::changed().await;
         Ok(())
@@ -1215,8 +1229,11 @@ impl api::Guest for Mod {
             .map_err(|_| Failed)?
             .retain(|claim| claim["key"] != key);
         save(&latest).map_err(|_| Failed)?;
-        state::commit().map_err(|_| Failed)?;
         let _ = changes::changed().await;
+        if state::commit().is_err() {
+            let _ = release_role_claim(&key).await;
+            return Err(Failed);
+        }
         result.map(|(id, _)| id)
     }
 
