@@ -1,5 +1,14 @@
 # Design change log
 
+## 2026-12-13: S493 async-first role turn
+
+The agreed async-first M3a part and C1-async contract in `factory/PLAN.md` direct this migration.
+
+- F-WRK-4 names the one awaited role result and its distinct failure cases.
+- TECHNICAL 5 replaces `run-role` and `complete-role` with `role-turn`, commits the claim before C5 waits, releases it after success or failure, and retires known limits R5.1 and R5.2.
+- TECHNICAL 7 and 8.6–8.7 move C1 and the imported host interfaces to 0.2.0 with async callable exports, keeping the grants, source guarantee and other call meanings.
+
+
 ## 2026-12-01: who guarantees a statement's source (Q6)
 
 The human, 2026-12-01: "So, this is where we have to emphasize the previous rule: This is primarily a capability layer. We have to offer other mods the ability to write statements, either from agents or from the humans. Guarantees that the source is one particular (ai/human) agent don't have to live in one particular mod. They just need to be guaranteed _somewhere_ , and that somewhere isn't yet defined." And: "team rules should go always in the repo ... So this should be clarified in the specification itself."

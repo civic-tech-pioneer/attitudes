@@ -65,7 +65,7 @@ What the attitude layer does, without technology. `VISION.md` says why,
 - **F-WRK-1** Each capability gives a worklist per space: the item, what is needed, why, and how much it matters.
 - **F-WRK-2** People and roles read the same worklist.
 - **F-WRK-3** A taker can claim an item so others skip it; a claim lapses after a time.
-- **F-WRK-4** A role only takes items the participant allowed it, within the agent layer's limits.
+- **F-WRK-4** A role only takes items the participant allowed it, within the agent layer's limits. One awaited role turn returns the attitude it stated or a distinct refused, unavailable or failed result.
 
 ### 2.6 Safety
 

@@ -117,28 +117,34 @@ profile, so attitudes is listed there as a client the participant can allow it t
 first runs; its refusals are left to the run. A changed declaration clears
 that role's enablement in every space; an in-flight session keeps the role
 declaration it started with. The attitudes page enables the role for one space; the
-ordinary C1 read and write grants still apply. The capability asks attitudes
-to run one enabled role on an item. Attitudes checks the item's stored space
-and kind and existing active claims, calls `check` with the role's profile
-(any refusal is `session_refused` and starts nothing; the call is also what
-lists attitudes as a client the participant can allow that profile to, in the
-agent layer's manager), starts a tool-less
-`mods:agent@0.1.0/sessions` session with one text block, the item's ask, and
-records the returned session with the claim. The ask is the compact JSON
-object `{"body","refs","title","type"}` (keys sorted): the item subject's stored
-body, title and kind, and for each subject its refs name, in order, that
-subject's `{"title","type"}`, so a pair item shows both entries. It carries
-nothing else from the store: no id, attitude, score, voice, author or claim.
-The capability writes the blind ask into the item subject it makes. A ref of a
-kind the capability may not read in that space refuses the run (`not_granted`)
-and starts no session. Completion reads that session's
-finished agent message through C5 and writes the answer (the message's text, trimmed, or
-the bytes of a JSON byte array, the form scripted and recorded answers use; an empty
-one is `invalid_response`) in a labelled
-`agent:<identity>/<role>/<profile>` voice, with the role's basis and mode, then
-cancels the session: its entries stay readable, and its agent process no longer
-holds one of the participant's provider streams (agentic-harness 9.5, Slots). A
-failed or unfinished session writes no attitude. A capability that relays an assessment from
+ordinary C1 read and write grants still apply. The capability asks attitudes to run one enabled role on an item through
+`api.role-turn(space, name, item, ttl)`. Attitudes checks the item's stored
+space and kind, the active claims, the role's enablement, and the caller's
+approved read and write kinds before opening a C5 turn. It saves and commits
+its claim, with a `changed` event, before awaiting the tool-less
+`mods:agent@0.2.0/sessions.role-turn(key, profile, text)` call. The ask is the
+compact JSON object `{"body","refs","title","type"}` (keys sorted): the
+item subject's stored body, title and kind, and for each subject its refs
+name, in order, that subject's `{"title","type"}`, so a pair item shows
+both entries. It carries nothing else from the store: no id, attitude,
+score, voice, author or claim. The capability writes the blind ask into the
+item subject it makes. An unreadable ref refuses the turn before C5 starts.
+
+The awaited C5 result contains the answer and its session id. Attitudes
+accepts the message text trimmed, or the bytes of a JSON byte array used by
+scripted turns; an empty or oversized answer fails. It rechecks the live
+claim, role enablement and grants after the wait, then writes the answer in
+`agent:<identity>/<role>/<profile>` voice with the role's basis and mode and
+`session:<id>` provenance. The one C1 call returns that attitude id, or the
+closed `role-failure` case `refused`, `unavailable` or `failed`. C5's
+`not-allowed` and `refused` map to `refused`, `unavailable` to `unavailable`,
+and `failed` and `unreadable` to `failed`. Local validation and grant refusal
+map to `refused`; storage and invalid answers map to `failed`. Dropping the
+call signals cancellation to C5; attitudes ends the wait and removes its
+claim. It also removes the claim when C5, validation or the final write
+fails. `relay-role` remains separate and unchanged in meaning.
+
+A capability that relays an assessment from
 another capability (a C8 judge verdict) calls `relay-role(space, name, item,
 value, request)` instead: the same checks as completion (the role declared by
 the caller and enabled in the space, its kinds approved, the item in the space
@@ -151,15 +157,13 @@ not create that approval.
 
 A claim excludes another role or person from that item across worklists. A
 claim's TTL is 1–3,600,000 milliseconds (one hour); longer requests are
-refused, and older claims beyond that horizon are inactive. Disabling a role releases its claims in that space and prevents completion there;
-a pre-redeclare session may finish under its saved declaration only while enabled.
+refused, and older claims beyond that horizon are inactive. Disabling a role
+releases its claims in that space and prevents a waiting turn from stating;
+a pre-redeclare turn may finish under its saved declaration only while enabled.
 Withdrawal clears the capability's claims in that space; removal clears all its claims.
 
-Known limit R5.1: `run-role` starts its C5 session before saving the claim;
-a storage error can leave a session without a claim.
-Known limit R5.2: completion reads at most 256 transcript entries and uses
-the last agent message in them; a longer or multi-turn session may not use
-its final answer. Roles here start one tool-less input.
+S493 closes R5.1 and R5.2: the claim is committed before the one awaited C5
+turn, and no transcript page is read for its answer.
 Known limit R5.3: if the host clock steps backward by more than the TTL,
 another role can take an item while its prior claim is still active.
 Known limit R5.4: a changed re-declaration disables a role but retains its
@@ -186,8 +190,8 @@ Roles skip active claims and still require participant enablement and grants.
 This realizes F-WRK-2, F-WRK-3, F-WRK-4 and F-SHW-5.
 
 The attitudes owner page calls C1 `api.claim` directly for a demo item from
-an enabled role in the loaded space; `run-role` records a role's claim with
-its session (section 5). The page reads `claims(space)` to mark active rows
+an enabled role in the loaded space; `role-turn` holds a role's claim
+across its awaited C5 answer (section 5). The page reads `claims(space)` to mark active rows
 taken. A capability page takes through its own capability, which calls C1 as
 itself. Door C: rating and ranking decide that interface when their worklist
 asides are wired; no C2/C3 claim signature is fixed here.
@@ -275,7 +279,7 @@ the rating and ranking worklist wiring slices when each copies the current kit.
   attitude is a log entry that C1 did not stamp as `recorded` through role
   replay, including drafts and retractions, regardless of a caller-supplied
   source. C1 checks the same
-  read and write grants as role completion, stamps `recorded`, and opens no
+  read and write grants as `role-turn`, stamps `recorded`, and opens no
   session. Once a live attitude arrives, capability replay is refused.
   Separately, the owner may mark a space as a demo space. The owner page then
   lets the participant pick the capability's shipped cassette file and enter
@@ -311,6 +315,12 @@ the rating and ranking worklist wiring slices when each copies the current kit.
   Realises: F-ATT-2, F-APP-4.
 
 ## 7. The interface
+
+`mods:attitudes@0.2.0` exports async functions from `api`, `owner` and
+`sharing`; the `changes.changed` outlet is async and returns the host's
+`result<_, code>`. Its event still carries no space or kind. Other C1 calls
+retain their values, errors, grants and source guarantee. `run-role` and
+`complete-role` are replaced by the one awaited `role-turn` of section 5.
 
 `attitudes.wit` is the C1 interface. A capability calls `api`; the participant uses
 `owner` from the attitudes page.
@@ -457,7 +467,7 @@ Realises: F-SHR-1, F-SHR-2, F-SHR-3, F-SHR-4, F-SHR-5, F-SHR-6, F-SHR-7, F-SHR-8
 - **Members.** The convener plus the union of every roster in the
   convener's accepted batches, at most 16 keys. A key once invited stays
   invited (removals come later). A key's location comes only from
-  `watane:host/followed-keys@0.1.0` for that key: a member must follow the
+  `watane:host/followed-keys@0.2.0` for that key: a member must follow the
   others in watane to fetch them.
 - **Own key and asker.** At create and join attitudes reads
   `identity-sign.own-public-key()` and stores it with the space. The asker
@@ -516,7 +526,7 @@ that readers refuse (S420).
   `voice` field, so a later answer to Q2 needs a new version byte only if
   it changes what a reader accepts.
 - **Signature.** The member's home asks
-  `watane:host/identity-sign@0.1.0` `sign(purpose, bytes)` with purpose
+  `watane:host/identity-sign@0.2.0` `sign(purpose, bytes)` with purpose
   `attitudes/space-batch/1` and the payload. watane signs
   `watane/mod-sign/1\0 || u16 asker || u16 purpose || u32 payload` (log 4.4)
   after the person's yes in the app, and returns `signed { asker, signature }`.
@@ -546,7 +556,7 @@ stored as the member's newest. A refusal, a missing identity, an oversized
 batch or a failed check returns its error before that write, so the local
 log, the pending changes and the held batches are byte for byte as before.
 `create-shared` and `invite` stage the same way. After the commit,
-attitudes writes the file through `watane:host/picked-folder@0.1.0`
+attitudes writes the file through `watane:host/picked-folder@0.2.0`
 `write` at `attitudes/<convener key>.<nonce>.batch`. A failed file write
 still keeps the signed batch (`written: false`); `owner.publish` writes it
 again without asking; it is the page's alone, because the file carries
@@ -569,7 +579,7 @@ kind must be an approved read of the caller (`not_granted`), as for
 member other than this home that is not excluded, followed, not
 `compromised` and has a `location` (else `not_followed`, `compromised` or
 `no_location`, with no request), asks watane's
-`watane:host/followed-read@0.1.0` `get(<member key>,
+`watane:host/followed-read@0.2.0` `get(<member key>,
 "attitudes/<convener key>.<nonce>.batch")` (S406). watane, not attitudes,
 joins that path beneath the HTTPS base the person explicitly followed for
 the key, and refuses a key that is not so followed (`not_eligible`), a
@@ -643,9 +653,9 @@ the person removes the space; the reasons stay visible. Removal is after ST5.
 
 ### 8.6 The interface (C10)
 
-C10 extends C1: one new interface `sharing` in `mods:attitudes@0.1.0`,
+C10 extends C1: one interface `sharing` in `mods:attitudes@0.2.0`,
 exported by the world `attitudes` beside `api` and `owner`, and six owner
-calls. `api`, `owner` and `changes` keep every existing signature.
+calls. C1-async keeps their meaning and errors while making each callable function async.
 
 ```wit
 interface sharing {
@@ -688,11 +698,11 @@ interface sharing {
     bytes: u32,
     written: bool,
   }
-  spaces: func() -> result<list<string>, string>;
-  members: func(space: string) -> result<space-info, string>;
-  refresh: func(space: string) -> result<space-info, string>;
-  pending: func(space: string, kinds: list<string>) -> result<list<attitude>, string>;
-  share: func(space: string, changes: list<share-change>) -> result<shared-batch, string>;
+  spaces: async func() -> result<list<string>, string>;
+  members: async func(space: string) -> result<space-info, string>;
+  refresh: async func(space: string) -> result<space-info, string>;
+  pending: async func(space: string, kinds: list<string>) -> result<list<attitude>, string>;
+  share: async func(space: string, changes: list<share-change>) -> result<shared-batch, string>;
 }
 ```
 
@@ -714,12 +724,12 @@ person's yes in the app is the source guarantee (Q6).
 // added to interface owner
 use sharing.{shared-batch};
 record followed-key { key: string, location: option<string>, compromised: bool }
-followed: func() -> result<list<followed-key>, string>;
-create-shared: func(title: string, nonce: string, members: list<string>) -> result<string, string>;
-invite: func(space: string, members: list<string>) -> result<shared-batch, string>;
-join: func(invite: string) -> result<string, string>;
-offer: func(space: string, bytes: list<u8>) -> result<string, string>;
-publish: func(space: string) -> result<shared-batch, string>;
+followed: async func() -> result<list<followed-key>, string>;
+create-shared: async func(title: string, nonce: string, members: list<string>) -> result<string, string>;
+invite: async func(space: string, members: list<string>) -> result<shared-batch, string>;
+join: async func(invite: string) -> result<string, string>;
+offer: async func(space: string, bytes: list<u8>) -> result<string, string>;
+publish: async func(space: string) -> result<shared-batch, string>;
 ```
 
 `create-shared` and `invite` sign one convener batch each. `offer` returns
@@ -739,10 +749,10 @@ the data plane) is needed, and watane carries no attitude (Q3).
 
 | Need | watane interface | State |
 |---|---|---|
-| sign a batch after the person's yes | `watane:host/identity-sign@0.1.0`: `own-public-key`, `sign(purpose, bytes) -> signed { asker, signature }`; message `watane/mod-sign/1` (log 4.4) | on watane main (`55bf3c42`, P17) |
-| write the batch file | `watane:host/picked-folder@0.1.0`: `write`, `read`, `%list` in one folder watane makes for the mod (host 6.12 of `spec/design/grants/folder/SPEC.diff`) | released in watane 0.1.4 (S391) |
-| keys and locations of members | `watane:host/followed-keys@0.1.0`: `%list() -> list<followed-key { key, location, compromised }>` | on watane main (P16) |
-| fetch a member's file | `watane:host/followed-read@0.1.0`: `get(key, path) -> result<response { status, body }, error>`, a bounded GET beneath the base the person explicitly followed for `key`; the grant `followed-read` derives from the import, no `[http] hosts` (host 6.14, P21) | released in watane v0.1.5-rc.1 (S400); attitudes pins that release exactly (S406) |
+| sign a batch after the person's yes | `watane:host/identity-sign@0.2.0`: `own-public-key`, `sign(purpose, bytes) -> signed { asker, signature }`; message `watane/mod-sign/1` (log 4.4) | on watane main (`55bf3c42`, P17) |
+| write the batch file | `watane:host/picked-folder@0.2.0`: `write`, `read`, `%list` in one folder watane makes for the mod (host 6.12 of `spec/design/grants/folder/SPEC.diff`) | released in watane 0.1.4 (S391) |
+| keys and locations of members | `watane:host/followed-keys@0.2.0`: `%list() -> list<followed-key { key, location, compromised }>` | on watane main (P16) |
+| fetch a member's file | `watane:host/followed-read@0.2.0`: `get(key, path) -> result<response { status, body }, error>`, a bounded GET beneath the base the person explicitly followed for `key`; the grant `followed-read` derives from the import, no `[http] hosts` (host 6.14, P21) | released in watane v0.1.5-rc.1 (S400); attitudes pins v0.1.5-rc.9 for host 0.2.0 (S493) |
 | verify Ed25519 in the logic part | `ed25519-compact`, default features off (Q7) | `=2.6.1` in watane-dev 0.1.4's allowlist (S398) |
 
 The host interprets no batch and verifies nothing: attitudes does. The
