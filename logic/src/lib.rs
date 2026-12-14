@@ -2608,6 +2608,48 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
+    fn adv_s522_retract_retry_skips_write_grant_recheck() {
+        // F-SAF-1 / S522 AC3: a grant narrowed during the first commit refuses the retry.
+        let identity = "pub/cap";
+        let space = "s";
+        let kind = "pub/cap#score.v".to_string();
+        let item_kind = "pub/cap#subject.item".to_string();
+        let mut initial = json!({"next": 2, "subjects": [{"id": "x:1", "space": space,
+            "kind": item_kind}], "logs": [], "claims": [], "declarations": {}, "approvals": {}});
+        access::declare(&mut initial, identity, vec![item_kind.clone()], vec![kind.clone(), item_kind.clone()]).unwrap();
+        access::approve(&mut initial, identity, space, vec![item_kind.clone()], vec![kind.clone()]).unwrap();
+        let store = RefCell::new(initial);
+        let staged = RefCell::new(None::<Data>);
+        let attempts = Cell::new(0);
+        let pre = access::require(&store.borrow(), identity, space, std::slice::from_ref(&kind), true);
+        assert_eq!(pre, Ok(()));
+        let result = retry_write_with(
+            &|| {
+                let mut data = store.borrow().clone();
+                access::require(&data, identity, space, &[subject_kind(&data, space, "x:1")?], false)?;
+                let seq = next(&mut data)?;
+                array_mut(&mut data, "logs")?.push(json!({"id": format!("a:{seq}"), "space": space,
+                    "subject": "x:1", "kind": kind, "voice": "self", "author": "self",
+                    "seq": seq, "state": "retracted", "value": []}));
+                *staged.borrow_mut() = Some(data);
+                Ok(())
+            },
+            &|| {
+                attempts.set(attempts.get() + 1);
+                if attempts.get() == 1 {
+                    access::approve(&mut store.borrow_mut(), identity, space,
+                        vec![item_kind.clone()], vec![]).unwrap();
+                    return Err(state::StateError::Conflict);
+                }
+                *store.borrow_mut() = staged.borrow().clone().unwrap();
+                Ok(())
+            },
+        );
+        assert_eq!(result, Err("not_granted".into()), "retraction committed after write grant withdrawn");
+        assert!(array(&store.borrow(), "logs").unwrap().is_empty());
+    }
+
+    #[test]
     fn s522_ac1_retries_on_latest_state_without_losing_either_write() {
         // F-ATT-1: the first commit loses to another task, then replays on its state.
         let committed = RefCell::new(vec!["first"]);
