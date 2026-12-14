@@ -642,6 +642,69 @@ mod tests {
             ),
             Err("equivocation"),
         );
+        assert_eq!(
+            check_candidate(
+                &space,
+                Some("local/attitudes"),
+                alice,
+                None,
+                &members,
+                &[(alice.into(), false), ("other".into(), true)],
+                Some(Held {
+                    batch: &earlier,
+                    bytes: convener2
+                }),
+                shrunk,
+            ),
+            Err("roster_shrunk"),
+            "an unrelated compromised key cannot permit roster removal"
+        );
+    }
+
+    #[test]
+    fn adv_s529_duplicate_followed_entry_lets_convener_drop_trusted_member() {
+        let alice = "8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy";
+        let bob = "47pjoycnsrfmxikm95jh13y88e8qnhzu5kungjpxyepgt7a8krpy";
+        let cleo = "9teh5dundno48dprx5eyrc8omyrbp5euze3o8mn77qetk1rooy1o";
+        let space = format!("shared:{alice}.00112233445566778899aabbccddeeff");
+        let members: Vec<String> = vec![alice.into(), bob.into(), cleo.into()];
+        let convener2 = goldens::CONVENER_2;
+        let c2 = decode_payload(&decode_file(convener2).expect("file").payload).expect("payload");
+        let shrunk = goldens::CONVENER_2_SHRUNK;
+        let sb = decode_payload(&decode_file(shrunk).expect("file").payload).expect("payload");
+        let removed = c2
+            .roster
+            .as_ref()
+            .expect("roster")
+            .1
+            .iter()
+            .find(|key| !sb.roster.as_ref().expect("roster").1.contains(key))
+            .expect("removed")
+            .clone();
+        let followed = vec![
+            (alice.into(), false),
+            (bob.into(), false),
+            (cleo.into(), false),
+            (removed, true),
+        ];
+        let earlier = Batch { seq: 1, ..c2 };
+        assert_eq!(
+            check_candidate(
+                &space,
+                Some("local/attitudes"),
+                "own",
+                Some(alice),
+                &members,
+                &followed,
+                Some(Held {
+                    batch: &earlier,
+                    bytes: convener2
+                }),
+                shrunk
+            ),
+            Err("roster_shrunk"),
+            "a first followed entry that trusts the removed key must refuse shrink"
+        );
     }
 
     #[test]

@@ -3036,6 +3036,7 @@ mod tests {
             Err("compromised".into())
         );
         assert_eq!(check_publish_roster(&[], &compromised), Ok(()));
+        assert_eq!(check_publish_roster(&["cleo".into()], &compromised), Ok(()));
         let publish = include_str!("lib.rs")
             .split_once("    async fn publish(")
             .expect("publish")
@@ -3044,6 +3045,50 @@ mod tests {
             .expect("publish end")
             .0;
         assert!(publish.contains("check_publish_roster(members, &followed_list()?)?"));
+    }
+
+    #[test]
+    fn s529_role_turn_returns_the_stated_attitude_id() {
+        // F-WRK-4: one awaited role turn returns the attitude it stated.
+        let state = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
+        let get = |key: &str| Ok(state.borrow().get(key).cloned());
+        let put = |key: &str, bytes: &[u8]| {
+            state.borrow_mut().insert(key.into(), bytes.to_vec());
+            Ok(())
+        };
+        let initial = json!({"next": 1, "subjects": [], "logs": [], "declarations": {},
+            "approvals": {}, "claims": [{"key": "claim-1", "space": "demo"}]});
+        save_with(&initial, &put).expect("claim");
+        let mut completed = initial.clone();
+        completed["logs"] = json!([{"id": "a:1", "space": "demo"}]);
+        let output = futures::executor::block_on(finalize_role_turn_with(
+            "claim-1",
+            Ok(("a:1".into(), completed)),
+            || load_with(&get),
+            |data| save_with(data, &put),
+            || Ok(()),
+            |_, _| std::future::ready(Ok(())),
+            || async {},
+        ));
+        assert!(matches!(output, Ok(ref id) if id == "a:1"), "{output:?}");
+    }
+
+    #[test]
+    fn s529_refresh_returns_exhausted_ingest_failure_after_commit() {
+        // F-SHR-5 / F-SHR-7: the nested failure reaches the caller unchanged.
+        let source = include_str!("lib.rs");
+        let refresh = source
+            .split_once("    async fn refresh(")
+            .expect("refresh")
+            .1
+            .split_once("    async fn pending(")
+            .expect("refresh end")
+            .0;
+        assert!(
+            refresh
+                .trim_end()
+                .ends_with("retry_write_with(&write, &state::commit)?\n    }")
+        );
     }
 
     #[test]
@@ -4096,6 +4141,10 @@ mod tests {
             signed_reload_with(&[], &bob, &|| Ok(data.clone()), &|| Ok(compromised.clone())),
             Err("state_conflict".into())
         );
+        signed_reload_with(&[], &["cleo".into()], &|| Ok(data.clone()), &|| Ok(
+            compromised.clone()
+        ))
+        .expect("an unrelated compromised key does not block the retained member");
     }
 
     #[test]
