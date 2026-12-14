@@ -832,6 +832,66 @@ fn save_with(data: &Data, put: &StateWriter<'_>) -> Result<(), String> {
     Ok(())
 }
 
+// The signing transaction read attitudes-v1 before the prompt. Commit it
+// explicitly so a concurrent claim produces a conflict before publication.
+fn commit_signed_batch_with(
+    data: &Data,
+    key: &str,
+    bytes: &[u8],
+    put: &StateWriter<'_>,
+    commit: &dyn Fn() -> Result<(), String>,
+) -> Result<(), String> {
+    save_with(data, put)?;
+    put(key, bytes)?;
+    commit()
+}
+
+fn rebase_signed_state(base: &Data, signed: &Data, latest: &Data) -> Result<Data, String> {
+    // Only role claims may advance while a signed batch is pending. A change
+    // to any other field may make the signed payload stale; ask again then.
+    let without_claims = |data: &Data| {
+        let mut copy = data.clone();
+        copy["claims"] = json!([]);
+        copy.as_object_mut()
+            .ok_or("corrupt_store")?
+            .remove("role_turn_seq");
+        Ok::<Data, String>(copy)
+    };
+    if without_claims(base)? != without_claims(latest)? {
+        return Err("state_conflict".into());
+    }
+    let mut merged = signed.clone();
+    merged["claims"] = latest["claims"].clone();
+    if let Some(seq) = latest.get("role_turn_seq") {
+        merged["role_turn_seq"] = seq.clone();
+    } else {
+        merged
+            .as_object_mut()
+            .ok_or("corrupt_store")?
+            .remove("role_turn_seq");
+    }
+    Ok(merged)
+}
+
+fn commit_signed_batch(base: &Data, signed: &Data, key: &str, bytes: &[u8]) -> Result<(), String> {
+    // Discard the pre-prompt read snapshot, then load the current committed
+    // state. This is a read-only commit: no signed data has been staged yet.
+    state::commit().map_err(|_| "state_unavailable")?;
+    let latest = load()?;
+    let merged = rebase_signed_state(base, signed, &latest)?;
+    commit_signed_batch_with(
+        &merged,
+        key,
+        bytes,
+        &|key, bytes| state::put(key, bytes).map_err(|_| "state_unavailable".into()),
+        &|| match state::commit() {
+            Ok(()) => Ok(()),
+            Err(state::StateError::Conflict) => Err("state_conflict".into()),
+            Err(_) => Err("state_unavailable".into()),
+        },
+    )
+}
+
 fn save(data: &Data) -> Result<(), String> {
     save_with(data, &|key, bytes| {
         state::put(key, bytes).map_err(|_| "state_unavailable".into())
@@ -1034,6 +1094,11 @@ fn claim_active(claim: &Data, now: u64) -> bool {
     )
 }
 
+fn prune_claims(data: &mut Data, now: u64) -> Result<(), String> {
+    array_mut(data, "claims")?.retain(|claim| claim_active(claim, now));
+    Ok(())
+}
+
 /// Retry after a conflict. The first snapshot predates any partial final write;
 /// a later load can include this call's staged state on rc.9.
 fn release_role_claim_with(
@@ -1053,6 +1118,26 @@ fn release_role_claim_with(
         snapshot = load()?;
     }
     Err("state_conflict".into())
+}
+
+async fn role_answer_live<Turn, Cancel, IsCancelled>(
+    turn: Turn,
+    cancel: Cancel,
+    is_cancelled: IsCancelled,
+) -> Result<sessions::RoleAnswer, api::RoleFailure>
+where
+    Turn: std::future::Future<Output = Result<sessions::RoleAnswer, sessions::RoleError>>,
+    Cancel: std::future::Future<Output = ()>,
+    IsCancelled: Fn() -> bool,
+{
+    if is_cancelled() {
+        return Err(api::RoleFailure::Failed);
+    }
+    let answer = role_answer_or_cancel(turn, cancel).await;
+    if is_cancelled() {
+        return Err(api::RoleFailure::Failed);
+    }
+    answer
 }
 
 async fn role_answer_or_cancel<Turn, Cancel>(
@@ -1323,9 +1408,6 @@ impl api::Guest for Mod {
         ttl: u64,
     ) -> Result<String, api::RoleFailure> {
         use api::RoleFailure::{Failed, Refused};
-        if !valid_claim_ttl(ttl) {
-            return Err(Refused);
-        }
         let identity = caller::identity();
         let mut data = load().map_err(|_| Failed)?;
         let role = role_turn_preflight(&data, &identity, &space, &name, ttl)?;
@@ -1350,9 +1432,7 @@ impl api::Guest for Mod {
         let turn = next_role_turn(&mut data).map_err(|_| Failed)?;
         let key = format!("role:{identity}:{space}:{name}:{item}:{turn}");
         let profile = owned(&role, "profile").map_err(|_| Failed)?;
-        array_mut(&mut data, "claims")
-            .map_err(|_| Failed)?
-            .retain(|claim| claim_active(claim, now));
+        prune_claims(&mut data, now).map_err(|_| Failed)?;
         let _live_turn = LiveRoleTurn::new(key.clone())?;
         array_mut(&mut data, "claims")
             .map_err(|_| Failed)?
@@ -1366,19 +1446,13 @@ impl api::Guest for Mod {
         // Publish the claim before awaiting the agent, so other takers see it.
         state::commit().map_err(|_| Failed)?;
         let _ = changes::changed().await;
-        // The cancellation signal can arrive while changed is awaiting. The
-        // cancelled task may change guest memory, but cannot write host state.
-        if host_caller::cancelled() {
-            return Err(Failed);
-        }
-        let answer = role_answer_or_cancel(
+        // The signal may arrive during changed or just after C5 answers.
+        let answer = role_answer_live(
             sessions::role_turn(key.clone(), profile, ask),
             host_caller::on_cancel(),
+            host_caller::cancelled,
         )
         .await;
-        if host_caller::cancelled() {
-            return Err(Failed);
-        }
         let result: Result<(String, Data), api::RoleFailure> = match answer {
             Ok(answer) => (|| {
                 let mut latest = load().map_err(|_| Failed)?;
@@ -1814,6 +1888,7 @@ impl owner::Guest for Mod {
         let own = own_public_key()?;
         let space = format!("shared:{own}.{nonce}");
         let mut data = load()?;
+        let base = data.clone();
         if data["shared_spaces"][&space].is_object() {
             return Err("space_exists".into());
         }
@@ -1841,8 +1916,7 @@ impl owner::Guest for Mod {
         let bytes = sign_batch(&batch).await?;
         let asker = sharing::decode_file(&bytes).map_err(str::to_string)?.asker;
         data["shared_spaces"][&space] = json!({"title":title,"convener":own,"own_key":own,"asker":asker,"joined":true,"members":members,"last_check":{own.clone(): {"state":"shared","reason":null,"seen":seen_ms()}}});
-        save(&data)?;
-        state::put(&batch_key(&space, &own), &bytes).map_err(|_| "state_unavailable")?;
+        commit_signed_batch(&base, &data, &batch_key(&space, &own), &bytes)?;
         let _written = publish_bytes(&space, &bytes);
         let _ = changes::changed().await;
         Ok(space)
@@ -1852,6 +1926,7 @@ impl owner::Guest for Mod {
             return Err("owner_only".into());
         }
         let mut data = load()?;
+        let base = data.clone();
         let meta = shared_meta(&data, &space)?;
         let own = meta["own_key"].as_str().ok_or("corrupt_store")?;
         if meta["convener"] != own {
@@ -1889,8 +1964,7 @@ impl owner::Guest for Mod {
         data["shared_spaces"][&space]["members"] = json!(roster);
         data["shared_spaces"][&space]["last_check"][own] =
             json!({"state":"shared","reason":null,"seen":seen_ms()});
-        state::put(&batch_key(&space, own), &bytes).map_err(|_| "state_unavailable")?;
-        save(&data)?;
+        commit_signed_batch(&base, &data, &batch_key(&space, own), &bytes)?;
         let written = publish_bytes(&space, &bytes);
         let _ = changes::changed().await;
         Ok(owner::SharedBatch {
@@ -2294,6 +2368,7 @@ impl sharing_api::Guest for Mod {
         changes: Vec<sharing_api::ShareChange>,
     ) -> Result<sharing_api::SharedBatch, String> {
         let mut data = load()?;
+        let base = data.clone();
         let meta = shared_meta(&data, &space)?;
         if meta["joined"] != true {
             return Err("not_invited".into());
@@ -2407,8 +2482,7 @@ impl sharing_api::Guest for Mod {
         let file = sign_batch(&batch).await?;
         data["shared_spaces"][&space]["last_check"][&own] =
             json!({"state":"shared","reason":null,"seen":seen_ms()});
-        save(&data)?;
-        state::put(&batch_key(&space, &own), &file).map_err(|_| "state_unavailable")?;
+        commit_signed_batch(&base, &data, &batch_key(&space, &own), &file)?;
         let written = publish_bytes(&space, &file);
         let _ = changes::changed().await;
         Ok(sharing_api::SharedBatch {
@@ -2428,6 +2502,55 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
+    fn s511_ac1_reload_preserves_claim_committed_during_signing() {
+        // F-WRK-3 / F-SHR-3: the signing call reloads before saving.
+        let base = load_with(&|_| Ok(None)).expect("empty state");
+        let mut signed = base.clone();
+        signed["shared_spaces"] = json!({"shared:test":{"joined":true}});
+        let mut latest = base.clone();
+        latest["claims"] = json!([{"key":"concurrent","space":"shared:test"}]);
+        latest["role_turn_seq"] = json!(9);
+        let merged = rebase_signed_state(&base, &signed, &latest).expect("claim-only change");
+        assert_eq!(merged["claims"], latest["claims"]);
+        assert_eq!(merged["role_turn_seq"], 9);
+        assert_eq!(merged["shared_spaces"], signed["shared_spaces"]);
+        latest["next"] = json!(2);
+        assert_eq!(
+            rebase_signed_state(&base, &signed, &latest),
+            Err("state_conflict".into())
+        );
+    }
+
+    #[test]
+    fn s511_ac1_signed_save_reports_conflict_before_publication() {
+        // F-WRK-3 / F-SHR-3: a claim committed during signing must make the
+        // signed transaction fail, before the caller can publish its batch.
+        let data = load_with(&|_| Ok(None)).expect("empty state");
+        let staged = RefCell::new(Vec::new());
+        let commit = Cell::new(0);
+        let result = commit_signed_batch_with(
+            &data,
+            "signed-batch",
+            b"signed",
+            &|key, _| {
+                staged.borrow_mut().push(key.to_string());
+                Ok(())
+            },
+            &|| {
+                commit.set(commit.get() + 1);
+                Err("state_conflict".into())
+            },
+        );
+        assert_eq!(result, Err("state_conflict".into()));
+        assert_eq!(commit.get(), 1);
+        assert!(staged.borrow().contains(&"attitudes-v1".to_string()));
+        assert_eq!(
+            staged.borrow().last().map(String::as_str),
+            Some("signed-batch")
+        );
+    }
+
+    #[test]
     fn s507_ac2_dead_turn_and_old_instance_release_claim_before_ttl() {
         // F-WRK-3 / F-WRK-4: only a turn alive in this instance blocks a taker.
         let claim = json!({"key":"turn-1", "instance":"instance-1", "expires": 60_000});
@@ -2436,6 +2559,46 @@ mod tests {
         assert!(!claim_active_for(&claim, 1, "instance-2", &live));
         live.remove("turn-1");
         assert!(!claim_active_for(&claim, 1, "instance-1", &live));
+    }
+
+    #[test]
+    fn s511_ac2_prune_keeps_another_live_turn() {
+        // F-WRK-3 / F-WRK-4: a dropped turn cannot clear a sibling's claim.
+        let now = now_ms().expect("clock");
+        let instance = role_instance().expect("instance");
+        let dead = json!({"key":"s511-dead","instance":instance,"expires":now + 60_000});
+        let live = json!({"key":"s511-live","instance":instance,"expires":now + 60_000});
+        let other = LiveRoleTurn::new("s511-live".into()).expect("register");
+        let mut data = json!({"claims":[dead, live]});
+        prune_claims(&mut data, now).expect("prune");
+        assert_eq!(data["claims"].as_array().expect("claims").len(), 1);
+        assert_eq!(data["claims"][0]["key"], "s511-live");
+        drop(other);
+        prune_claims(&mut data, now).expect("prune after drop");
+        assert!(data["claims"].as_array().expect("claims").is_empty());
+    }
+
+    #[test]
+    fn s511_ac2_cancel_before_and_after_wait() {
+        // F-WRK-4: both cancellation windows refuse without finalizing.
+        let cancelled = Cell::new(true);
+        let first = futures::executor::block_on(role_answer_live(
+            std::future::pending::<Result<sessions::RoleAnswer, sessions::RoleError>>(),
+            std::future::pending(),
+            || cancelled.get(),
+        ));
+        assert!(matches!(first, Err(api::RoleFailure::Failed)));
+        let checks = Cell::new(0);
+        let second = futures::executor::block_on(role_answer_live(
+            async { Err(sessions::RoleError::Refused("no".into())) },
+            std::future::pending(),
+            || {
+                checks.set(checks.get() + 1);
+                checks.get() == 2
+            },
+        ));
+        assert_eq!(checks.get(), 2);
+        assert!(matches!(second, Err(api::RoleFailure::Failed)));
     }
 
     #[test]

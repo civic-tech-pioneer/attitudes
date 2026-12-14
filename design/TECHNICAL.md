@@ -142,9 +142,11 @@ and `failed` and `unreadable` to `failed`. Local validation and grant refusal
 map to `refused`; storage and invalid answers map to `failed`. Dropping the
 call signals cancellation to C5; attitudes ends the wait and marks that
 turn dead in instance memory without a host write. Each role claim records
-the instance nonce and turn key. A live `claims` read or claim attempt treats
-it as released if that instance is gone or its turn is dead; a claim write
-also prunes stale claim records. A successful turn or observed failure removes
+the instance nonce and turn key. This depends on watane C2 keeping one live
+instance per mod: its in-memory live-turn set is authoritative for that
+instance. A live `claims` read or claim attempt treats a claim as released if
+its instance is gone or its turn is dead; a claim write also prunes stale
+claim records. A successful turn or observed failure removes
 its claim after the final write. `relay-role` remains separate and unchanged in meaning.
 
 A capability that relays an assessment from
@@ -189,7 +191,10 @@ Known limit A1.2: if a final commit conflicts, the host keeps its per-commit
 byte count, and state exceeds about 8 MiB, a second full save may fail and
 leave a stale record; its finished turn no longer blocks a taker.
 A1.3 is resolved without a cancelled-task write: that task marks its turn
-dead in memory, and a later live claim write removes the stale record.
+dead in memory, and a later claim write or its TTL removes the stale record.
+A dropped turn sends no `changed` event: the cancelled task cannot call the
+host, and its in-memory release is seen by a live `claims` read or claim
+attempt. The page next refreshes on another change or a manual load.
 The final write preflights the host's 4 MiB per-value limit. It does not
 preflight the 16 MiB per-commit total, which counts keys and values; the host
 can refuse a save near that limit.
@@ -579,9 +584,14 @@ changes appended to the local log as `self` statements, and the batch
 stored as the member's newest. A refusal, a missing identity, an oversized
 batch or a failed check returns its error before that write, so the local
 log, the pending changes and the held batches are byte for byte as before.
-`create-shared` and `invite` stage the same way. After the commit,
-attitudes writes the file through `watane:host/picked-folder@0.2.0`
-`write` at `attitudes/<convener key>.<nonce>.batch`. A failed file write
+`create-shared` and `invite` stage the same way. Each signing call
+reloads committed state after the signature. It merges a claim and its turn
+sequence into the signed state, and commits the batch and state together
+before publishing. A concurrent change to another field refuses the stale
+signature with `state_conflict`; a conflict during the final commit
+returns `state_conflict` without publishing. Watane rc.9 can expose this
+call's staged writes after a failed commit, so that path does not retry. After the commit, attitudes writes the file through
+`watane:host/picked-folder@0.2.0` `write` at `attitudes/<convener key>.<nonce>.batch`. A failed file write
 still keeps the signed batch (`written: false`); `owner.publish` writes it
 again without asking; it is the page's alone, because the file carries
 every kind of the batch. The person copies the folder's `attitudes/` beside their published
