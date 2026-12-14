@@ -20,7 +20,7 @@ ITEM = IDENTITY + '#subject.item'
 WORK = IDENTITY + '#rating.todo'
 SCORE = IDENTITY + '#rating.score'
 MOCK_REPO = 'https://github.com/civic-tech-pioneer/agentic-harness.git'
-MOCK_COMMIT = '919932212bdc303db56ef6267b1615b942960e38'
+MOCK_COMMIT = '77f10ab29e2001f303dcec62f67a51f0578b854b'  # agentic-harness S530 r1
 
 
 def command(*args, cwd=None):
@@ -36,6 +36,7 @@ def mock_source(dest):
         return Path(source).resolve()
     checkout = dest / 'agentic-harness'
     command('git', 'clone', '--quiet', '--filter=blob:none', MOCK_REPO, str(checkout))
+    command('git', 'fetch', '--quiet', 'origin', MOCK_COMMIT, cwd=checkout)
     command('git', 'checkout', '--quiet', MOCK_COMMIT, cwd=checkout)
     return checkout / 'mock'
 
@@ -338,6 +339,20 @@ def main():
             failed_item = mcp(preview, 'role-item', {'space': SPACE})
             assert mcp(preview, 'role-turn', {'space': SPACE, 'item': failed_item}) == 'error:failed'  # F-WRK-4
             assert all(claim['item'] != failed_item for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
+            # S533 AC2 / F-WRK-4: only C5's owner session cap becomes the
+            # distinct C1 case. Earlier ordinary turns filled the same owner.
+            page(preview, 'agent', 'script.install', {'profile': CASSETTE['profile'],
+                 'subject': subject, 'answer': answer, 'failed': False})
+            for attempt in range(64):
+                cap_item = mcp(preview, 'role-item', {'space': SPACE})
+                result = mcp(preview, 'role-turn', {'space': SPACE, 'item': cap_item})
+                if result == 'error:session-limit':
+                    assert attempt > 0, 'cap arrived before filling sessions'
+                    assert all(claim['item'] != cap_item for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
+                    break
+                assert result and not result.startswith('error:'), (attempt, result)
+            else:
+                raise AssertionError('C5 did not report the owner session cap')
             print('role mock: recorded cassette and one-call C5 turn passed')
         finally:
             if preview is not None:

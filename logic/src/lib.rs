@@ -1412,6 +1412,24 @@ fn claim_active(claim: &Data, now: u64) -> bool {
     )
 }
 
+fn role_claim_failure(
+    claims: &[Data],
+    space: &str,
+    item: &str,
+    now: u64,
+) -> Option<api::RoleFailure> {
+    claims
+        .iter()
+        .find(|claim| claim["space"] == space && claim["item"] == item && claim_active(claim, now))
+        .map(|claim| {
+            if claim["instance"].is_string() && claim["key"].is_string() {
+                api::RoleFailure::ClaimHeld
+            } else {
+                api::RoleFailure::Refused
+            }
+        })
+}
+
 fn prune_claims(data: &mut Data, now: u64) -> Result<(), String> {
     array_mut(data, "claims")?.retain(|claim| claim_active(claim, now));
     Ok(())
@@ -1482,11 +1500,14 @@ where
     Turn: std::future::Future<Output = Result<sessions::RoleAnswer, sessions::RoleError>>,
     Cancel: std::future::Future<Output = ()>,
 {
-    use api::RoleFailure::{Failed, Refused, Unavailable};
+    use api::RoleFailure::{Failed, Refused, SessionLimit, Unavailable};
     futures::pin_mut!(turn, cancelled);
     match futures::future::select(turn, cancelled).await {
         futures::future::Either::Left((answer, _)) => answer.map_err(|error| match error {
             sessions::RoleError::NotAllowed(_) | sessions::RoleError::Refused(_) => Refused,
+            sessions::RoleError::Unavailable(cause) if cause.starts_with("session-limit:") => {
+                SessionLimit
+            }
             sessions::RoleError::Unavailable(_) => Unavailable,
             sessions::RoleError::Failed(_) | sessions::RoleError::Unreadable(_) => Failed,
         }),
@@ -1762,14 +1783,13 @@ impl api::Guest for Mod {
         )
         .map_err(|_| Refused)?;
         let now = now_ms().map_err(|_| Failed)?;
-        if array(&data, "claims")
-            .map_err(|_| Failed)?
-            .iter()
-            .any(|claim| {
-                claim["space"] == space && claim["item"] == item && claim_active(claim, now)
-            })
-        {
-            return Err(Refused);
+        if let Some(failure) = role_claim_failure(
+            array(&data, "claims").map_err(|_| Failed)?,
+            &space,
+            &item,
+            now,
+        ) {
+            return Err(failure);
         }
         let turn = next_role_turn(&mut data).map_err(|_| Failed)?;
         let key = format!("role:{identity}:{space}:{name}:{item}:{turn}");
@@ -4350,6 +4370,52 @@ mod tests {
                 .expect("claims")
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn s533_ac2_session_limit_is_only_leading_c5_code() {
+        // F-WRK-4: only the C5 owner-cap code gains its own C1 case.
+        for (cause, is_session_limit) in [
+            ("session-limit: 64 sessions", true),
+            ("backend: session-limit: later text", false),
+            ("session-limitless: other", false),
+            ("busy: provider", false),
+        ] {
+            let result = futures::executor::block_on(role_answer_or_cancel(
+                futures::future::ready(Err(sessions::RoleError::Unavailable(cause.into()))),
+                futures::future::pending::<()>(),
+            ));
+            assert!(
+                if is_session_limit {
+                    matches!(result, Err(api::RoleFailure::SessionLimit))
+                } else {
+                    matches!(result, Err(api::RoleFailure::Unavailable))
+                },
+                "{cause}"
+            );
+        }
+    }
+
+    #[test]
+    fn s533_ac1_only_a_live_role_claim_is_claim_held() {
+        // F-WRK-3 / F-WRK-4: a person claim remains an ordinary refusal.
+        let now = now_ms().expect("clock");
+        let instance = role_instance().expect("instance");
+        let key = "s533-live-turn";
+        let live_turn = LiveRoleTurn::new(key.into()).expect("register");
+        let role_claim = json!({"space":"demo","item":"item-1","key":key,
+            "instance":instance,"expires":now + 60_000});
+        let person_claim = json!({"space":"demo","item":"item-1","expires":now + 60_000});
+        assert!(matches!(
+            role_claim_failure(std::slice::from_ref(&role_claim), "demo", "item-1", now),
+            Some(api::RoleFailure::ClaimHeld)
+        ));
+        assert!(matches!(
+            role_claim_failure(&[person_claim], "demo", "item-1", now),
+            Some(api::RoleFailure::Refused)
+        ));
+        drop(live_turn);
+        assert!(role_claim_failure(&[role_claim], "demo", "item-1", now).is_none());
     }
 
     #[test]
