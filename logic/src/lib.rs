@@ -857,13 +857,11 @@ fn commit_signed_batch_with(
     key: &str,
     bytes: &[u8],
     reload: &dyn Fn() -> Result<Data, String>,
-    validate: &dyn Fn(&Data) -> Result<(), String>,
     put: &StateWriter<'_>,
     commit: &dyn Fn() -> Result<(), String>,
 ) -> Result<(), String> {
     let latest = reload()?;
     let merged = rebase_signed_state(base, signed, &latest)?;
-    validate(&latest)?;
     save_with(&merged, put)?;
     put(key, bytes)?;
     commit()
@@ -912,14 +910,12 @@ fn commit_signed_batch(
             // No signed data is staged yet. End the pre-prompt transaction
             // so this load sees a claim committed during the signature.
             state::commit().map_err(|_| "state_unavailable")?;
-            load()
-        },
-        &|_| {
-            if proposed_members.is_empty() {
-                return Ok(());
+            let latest = load()?;
+            if !proposed_members.is_empty() {
+                let followed = followed_list()?;
+                validate_proposed_members(proposed_members, &followed)?;
             }
-            let followed = followed_list()?;
-            validate_proposed_members(proposed_members, &followed)
+            Ok(latest)
         },
         &|key, bytes| state::put(key, bytes).map_err(|_| "state_unavailable".into()),
         &|| match state::commit() {
@@ -2606,7 +2602,6 @@ mod tests {
                 reloads.set(reloads.get() + 1);
                 Ok(latest.clone())
             },
-            &|_| Ok(()),
             &|key, bytes| {
                 staged.borrow_mut().insert(key.to_string(), bytes.to_vec());
                 Ok(())
@@ -2639,7 +2634,6 @@ mod tests {
             "signed-batch",
             b"signed",
             &|| Ok(data.clone()),
-            &|_| Ok(()),
             &|key, _| {
                 staged.borrow_mut().push(key.to_string());
                 Ok(())
@@ -2680,8 +2674,10 @@ mod tests {
                 &data,
                 "signed-batch",
                 b"signed",
-                &|| Ok(data.clone()),
-                &|_| validate_proposed_members(&proposed, &followed),
+                &|| {
+                    validate_proposed_members(&proposed, &followed)?;
+                    Ok(data.clone())
+                },
                 &|key, _| {
                     staged.borrow_mut().push(key.to_string());
                     Ok(())
