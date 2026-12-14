@@ -357,3 +357,12 @@ Upkeep lane (exempt from the size rule). Builder Codex, reviewer Claude. Sketche
 - Constraints: the host's conflict check is not weakened; the signed path keeps its no-retry rule (TECHNICAL 5). PR body: `Fixes` for each issue fully done.
 - Protects: guard (#153), core (#151), polish (#152 #147).
 - Done 2026-12-14 (PR #155, rebase, 065d8fa2; builder Codex, reviewer Claude, 2 rounds: r1 2/7, r2 0/5; adversary BREACHED (A2.1 accepted), user-sim ACCEPTED; about 2 h in flight from the PR). Digest: owner.join rechecks its convener on every attempt, owner.offer and sharing.refresh commit through the conflict retry so overlapping calls both land, and refresh rechecks the read grant on its final write. Fixes #153 #151 #152 #147; polish #156-#160.
+
+### S529: attitudes upkeep: a compromised member gets no later shared batch; pin the worklist ids; S526 polish (#146, #163, #156-#160, #113)
+Upkeep lane (exempt from the size rule). Builder Codex, reviewer Claude. Sketched 2026-12-14 by Deputy Rock, without its own spec-check (upkeep: it closes issues against TECHNICAL as written). Runs before async-first M3a2 (ledger), which waits on agentic-harness M2b.
+1. A member marked compromised (followed-keys) after joining receives no shared batch published after the flag: the next publish leaves them out of the roster it signs, as a proposed compromised member is already refused (TECHNICAL 10, line 617) and a compromised author already excluded on read (line 697); the red test first; TECHNICAL 10 says so (#146, guard; deputy ruling: fix, not an accepted risk).
+2. A test names F-WRK-2 and F-WRK-4 and checks each as FUNCTIONAL now words it; an id with no behaviour behind it is reported on #163 (core).
+3. Each item of #156-#160 and #113 holds as its issue states it, or the PR says which it leaves and why (`Refs`) (polish).
+- Touches: `logic/src/lib.rs` (sharing publish), `logic/src/sharing/`, `tests/`, `design/TECHNICAL.md` (section 10 and the S526 notes). No WIT or C1 change.
+- Protects: guard (#146), core (#163), polish (rest). PR body: `Fixes` for each issue fully done.
+- Done 2026-12-14 (PR #165, rebase; builder Codex, reviewer Claude, 2 rounds: r1 2/6, r2 0/7; adversary HELD, user-sim ACCEPTED; A1.1 (duplicate followed entries) fixed, not accepted). Digest: a member whose key the reader marks compromised gets no later shared batch and the convener's roster drops it on Share or Invite; a role turn returns the id of the attitude it stated; join and fetch failures read as sentences with a next step.
