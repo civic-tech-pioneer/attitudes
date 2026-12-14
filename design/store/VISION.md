@@ -1,8 +1,8 @@
 # attitudes store: vision
 
 The store is the one place that knows which attitudes each author holds on each subject of a home's
-spaces, which capabilities and roles may state, read and take work on them, and the look every
-capability page shares with the attitudes page.
+spaces, which capabilities and roles may state, read and take work on them, the run of each role on
+the work it takes, and the look every capability page shares with the attitudes page.
 
 ## Why
 

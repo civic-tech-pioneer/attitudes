@@ -1,7 +1,8 @@
 # attitudes aggregates: vision
 
-The aggregates capability is the one place that decides what an aggregate is: a deterministic
-function of the current attitudes it reads, through a lens.
+The aggregates capability is the one place that decides what an aggregate is, a deterministic
+function of the current attitudes it reads through a lens, and computes it with the engine every
+other engine is checked against.
 
 ## Why
 
