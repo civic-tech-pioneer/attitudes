@@ -2830,6 +2830,7 @@ mod tests {
 
     fn check_retry_rechecks_grant(
         write: impl Fn(&StateReader<'_>, &StateWriter<'_>) -> Result<(), String>,
+        revoke_read: bool,
     ) {
         let identity = "pub/cap";
         let space = "s";
@@ -2850,7 +2851,7 @@ mod tests {
             identity,
             space,
             vec![item_kind.clone()],
-            vec![score, worklist],
+            vec![score.clone(), worklist.clone()],
         )
         .unwrap();
         let store = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
@@ -2873,8 +2874,22 @@ mod tests {
                 attempts.set(attempts.get() + 1);
                 if attempts.get() == 1 {
                     let mut data = load_with(&|k| Ok(committed.borrow().get(k).cloned())).unwrap();
-                    access::approve(&mut data, identity, space, vec![item_kind.clone()], vec![])
-                        .unwrap();
+                    access::approve(
+                        &mut data,
+                        identity,
+                        space,
+                        if revoke_read {
+                            vec![]
+                        } else {
+                            vec![item_kind.clone()]
+                        },
+                        if revoke_read {
+                            vec![score.clone(), worklist.clone()]
+                        } else {
+                            vec![]
+                        },
+                    )
+                    .unwrap();
                     save_with(&data, &|k, v| {
                         committed.borrow_mut().insert(k.into(), v.to_vec());
                         Ok(())
@@ -2896,7 +2911,7 @@ mod tests {
 
     #[test]
     fn s522_ac3_append_retry_rechecks_write_grant() {
-        check_retry_rechecks_grant(|get, put| {
+        let write = |get: &StateReader<'_>, put: &StateWriter<'_>| {
             append_write_with(
                 get,
                 put,
@@ -2911,12 +2926,14 @@ mod tests {
                 "stated",
             )
             .map(|_| ())
-        });
+        };
+        check_retry_rechecks_grant(write, false);
+        check_retry_rechecks_grant(write, true);
     }
 
     #[test]
     fn s522_ac3_claim_retry_rechecks_write_grant() {
-        check_retry_rechecks_grant(|get, put| {
+        let write = |get: &StateReader<'_>, put: &StateWriter<'_>| {
             claim_write_with(
                 get,
                 put,
@@ -2927,7 +2944,19 @@ mod tests {
                 1000,
                 100,
             )
-        });
+        };
+        check_retry_rechecks_grant(write, false);
+        check_retry_rechecks_grant(write, true);
+    }
+
+    #[test]
+    fn s522_ac3_retract_retry_rechecks_read_grant() {
+        check_retry_rechecks_grant(
+            |get, put| {
+                retract_write_with(get, put, "pub/cap", "s", "x:1", "pub/cap#score.v", "self")
+            },
+            true,
+        );
     }
 
     #[test]
