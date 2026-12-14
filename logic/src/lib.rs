@@ -2702,6 +2702,18 @@ mod tests {
     }
 
     #[test]
+    fn s514_signed_reload_rechecks_proposed_members() {
+        let data = load_with(&|_| Ok(None)).expect("empty state");
+        let bob = vec!["bob".to_string()];
+        assert_eq!(signed_reload_with(&bob, &|| Ok(data.clone()), &|| Ok(vec![])), Err("state_conflict".into()));
+        let compromised = vec![followed_keys::FollowedKey { key: "bob".into(), location: None, compromised: true }];
+        assert_eq!(signed_reload_with(&bob, &|| Ok(data.clone()), &|| Ok(compromised.clone())), Err("state_conflict".into()));
+        let reads = Cell::new(0);
+        assert!(signed_reload_with(&[], &|| Ok(data.clone()), &|| { reads.set(reads.get() + 1); Ok(vec![]) }).is_ok());
+        assert_eq!(reads.get(), 0);
+    }
+
+    #[test]
     fn s507_ac2_dead_turn_and_old_instance_release_claim_before_ttl() {
         // F-WRK-3 / F-WRK-4: only a turn alive in this instance blocks a taker.
         let claim = json!({"key":"turn-1", "instance":"instance-1", "expires": 60_000});
