@@ -94,7 +94,12 @@ pub fn check_candidate(
     }
     if let Some(previous) = &held {
         if let (Some((_, former)), Some((_, current))) = (&previous.batch.roster, &batch.roster)
-            && former.iter().any(|key| !current.contains(key))
+            && former.iter().any(|key| {
+                !current.contains(key)
+                    && !followed
+                        .iter()
+                        .any(|(trusted, compromised)| trusted == key && *compromised)
+            })
         {
             return Err("roster_shrunk");
         }
@@ -580,6 +585,62 @@ mod tests {
                 })
             ),
             Err("roster_shrunk")
+        );
+        let shrunk = goldens::CONVENER_2_SHRUNK;
+        let shrunk_batch =
+            decode_payload(&decode_file(shrunk).expect("file").payload).expect("payload");
+        let removed = convener2_batch
+            .roster
+            .as_ref()
+            .expect("old roster")
+            .1
+            .iter()
+            .find(|key| {
+                !shrunk_batch
+                    .roster
+                    .as_ref()
+                    .expect("new roster")
+                    .1
+                    .contains(key)
+            })
+            .expect("removed key");
+        let compromised = vec![(alice.to_string(), false), (removed.clone(), true)];
+        let earlier = Batch {
+            seq: 1,
+            ..convener2_batch.clone()
+        };
+        assert_eq!(
+            check_candidate(
+                &space,
+                Some("local/attitudes"),
+                alice,
+                None,
+                &members,
+                &compromised,
+                Some(Held {
+                    batch: &earlier,
+                    bytes: convener2
+                }),
+                shrunk,
+            ),
+            Ok(shrunk_batch.clone()),
+            "F-SHR-5 / F-SHR-6: a reader accepts removal of a compromised key"
+        );
+        assert_eq!(
+            check_candidate(
+                &space,
+                Some("local/attitudes"),
+                alice,
+                None,
+                &members,
+                &compromised,
+                Some(Held {
+                    batch: &convener2_batch,
+                    bytes: convener2
+                }),
+                shrunk,
+            ),
+            Err("equivocation"),
         );
     }
 
