@@ -47,9 +47,9 @@ A subject is immutable. A changed title is a new attitude of kind
 
 The store uses host state keys. `attitudes-v2-subject:<encoded id>` holds one immutable subject; `attitudes-v2-space:<encoded space>` holds that space's subjects, logs and claims; `attitudes-v2-access` holds grants, declarations, roles and the sequence counter. Short names use `h:` plus hex UTF-8 bytes; long names use `d:` plus a fixed-size digest and prefix, so the two forms cannot alias and every subject or space key, including its tag, is at most 1024 bytes. A write refuses duplicate keys, and a subject read verifies the stored id matches the requested id. A read of one subject fetches its own key, then access metadata when required; a space read fetches its space key and access metadata. Existing `attitudes-v1` homes remain readable until their first write creates the read keys. The v1 value remains the write source and is refreshed by each write.
 
-Known limit: a space read (`current`, `history`, `drafts`, `claims`) costs the whole space; per-subject log shards are a later slice. Reads do not pay for attitude data of other spaces, though access metadata still spans all spaces. A one-subject `get` reads only its subject shard in v2 homes; the first read in a v1 home still scans the v1 store.
+Known limit: a space read (`current`, `history`, `drafts`, `claims`) costs the whole space; per-subject log shards are not designed yet. Reads do not pay for attitude data of other spaces, though access metadata still spans all spaces. A one-subject `get` reads only its subject shard in v2 homes; the first read in a v1 home still scans the v1 store.
 
-R1.2 accepted risk: the v1 JSON write source remains limited to 4 MiB and JSON number arrays expand byte values about 3–4 times. A write refreshes one key per subject, one per space, and the v1 and access keys, so its work still grows with the whole store. The v1 and v2 copies roughly double stored bytes (0.80 MB versus 1.72 MB for a 20-space measured home). A later storage slice must remove this write limit.
+R1.2 accepted risk: the v1 JSON write source remains limited to 4 MiB and JSON number arrays expand byte values about 3–4 times. A write refreshes one key per subject, one per space, and the v1 and access keys, so its work still grows with the whole store. The v1 and v2 copies roughly double stored bytes (0.80 MB versus 1.72 MB for a 20-space measured home).
 
 ## 3. Attitudes
 
@@ -179,8 +179,8 @@ releases its claims in that space and prevents a waiting turn from stating;
 a pre-redeclare turn may finish under its saved declaration only while enabled.
 Withdrawal clears the capability's claims in that space; removal clears all its claims.
 
-S493 closes R5.1 and R5.2: the claim is committed before the one awaited C5
-turn, and no transcript page is read for its answer.
+The claim is committed before the one awaited C5 turn, and no transcript
+page is read for its answer.
 Known limit R5.3: if the host clock steps backward by more than the TTL,
 another role can take an item while its prior claim is still active.
 Known limit R5.4: a changed re-declaration disables a role but retains its
@@ -189,22 +189,20 @@ claims. Those items can block people and other roles for up to the claim TTL
 Known limit R5.5: capability replay ignores active claims, so it may seed an
 item another role has claimed in an otherwise empty demo space; the result
 remains labelled `recorded`.
-S507 closes R5.6 (#132): on watane v0.1.5-rc.9, the host resolves
-`caller.on-cancel()` but refuses state writes from that cancelled task.
-Instance memory records the dead turn; the real-host `tests/role_mock.py`
+The host resolves `caller.on-cancel()` but refuses state writes from that
+cancelled task, so instance memory records the dead turn; the real-host `tests/role_mock.py`
 drop probe runs in the default gate and checks immediate claims and retry.
 Older role claims without an instance marker retain their TTL backstop.
-Known limit A1.1: a host read refusal before finalization can turn a successful
+Known limit: a host read refusal before finalization can turn a successful
 turn into `failed` and leave a stale claim record until a later
 claim write prunes it; its finished turn no longer blocks a taker.
-Known limit A1.2: if a final commit conflicts, the host keeps its per-commit
+Known limit: if a final commit conflicts, the host keeps its per-commit
 byte count, and state exceeds about 8 MiB, a second full save may fail and
 leave a stale record; its finished turn no longer blocks a taker.
-Known limit S511 A1.1: after a failed signed-batch commit on rc.9, the
-call's staged state could conceivably commit later over a concurrent write;
-the validator's probe did not observe staged writes after that failure.
-A1.3 is resolved without a cancelled-task write: that task marks its turn
-dead in memory. The stale record stays stored until a later claim
+Known limit R5.7: after a failed signed-batch commit, the call's staged
+state could conceivably commit later over a concurrent write; no probe has
+observed staged writes after that failure.
+A cancelled task writes nothing: it marks its turn dead in memory. The stale record stays stored until a later claim
 write prunes it. It stops blocking a taker at once when its turn is dead or
 its instance is gone, and at its TTL otherwise.
 A dropped turn sends no `changed` event: the cancelled task cannot call the
@@ -244,21 +242,20 @@ so a taken row does not name who took it.
 Known limit W6.2: after a plain reload the owner page can offer a typed demo
 item from another space if an enabled role matches its kind. Take then fails
 beside the row and stores no claim.
-Known limit W6.3 (S387): disabling the matching role hides a demo row even
+Known limit W6.3: disabling the matching role hides a demo row even
 while the person's claim is active. C1 does not identify a human claimer
 separately (W6.1), so the page cannot safely restore that row as theirs.
-Known limit W6.4 (S387; section 10, R2.4): when several enabled roles match a
+Known limit W6.4 (section 10, R2.4): when several enabled roles match a
 demo item's kind, the owner page picks the first role in identity order, which
 can belong to another capability. Its worklist then receives the owner's demo
 claim.
 When a typed demo item's kind belongs to a listed role but no matching role is
-enabled, the owner page's worklist says to enable a matching role (S394); for
+enabled, the owner page's worklist says to enable a matching role; for
 a kind no listed role has, it keeps asking for an item ID from a listed role.
 
-Rating and ranking's copied kit pins the pre-S384 index component.
+Rating and ranking's copied kit pins an earlier index component.
 `copy-ui-kit.py --check` accepts only that exact prior Git blob for those two
-consumers, or the current source, so drift fails. Remove this legacy pin in
-the rating and ranking worklist wiring slices when each copies the current kit.
+consumers, or the current source, so drift fails.
 
 - **One kit.** A shared UI kit (tokens, components for subjects, authors
   and voices, lens switch, worklist, provenance popover, the inside view)
@@ -267,7 +264,7 @@ the rating and ranking worklist wiring slices when each copies the current kit.
   logic and cannot embed another mod's page (watane `F-RUN-4`),
   so an app such as triage combines capabilities by rendering the kit's
   components over data it reads through their interfaces.
-  The kit's parts for numbers and marks (S311): `AggregateValue` shows a
+  The kit's parts for numbers and marks: `AggregateValue` shows a
   number, glides from its previous reading (none under reduced motion) and,
   given the rows behind it, opens them in the attitude table (F-SHW-2,
   F-SHW-3); `Legend` is a keyboard-closable disclosure of the voice marks,
@@ -297,7 +294,7 @@ the rating and ranking worklist wiring slices when each copies the current kit.
   build slice, as watane's own UIs do (`spec/design/`), and is checked
   against it.
   The canvas: ["Collective capabilities"](https://claude.ai/artifact/C4BjPjTToba2GCiY6XLvBm),
-  with the kit and the rating, ranking and deliberation pages (2026-11-30).
+  with the kit and the rating, ranking and deliberation pages.
 - **Look: Drift.** The kit and every page use Drift, the house style of
   watane and its mods (watane `spec/FUNCTIONAL.md` 2.12, `F-LOOK-1` to
   `F-LOOK-4`; the mod template's `ui/drift.css`). The kit's `tokens.css` holds
@@ -309,11 +306,9 @@ the rating and ranking worklist wiring slices when each copies the current kit.
   person, dashed square agent): never colour alone. Kept from Drift: 32 px
   targets, visible focus, reduced motion and transparency fallbacks, one
   primary action per view, undo over confirm. Never the app's consent look
-  (solid surface, ink double ring, mono consent mark). Decided by the human,
-  2026-12-01.
+  (solid surface, ink double ring, mono consent mark).
 - **Stack.** The kit and the pages are SolidJS built with Vite, as
-  ComputeNet's agora UI; each page's `ui/` holds the built bundle. Decided
-  by the human, 2026-11-30.
+  ComputeNet's agora UI; each page's `ui/` holds the built bundle.
 - **Demo seed.** Each capability ships a seed: subjects, a short script of
   role runs, and a recorded cassette of agent answers, so the demo also
   runs in a preview with no agent plan (watane `F-MAKE-4`).
@@ -377,13 +372,12 @@ and revalidate the operation against current state up to three attempts, so
 overlapping writes do not lose either update. Watane `spec/TECHNICAL.md`'s
 state-commit rule drops a conflicted transaction before the retry reads again.
 An exhausted retry returns `state_unavailable` through C1's result.
-Known verification limit S522 A1.1: watane rc.9 runs calls to this mod one at
-a time, so the real-host overlap is unverified until deliberation S463's rc.10
-repro runs after this slice merges. Its two-key grant and data recheck relies
-on one host transaction snapshot and conflict checks on both keys (S522 A2.2).
-Known limit S522 A1.2: a refused commit or a partially staged failed save
-might later persist its staged state, the same
-class as the S511 A1.1 limit in section 5.
+Known verification limit: the host this mod is tested on runs its calls one
+at a time, so overlapping writes are not verified on a real host. The two-key
+grant and data recheck relies on one host transaction snapshot and conflict
+checks on both keys.
+Known limit: a refused commit or a partially staged failed save could later
+persist its staged state, the same class as limit R5.7 in section 5.
 
 `attitudes.wit` is the C1 interface. A capability calls `api`; the participant uses
 `owner` from the attitudes page.
@@ -408,7 +402,7 @@ class as the S511 A1.1 limit in section 5.
   access is the intersection of the current declaration and approval for that
   operation and space. Missing entries are refused. Widening a declaration
   does not widen an approval; withdrawal applies to the next call.
-  Each card offers "Approve all requested" (S394): one `owner.approve` with
+  Each card offers "Approve all requested": one `owner.approve` with
   exactly the declared read and write kinds the card shows, in the loaded
   space; the per-kind boxes and "Approve selected" remain for a partial grant.
   Nothing is approved before the click.
@@ -434,7 +428,7 @@ class as the S511 A1.1 limit in section 5.
   `retraction` (the retraction itself, with an empty value and basis), `pending`, `confirmed` or `declined`
   (a draft; a confirmed draft's stated copy follows with source
   `agent-assisted:<draft id>`). Statuses are derived from the stored log, which
-  this call did not change (S273: no migration).
+  this call did not change (no migration).
 - `api.replay(space, name, item, value)` is the capability's cassette path.
   It requires the authenticated caller's item origin, an enabled role declared
   by that caller, its own declared kinds, and approved reads and writes in the
@@ -500,12 +494,12 @@ calls, and to agents as a toolset over MCP (`spec/TECHNICAL.md`, agent to
 host, `/mcp/<toolset>`), within the consent the participant gave
 (F-AGT-5).
 
-## 8. Sharing (stage 5)
+## 8. Sharing
 
 A shared space is a space whose authors are its members, each on their own
 watane home. Each member's attitudes in it travel as one signed batch per
 share; every home that holds the same batches computes the same aggregates.
-This section covers ST5: about three members, one convener, invites and
+Sharing serves about three members, one convener, invites and
 joins. Leaves, removals, re-invites, lenses over remote authors and agent
 voices in a shared space (Q2) come later. The design record
 is `design/sharing/DESIGN.md`.
@@ -573,7 +567,7 @@ kind (section 2: `<identity>#<capability>.<name>`, no `:`); the encoder
 refuses any other (`form`). In a shared space `api.subject`, `api.state`
 and the changes of `sharing.share` refuse one (`invalid_type`,
 `invalid_kind`) for every caller, the page too, so no home stages a batch
-that readers refuse (S420).
+that readers refuse.
 
 - **Subjects travel with their maker.** In a shared space C1 mints a
   subject id as `<kind>:<own key>.<n>`. A batch carries every subject that
@@ -630,13 +624,13 @@ For `create-shared` and `invite`, the proposed members are checked again
 against the current followed keys after the signature and state reload.
 An unfollowed or compromised proposed member returns `state_conflict`
 before either state or batch bytes are staged.
-Known verification limit S511 A1.4: a claim committed during a pending
+Known verification limit: a claim committed during a pending
 signature has not been tested on the real host; `serve` has no signer and
 contract fakes sign immediately. `tests/sharing_sign_claim.py` waits for a
 controllable signing provider.
-Known limit S514 A1.1: a follow can change between the post-signing recheck and
+Known limit R8.1: a follow can change between the post-signing recheck and
 the final state commit or publication; that short synchronous window remains.
-Verification limit S514 F1.1: unit tests reach the signed reload seam and a
+Verification limit: unit tests reach the signed reload seam and a
 source scan pins the proposed-member argument at both host call sites; no
 real-host test changes followed keys during a pending signature.
 Before signing, an unfollowed proposed member returns `member_not_followed`
@@ -666,7 +660,7 @@ member other than this home that is not excluded, followed, not
 `compromised` and has a `location` (else `not_followed`, `compromised` or
 `no_location`, with no request), asks watane's
 `watane:host/followed-read@0.2.0` `get(<member key>,
-"attitudes/<convener key>.<nonce>.batch")` (S406). watane, not attitudes,
+"attitudes/<convener key>.<nonce>.batch")`. watane, not attitudes,
 joins that path beneath the HTTPS base the person explicitly followed for
 the key, and refuses a key that is not so followed (`not_eligible`), a
 local address, a redirect and a body above 4 MiB (watane host 6.14). The
@@ -709,15 +703,15 @@ state key `attitudes-v2-batch:<encoded space>:<author>` (raw bytes, not in
 the v1 JSON), with `seen`, the home's clock when first accepted. Each
 outcome is kept as the member's last check. Any accepted batch emits
 `changed`. An equivocation or a compromised flag excludes the author until
-the person removes the space; the reasons stay visible. Removal is after ST5.
+the person removes the space; the reasons stay visible. Removal is not designed yet.
 Offer and refresh commit these writes through the bounded C1 conflict retry,
 including their last-check updates. A repeated conflict returns
 `state_unavailable`; the signed path in 8.3 does not retry.
-Known limit S526 A1.1: an offer or refresh uses its call's followed-key
+Known limit R8.2: an offer or refresh uses its call's followed-key
 snapshot through all retry attempts. A follow change between that snapshot
 and a later attempt can leave a newly untrusted batch accepted; a conflict
-from another state writer must also occur. This is the S514 A1.1 class.
-Known limit S526 A1.2: if `followed-keys.list` repeats a key, proposed-member
+from another state writer must also occur. This is the class of R8.1.
+Known limit R8.3: if `followed-keys.list` repeats a key, proposed-member
 validation uses its first entry. The provider's duplicate-key behavior is
 not specified here.
 
@@ -840,27 +834,27 @@ Errors of the new calls: `not_shared`, `not_member`, `not_invited`,
 
 ### 8.7 What sharing uses from watane
 
-The watane `V7` asks of stage 5 are met by P16 and P17; no W4 (mod-defined kinds on
+What sharing asks of watane (watane `V7`) is met by P16 and P17; no W4 (mod-defined kinds on
 the data plane) is needed, and watane carries no attitude (Q3).
 
-| Need | watane interface | State |
-|---|---|---|
-| sign a batch after the person's yes | `watane:host/identity-sign@0.2.0`: `own-public-key`, `sign(purpose, bytes) -> signed { asker, signature }`; message `watane/mod-sign/1` (log 4.4) | on watane main (`55bf3c42`, P17) |
-| write the batch file | `watane:host/picked-folder@0.2.0`: `write`, `read`, `%list` in one folder watane makes for the mod (host 6.12 of `spec/design/grants/folder/SPEC.diff`) | released in watane 0.1.4 (S391) |
-| keys and locations of members | `watane:host/followed-keys@0.2.0`: `%list() -> list<followed-key { key, location, compromised }>` | on watane main (P16) |
-| fetch a member's file | `watane:host/followed-read@0.2.0`: `get(key, path) -> result<response { status, body }, error>`, a bounded GET beneath the base the person explicitly followed for `key`; the grant `followed-read` derives from the import, no `[http] hosts` (host 6.14, P21) | released in watane v0.1.5-rc.1 (S400); attitudes pins v0.1.5-rc.9 for host 0.2.0 (S493) |
-| verify Ed25519 in the logic part | `ed25519-compact`, default features off (Q7) | `=2.6.1` in watane-dev 0.1.4's allowlist (S398) |
+| Need | watane interface |
+|---|---|
+| sign a batch after the person's yes | `watane:host/identity-sign@0.2.0`: `own-public-key`, `sign(purpose, bytes) -> signed { asker, signature }`; message `watane/mod-sign/1` (log 4.4, P17) |
+| write the batch file | `watane:host/picked-folder@0.2.0`: `write`, `read`, `%list` in one folder watane makes for the mod (host 6.12) |
+| keys and locations of members | `watane:host/followed-keys@0.2.0`: `%list() -> list<followed-key { key, location, compromised }>` (P16) |
+| fetch a member's file | `watane:host/followed-read@0.2.0`: `get(key, path) -> result<response { status, body }, error>`, a bounded GET beneath the base the person explicitly followed for `key`; the grant `followed-read` derives from the import, no `[http] hosts` (host 6.14, P21) |
+| verify Ed25519 in the logic part | `ed25519-compact` `=2.6.1`, default features off, in watane-dev's allowlist (Q7) |
 
 The host interprets no batch and verifies nothing: attitudes does. The
 gate, CI and `wit/deps/watane-host/host.wit` use exactly watane
-v0.1.5-rc.1 (`check.sh` refuses another `watane-dev`).
+v0.1.5-rc.9 (`check.sh` refuses another `watane-dev`).
 
 ### 8.8 Previews and contract tests
 
 A preview has no identity: `share`, `create-shared` and `invite` return
 `no_identity` there, and the page says sharing needs the watane app with
-the person's identity: a preview, or a home without the app, cannot share
-(S420, #119). Contract tests use watane's fakes by their interface names:
+the person's identity: a preview, or a home without the app, cannot share.
+Contract tests use watane's fakes by their interface names:
 `watane:host/identity-sign` with `own-public-key` as RFC 8032 test 1's key
 and `sign` as a fixed signature over the golden payload (explicit test
 data), `watane:host/followed-keys` with fixture keys and locations, and
@@ -883,39 +877,11 @@ lists them.
   spec it is checked against. This shapes computenet-next; the human
   decides.
 - **Q2 Agent voices when shared.** Inside the participant's confirmed batch
-  (stage 5 default), or a delegated key that publishes without asking.
+  (the default), or a delegated key that publishes without asking.
   The second weakens a security check: the human decides.
-- **Q3 Where the log lives when shared (decided for ST5, S396).** Beside
-  the channel: each member's batch is a file at their followed location
-  (8.3), never in the channel; watane carries no attitude and needs no W4.
-- **Q4 Public until private (decided for ST5, S396).** A shared space is
-  public: anyone who knows a member's location and the space id reads the
-  member's batch. The page says so before the first share (F-SAF-3).
-  Private spaces wait for watane's private channels.
-- **Q6 Who guarantees a statement's source (decided 2026-12-01, the
-  human; checking is the mod's, 2026-12-04).** The guarantee comes from
-  where the participant interacts: the watane app, which asks the person
-  before each P17 signature (watane `identity-sign`, log 4.4). The host
-  signs and verifies nothing for a mod: the mod that relies on a signature
-  checks it, in its own code. Attitudes asks for the person's signature on
-  each shared batch and verifies every batch it reads (8.4). Until a
-  signature reaches a local statement, the rule of section 7 holds and
-  other mods draft.
 - **Q5 One store or per capability.** Default one `attitudes` mod, so
   subjects travel (A2). Per-capability stores would need a cross-mod
   subject scheme instead.
-- **Q7 Where the Ed25519 check runs (decided 2026-12-05, the human).**
-  Attitudes verifies each batch in its logic part with `ed25519-compact`
-  (pure Rust, default features off). Watane remains a thin layer between
-  the OS and mods: its host signs on request after confirmation, while the
-  mod checks the result and all remote batches. Watane-dev 0.1.4 adds the
-  crate to its allowlist; the verifier's unit tests use RFC 8032 vectors.
-- **Q8 Which hosts a home fetches from (decided 2026-12-05, the deputy;
-  S406).** Each automatic fetch reads beneath the base the person
-  explicitly followed for that member, through watane's `followed-read`
-  grant (P21, watane v0.1.5-rc.1), as in 8.4. The fixed `[http] hosts`
-  list is gone. A member that watane does not make eligible (a derived or
-  invitation-only follow) is handed in by file through `owner.offer`.
 
 ## 10. Security boundaries
 
@@ -931,44 +897,44 @@ Not protected R4.2: an owner-picked cassette can name another capability's role;
 the owner can replay it in a space they marked demo, using a file they chose.
 Capability replay is confined to its own created item and enabled role in a
 space without live attitudes.
-Not protected R2.4 (S384 R2.1, documented S387 as W6.4): if several enabled
+Not protected R2.4 (as W6.4): if several enabled
 roles share an item kind, the owner page's demo row claims under the first in
 identity order.
-Not protected A2.1: space names with outer whitespace made before S290 are
+Not protected A2.1: space names with outer whitespace made by an earlier page that kept them untrimmed are
 not reachable from the owner page after it trims names; Remove revokes their
 approvals in every space.
-Not protected R2.1 (S304): linked names with other default-ignorable fillers
+Not protected R2.1: linked names with other default-ignorable fillers
 and lookalikes, including U+3164, U+FFA0, U+115F, U+2800, U+034F, U+FE0F,
 inner U+2028 and homoglyphs, can open a different space that looks similar.
-Not protected R2.3 (S329 accepted): linked `subject` and `kind` are not screened
+Not protected R2.3: linked `subject` and `kind` are not screened
 for control or format (Cc/Cf) characters; the link values are only compared,
 never displayed.
-Not protected R3.1 (S329 accepted): if a capability writes while the owner
+Not protected R3.1: if a capability writes while the owner
 retracts, the refresh can steer focus to another row; no attitude is changed
 without the owner's separate click or key press.
-Not protected (S340 accepted, as R3.1): after an outside replacement, focus moves to the replacement's Retract without the key guard; a key press repeated at once can retract it.
-Not protected R2.2 (S329): a crafted link can show the fixed missing-target note
+Not protected (as R3.1): after an outside replacement, focus moves to the replacement's Retract without the key guard; a key press repeated at once can retract it.
+Not protected R2.2: a crafted link can show the fixed missing-target note
 or highlight a current attitude beside Retract. Nothing is retracted without the owner's click.
 Not protected A2.2: a capability could make `api.roles` fail and hide enabled
 roles on the owner page. The page reports the failure and keeps draft and access
 actions available; Withdraw and Remove still clear role enablement.
 Not covered: a host call that never returns leaves every owner action disabled
 until the page is reloaded.
-Not covered A3.1 (S304): a refresh response that arrives after a newer one can show stale
+Not covered A3.1: a refresh response that arrives after a newer one can show stale
 drafts until the next change or Load. Nothing is lost or wrongly stored, and owner
 actions stay gated by the loaded space.
-Not covered A3.2 (S308): if a linked space's `history` call throws after its drafts load,
+Not covered A3.2: if a linked space's `history` call throws after its drafts load,
 the page treats the link as unloadable: it notes that the space could not be opened and shows
 `default`. Nothing is stored; loading the space by name opens it.
 Not protected: inside-view ids are truncated; ids with a long shared prefix can look alike;
-the full id is in the node title (S315 R1.1).
+the full id is in the node title.
 Not protected R4.3: owner-replayed `recorded` attitudes of any identity do not
 close the capability replay gate; they are not live under section 6.
 Not protected R4.4: an owner retraction in a demo space counts as live, so
 one-click capability replay is refused until the demo is reloaded. A granted
 capability can also infer whether other capabilities' kinds have live attitudes
 in its approved space from `live_attitudes_present`.
-Not protected R3.1 (S273): attitudes does not verify the provider of a verdict
+Not protected R3.3: attitudes does not verify the provider of a verdict
 relayed through `relay-role`, nor its request id. The relaying capability
 answers for both; the voice is in that capability's own namespace
 (`agent:<identity>/<role>/<profile>`), its role is one the participant enabled
@@ -979,12 +945,12 @@ in the space, and it can never be `self`.
   The role and both grants are checked before C1 reads the space's log or subjects.
   Not protected R4.5: capability replay needs no demo mark; recorded attitudes remain in aggregates.
 - **Offline page (F-SAF-2).** `tests/offline_s384.py`, `tests/offline_s384_test.py`, `tests/role_mock.py`, and `ui/` hold the check that the built page makes no remote request.
-  The static asset scan catches known remote URL forms in the built page but is a heuristic. The real-host replay aborts every non-local HTTP request and records every non-local WebSocket connection; either fails it. A remote WebSocket does not connect at all: the host's `connect-src` refuses it, and the replay asserts that refusal itself: it passes only on a `securitypolicyviolation` event with `effectiveDirective` `connect-src` whose `blockedURI` is the socket's URL, and fails, with what happened, on a constructor exception or on no event within the wait (S394, closing S387 R1.2; S420, #110).
-  Not protected R1.4 (S387 R1.1, accepted): the static scan misses other shapes of a remote URL (concatenation around `//`, a quote inside the URL, `${}` in a template literal, `https:host`, encodings such as `\x2f` or `atob`); only the replay of the paths it drives catches them.
+  The static asset scan catches known remote URL forms in the built page but is a heuristic. The real-host replay aborts every non-local HTTP request and records every non-local WebSocket connection; either fails it. A remote WebSocket does not connect at all: the host's `connect-src` refuses it, and the replay asserts that refusal itself: it passes only on a `securitypolicyviolation` event with `effectiveDirective` `connect-src` whose `blockedURI` is the socket's URL, and fails, with what happened, on a constructor exception or on no event within the wait.
+  Not protected R1.4: the static scan misses other shapes of a remote URL (concatenation around `//`, a quote inside the URL, `${}` in a template literal, `https:host`, encodings such as `\x2f` or `atob`); only the replay of the paths it drives catches them.
 - **Voice and confirmation (F-AGT-1, F-AGT-2, F-AGT-3).** `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/value.ts`, `ui-src/src/App.tsx`, and `ui/` hold authenticated voice attribution and owner only confirmation.
   Not protected F-AGT-1: `enable-role` binds identity and name, not the declaration shown; a redeclaration between render and click is not protected.
 - **Role claim lifecycle (F-WRK-3, F-WRK-4, F-AGT-1).** `logic/src/lib.rs`, `tests/role_mock.py`, and `tests/fixtures/aggregate/` hold the claim before C5, its release after completion or observed failure, and the default dropped-import probe. A cancelled call marks its turn dead in memory; live calls ignore its claim (section 5).
-- **Shared batches (F-SHR-3, F-SHR-5, F-SHR-6).** `logic/src/sharing/`, `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `mod.toml`, `wit/deps/watane-host/host.wit`, `tests/sharing*.json`, and `tests/fixtures/sharing/` hold the batch form, the share and its one confirmation, its share scope and staging (8.3), and the checks of 8.4: strict form, asker, own space, expected author, followed and not compromised, signature under the followed key, roster, and order by `seq`. A fetch asks watane's `followed-read` only for a followed, uncompromised member with a location, by that member's key and the fixed batch path; watane chooses the base (S406). A change to these files must keep every check, in that order, before a batch is stored or read, and keep every C10 read and share within the caller's approved kinds.
+- **Shared batches (F-SHR-3, F-SHR-5, F-SHR-6).** `logic/src/sharing/`, `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `mod.toml`, `wit/deps/watane-host/host.wit`, `tests/sharing*.json`, and `tests/fixtures/sharing/` hold the batch form, the share and its one confirmation, its share scope and staging (8.3), and the checks of 8.4: strict form, asker, own space, expected author, followed and not compromised, signature under the followed key, roster, and order by `seq`. A fetch asks watane's `followed-read` only for a followed, uncompromised member with a location, by that member's key and the fixed batch path; watane chooses the base. A change to these files must keep every check, in that order, before a batch is stored or read, and keep every C10 read and share within the caller's approved kinds.
   Not protected S1: a member's static host, or the member, can withhold newer batches; a home then counts the newest it holds and shows its `seq` and `seen`. Homes agree only when they hold the same `(author, seq)` set.
   Not protected S2: the app shows the asker, purpose, length and digest, not the attitudes; a granted capability can put values of the kinds it may write into the person's batch that its page did not show. The person's yes covers them; the attitudes page lists each own batch after it is signed.
   Not protected S3: a key in the roster names no person; the convener and the members check keys outside watane. An invite names its convener's key; a person who follows a different key under the same name joins that space.
@@ -995,5 +961,17 @@ in the space, and it can never be `self`.
   Not protected R1.3 (accepted): a person can offer a batch signed by this home's own key before that key appears in the roster (8.4 step 7); the person must hand in their own file.
   Not protected S6: a member's own batches restart at `seq` 1 when its home loses the space's state and its folder; others then hold its older, higher batch as newer. The member offers their last file to recover.
   Not protected S7: an equivocation is found only by a home that saw both batches; homes that saw one count it.
-  Not protected S8 (S397 Q2.1, ST5): an excluded maker's held subjects remain resolvable by `api.get` and subject references; exclusion governs counting of that maker's attitudes only.
+  Not protected S8: an excluded maker's held subjects remain resolvable by `api.get` and subject references; exclusion governs counting of that maker's attitudes only.
 - **Aggregate ownership (F-AGG-4).** `logic/src/access.rs` and `wit/attitudes.wit` hold C1 declaration and per-space approval; `attitudes-agg/`, `scripts/copy-agg.py`, and `tests/fixtures/aggregate/logic/src/attitudes_agg/` hold deterministic evaluation and copy integrity. A capability may use only its approved C1 reads.
+
+## Decisions
+
+Realises: F-AGT-6, F-SAF-3, F-SHR-4, F-SHR-5
+
+| Rule in force | Reason | Cost to undo |
+|---|---|---|
+| Q3 Where the log lives when shared: each member's batch is a file at their followed location (8.3), never in the channel; watane carries no attitude and needs no W4. | watane stays a thin layer; the channel carries watane's own records. | A new carrier and a migration of held batches. |
+| Q4 Public until private: a shared space is public; anyone who knows a member's location and the space id reads the member's batch. The page says so before the first share (F-SAF-3). Private spaces wait for watane's private channels. | watane has no private channel yet. | Low: a later private space is a new kind of space. |
+| Q6 Who guarantees a statement's source: the guarantee comes from where the participant interacts, the watane app, which asks the person before each P17 signature (watane `identity-sign`, log 4.4). The host signs and verifies nothing for a mod: the mod that relies on a signature checks it, in its own code. Attitudes asks for the person's signature on each shared batch and verifies every batch it reads (8.4). Until a signature reaches a local statement, the rule of section 7 holds and other mods draft. | The participant's yes is the only source a reader can check. | High: every batch already signed and every reader's check. |
+| Q7 Where the Ed25519 check runs: attitudes verifies each batch in its logic part with `ed25519-compact` (pure Rust, default features off); the verifier's unit tests use RFC 8032 vectors. | watane remains a thin layer between the OS and mods: its host signs on request after confirmation, while the mod checks the result and all remote batches. | Medium: a host verifier and a new grant. |
+| Q8 Which hosts a home fetches from: each automatic fetch reads beneath the base the person explicitly followed for that member, through watane's `followed-read` grant (P21), as in 8.4. A member that watane does not make eligible (a derived or invitation-only follow) is handed in by file through `owner.offer`. | A fixed host list would let a mod reach hosts the person never chose. | Medium: a grant change in every home. |

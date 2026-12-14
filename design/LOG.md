@@ -7,6 +7,10 @@ The human (Merlijn, project thread): "I would rather have it done consistently. 
 - adopted: `[spec] levels` and `records` in `factory/config.toml`; non-goals given ids VB1 to VB5; each FUNCTIONAL area serves goals; each TECHNICAL section has `Realises:`.
 - goal ids A1 to A7 kept as they are (other projects cite them); spec-lint does not read A-shaped goals, so M3 reports every area's serves line until the rename question is decided.
 - citations of watane ids written as watane `<id>`.
+- history out: slice ids, review-round ids, dates and "until"/"later slice" notes removed from TECHNICAL and FUNCTIONAL; plan facts moved to NOTES.md; limits renamed where two shared an id (R3.3) or where only a slice id named them (R5.7, R8.1 to R8.3).
+- TECHNICAL 9: the decided questions Q3, Q4, Q6, Q7, Q8 moved, with their ids, to a Decisions table; Q1, Q2, Q5 stay open. Who decided them and when stays in the entries below.
+- TECHNICAL 8.7: the watane version the gate uses corrected to v0.1.5-rc.9, as `check.sh` and CI pin it.
+- rule extracted: F-SAF-2 "Everything works offline in stages 2 to 4" now reads "Everything in a local space works offline" (stages 2 to 4 are the local-space steps).
 
 ## 2026-12-13: S493 async-first role turn
 
