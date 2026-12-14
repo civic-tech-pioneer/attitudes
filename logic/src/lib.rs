@@ -141,7 +141,15 @@ fn batch_key(space: &str, author: &str) -> String {
 }
 
 fn held_file(space: &str, author: &str) -> Result<Option<(sharing::Batch, Vec<u8>)>, String> {
-    let Some(bytes) = host_get(&batch_key(space, author))? else {
+    held_file_with(&host_get, space, author)
+}
+
+fn held_file_with(
+    get: &StateReader<'_>,
+    space: &str,
+    author: &str,
+) -> Result<Option<(sharing::Batch, Vec<u8>)>, String> {
+    let Some(bytes) = get(&batch_key(space, author))? else {
         return Ok(None);
     };
     let file = sharing::decode_file(&bytes).map_err(str::to_string)?;
@@ -184,7 +192,10 @@ fn publish_bytes(space: &str, bytes: &[u8]) -> bool {
 }
 
 fn shared_readable(data: &Data, space: &str) -> Result<(), String> {
-    let identity = caller::identity();
+    shared_readable_for(data, space, &caller::identity())
+}
+
+fn shared_readable_for(data: &Data, space: &str, identity: &str) -> Result<(), String> {
     if identity == "page" {
         return Ok(());
     }
@@ -204,11 +215,19 @@ fn seen_ms() -> u64 {
 }
 
 fn member_info(space: &str, meta: &Data) -> Result<sharing_api::SpaceInfo, String> {
+    member_info_with(&host_get, space, meta)
+}
+
+fn member_info_with(
+    get: &StateReader<'_>,
+    space: &str,
+    meta: &Data,
+) -> Result<sharing_api::SpaceInfo, String> {
     let mut held = std::collections::BTreeMap::new();
     for key in
         std::iter::once(owned(meta, "convener")?).chain(access_list_or_empty(&meta["members"])?)
     {
-        if let Some((batch, _)) = held_file(space, &key)? {
+        if let Some((batch, _)) = held_file_with(get, space, &key)? {
             held.insert(key, batch.seq);
         }
     }
@@ -498,13 +517,51 @@ fn record_check(data: &mut Data, space: &str, key: &str, code: &str, held: bool)
         json!({"state":state_name,"reason":code,"seen":seen});
 }
 
+fn refresh_write_with(
+    get: &StateReader<'_>,
+    put: &StateWriter<'_>,
+    space: &str,
+    outcomes: &[(String, Result<(), String>)],
+    readable: &dyn Fn(&Data) -> Result<(), String>,
+) -> Result<sharing_api::SpaceInfo, String> {
+    let mut data = load_with(get)?;
+    readable(&data)?;
+    shared_meta(&data, space)?;
+    for (key, outcome) in outcomes {
+        if let Err(code) = outcome {
+            // Exhausted local retries are a home failure, not a member's status.
+            if code == "state_unavailable" {
+                return Err(code.clone());
+            }
+            record_check(
+                &mut data,
+                space,
+                key,
+                code,
+                held_file_with(get, space, key)?.is_some(),
+            );
+        }
+    }
+    save_with(&data, put)?;
+    member_info_with(get, space, &shared_meta(&data, space)?)
+}
+
 async fn ingest(
     space: String,
     bytes: Vec<u8>,
     expected_author: Option<&str>,
     followed: &[(String, bool)],
 ) -> Result<String, String> {
-    let write = || ingest_write(&space, &bytes, expected_author, followed);
+    let write = || {
+        ingest_write_with(
+            &host_get,
+            &|key, bytes| state::put(key, bytes).map_err(|_| "state_unavailable".into()),
+            &space,
+            &bytes,
+            expected_author,
+            followed,
+        )
+    };
     let outcome = retry_write_with(&write, &state::commit)??;
     if outcome == "accepted" {
         let _ = changes::changed().await;
@@ -513,13 +570,15 @@ async fn ingest(
 }
 
 // Re-read both the space metadata and held batch on each conflict attempt.
-fn ingest_write(
+fn ingest_write_with(
+    get: &StateReader<'_>,
+    put: &StateWriter<'_>,
     space: &str,
     bytes: &[u8],
     expected_author: Option<&str>,
     followed: &[(String, bool)],
 ) -> Result<Result<String, String>, String> {
-    let mut data = load()?;
+    let mut data = load_with(get)?;
     let meta = shared_meta(&data, space)?;
     let file = sharing::decode_file(bytes).map_err(str::to_string)?;
     let candidate = sharing::decode_payload(&file.payload).map_err(str::to_string)?;
@@ -533,7 +592,7 @@ fn ingest_write(
     if meta["last_check"][exclusion_target(expected_author, author)]["state"] == "excluded" {
         return Err("excluded".into());
     }
-    let prior = held_file(space, author)?;
+    let prior = held_file_with(get, space, author)?;
     let held = prior
         .as_ref()
         .map(|(batch, file)| sharing::Held { batch, bytes: file });
@@ -552,14 +611,14 @@ fn ingest_write(
         Err("unchanged") => {
             data["shared_spaces"][space]["last_check"][author]["state"] = json!("shared");
             data["shared_spaces"][space]["last_check"][author]["reason"] = json!(null);
-            save(&data)?;
+            save_with(&data, put)?;
             return Ok(Ok("unchanged".into()));
         }
         Err(code) => {
             if record_failure(&mut data, space, expected_author, author, code, &|key| {
-                Ok(held_file(space, key)?.is_some())
+                Ok(held_file_with(get, space, key)?.is_some())
             })? {
-                save(&data)?;
+                save_with(&data, put)?;
             }
             return Ok(Err(code.into()));
         }
@@ -573,10 +632,10 @@ fn ingest_write(
             data["shared_spaces"][space]["joined"] = json!(true);
         }
     }
-    state::put(&batch_key(space, author), bytes).map_err(|_| "state_unavailable")?;
+    put(&batch_key(space, author), bytes)?;
     data["shared_spaces"][space]["last_check"][author] =
         json!({"state":"shared","reason":null,"seen":seen_ms()});
-    save(&data)?;
+    save_with(&data, put)?;
     Ok(Ok("accepted".into()))
 }
 
@@ -2107,17 +2166,32 @@ fn access_list_or_empty(value: &Data) -> Result<Vec<String>, String> {
     }
 }
 
+fn check_join_convener(
+    followed: &[followed_keys::FollowedKey],
+    convener: &str,
+) -> Result<(), String> {
+    let entry = followed
+        .iter()
+        .find(|entry| entry.key == convener)
+        .ok_or("member_not_followed")?;
+    if entry.compromised {
+        return Err("compromised".into());
+    }
+    if entry.location.is_none() {
+        return Err("no_location".into());
+    }
+    Ok(())
+}
+
 fn join_write_with(
     get: &StateReader<'_>,
     put: &StateWriter<'_>,
     invite: &str,
     convener: &str,
     own: &str,
-    followed: &dyn Fn() -> Result<bool, String>,
+    followed: &dyn Fn() -> Result<(), String>,
 ) -> Result<(), String> {
-    if !followed()? {
-        return Err("member_not_followed".into());
-    }
+    followed()?;
     let mut data = load_with(get)?;
     if data["shared_spaces"][invite].is_object() {
         return Err("space_exists".into());
@@ -2266,11 +2340,7 @@ impl owner::Guest for Mod {
                 &invite,
                 convener,
                 &own,
-                &|| {
-                    Ok(followed_list()?.iter().any(|entry| {
-                        entry.key == convener && entry.location.is_some() && !entry.compromised
-                    }))
-                },
+                &|| check_join_convener(&followed_list()?, convener),
             )
         };
         retry_write_with(&write, &state::commit)?;
@@ -2639,20 +2709,14 @@ impl sharing_api::Guest for Mod {
             outcomes.push((key, outcome));
         }
         let write = || {
-            let mut data = load()?;
-            for (key, outcome) in &outcomes {
-                if let Err(code) = outcome {
-                    record_check(
-                        &mut data,
-                        &space,
-                        key,
-                        code,
-                        held_file(&space, key)?.is_some(),
-                    );
-                }
-            }
-            save(&data)?;
-            member_info(&space, &shared_meta(&data, &space)?)
+            let readable = |data: &Data| shared_readable(&data, &space);
+            refresh_write_with(
+                &host_get,
+                &|key, bytes| state::put(key, bytes).map_err(|_| "state_unavailable".into()),
+                &space,
+                &outcomes,
+                &readable,
+            )
         };
         retry_write_with(&write, &state::commit)
     }
@@ -3056,9 +3120,13 @@ mod tests {
                 _ => None,
             };
             if let Some(helper) = helper {
+                let retried = function
+                    .split_once("let write = || {")
+                    .expect("write closure")
+                    .1;
                 assert!(
-                    function.contains(helper),
-                    "{interface}.{name} bypasses {helper}"
+                    retried.trim_start().starts_with(helper),
+                    "{interface}.{name} must call {helper} inside its retry closure"
                 );
             }
         }
@@ -3072,7 +3140,12 @@ mod tests {
         assert!(
             append.contains("let write = || {")
                 && append.contains("retry_write_with(&write, &state::commit)?")
-                && append.contains("append_write_with("),
+                && append
+                    .split_once("let write = || {")
+                    .expect("append write closure")
+                    .1
+                    .trim_start()
+                    .starts_with("append_write_with("),
             "state and draft must retry their shared append operation"
         );
     }
@@ -3103,7 +3176,11 @@ mod tests {
                     "own",
                     &|| {
                         checks.set(checks.get() + 1);
-                        Ok(checks.get() == 1)
+                        if checks.get() == 1 {
+                            Ok(())
+                        } else {
+                            Err("member_not_followed".into())
+                        }
                     },
                 )
             },
@@ -3123,6 +3200,67 @@ mod tests {
             !final_state["shared_spaces"]["shared:convener.00112233445566778899aabbccddeeff"]
                 .is_object()
         );
+    }
+
+    #[test]
+    fn s526_r1_p1_2_join_rechecks_compromised_convener() {
+        // F-SHR-2: a compromised key on attempt two cannot create a join.
+        let valid = followed_keys::FollowedKey {
+            key: "convener".into(),
+            location: Some("https://example.test/".into()),
+            compromised: false,
+        };
+        let compromised = followed_keys::FollowedKey {
+            compromised: true,
+            ..valid.clone()
+        };
+        assert_eq!(
+            check_join_convener(&[], "convener"),
+            Err("member_not_followed".into())
+        );
+        assert_eq!(
+            check_join_convener(
+                &[followed_keys::FollowedKey {
+                    location: None,
+                    ..valid.clone()
+                }],
+                "convener"
+            ),
+            Err("no_location".into())
+        );
+        let checks = Cell::new(0);
+        let result = retry_write_with(
+            &|| {
+                join_write_with(
+                    &|_| Ok(None),
+                    &|_, _| Ok(()),
+                    "shared:convener.00112233445566778899aabbccddeeff",
+                    "convener",
+                    "own",
+                    &|| {
+                        checks.set(checks.get() + 1);
+                        let current = if checks.get() == 1 {
+                            &valid
+                        } else {
+                            &compromised
+                        };
+                        check_join_convener(std::slice::from_ref(current), "convener")
+                    },
+                )
+            },
+            &|| Err(state::StateError::Conflict),
+        );
+        assert_eq!(result, Err("compromised".into()));
+        assert_eq!(checks.get(), 2);
+        let source = include_str!("lib.rs");
+        let join = source
+            .split_once("    async fn join(")
+            .expect("join")
+            .1
+            .split_once("    async fn offer(")
+            .expect("join end")
+            .0;
+        assert!(join.contains("check_join_convener(&followed_list()?, convener)"));
     }
 
     #[test]
@@ -3160,11 +3298,265 @@ mod tests {
     #[test]
     fn adv_s526_refresh_retry_skips_read_grant_recheck() {
         let source = include_str!("lib.rs");
-        let write = source.split_once("    async fn refresh(").expect("refresh").1
-            .split_once("let write = || {").expect("write closure").1
-            .split_once("retry_write_with(&write").expect("closure end").0;
-        assert!(write.contains("shared_readable(&data, &space)"),
-            "refresh retry does not recheck shared_readable on the reloaded state");
+        let write = source
+            .split_once("    async fn refresh(")
+            .expect("refresh")
+            .1
+            .split_once("let write = || {")
+            .expect("write closure")
+            .1
+            .split_once("retry_write_with(&write")
+            .expect("closure end")
+            .0;
+        assert!(
+            write.contains("shared_readable(&data, &space)"),
+            "refresh retry does not recheck shared_readable on the reloaded state"
+        );
+    }
+
+    #[test]
+    fn s526_r1_f1_2_signed_call_sites_pass_proposed_roster() {
+        // F-SHR-1 / F-SHR-3: pin the actual host arguments through both layers.
+        let source = include_str!("lib.rs");
+        let body = |name: &str| {
+            source
+                .split_once(&format!("    async fn {name}("))
+                .expect("host call exists")
+                .1
+                .split("    async fn ")
+                .next()
+                .expect("body")
+                .split_once("commit_signed_batch(")
+                .expect("signed commit")
+                .1
+                .split_once(")?;")
+                .expect("call end")
+                .0
+                .split_whitespace()
+                .collect::<String>()
+        };
+        assert!(body("create_shared").ends_with(",&members"));
+        assert!(body("invite").ends_with(",&proposed_members,"));
+        let pass_on = source
+            .split_once("fn commit_signed_batch(")
+            .expect("host wrapper")
+            .1
+            .split_once("fn save(")
+            .expect("wrapper end")
+            .0
+            .split_once("commit_signed_batch_with(")
+            .expect("seam call")
+            .1
+            .split_whitespace()
+            .collect::<String>();
+        assert!(pass_on.contains("bytes,proposed_members,"));
+    }
+
+    #[test]
+    fn s526_r1_f1_1_refresh_retry_refuses_withdrawn_read_grant() {
+        // F-SAF-1: the retry may not return member details after withdrawal.
+        let space = "shared:convener.00112233445566778899aabbccddeeff";
+        let identity = "pub/cap";
+        let mut initial = load_with(&|_| Ok(None)).expect("state");
+        initial["shared_spaces"][space] = json!({"title":"Q1","convener":"convener","own_key":"own","joined":true,"members":["bob"],"last_check":{}});
+        initial["approvals"][identity][space]["reads"] = json!(["pub/cap#kind"]);
+        let committed = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
+        save_with(&initial, &|key, bytes| {
+            committed.borrow_mut().insert(key.into(), bytes.to_vec());
+            Ok(())
+        })
+        .expect("initial save");
+        let staged = RefCell::new(committed.borrow().clone());
+        let attempts = Cell::new(0);
+        let outcomes = vec![("bob".into(), Err("not_found".into()))];
+        let result = retry_write_with(
+            &|| {
+                *staged.borrow_mut() = committed.borrow().clone();
+                refresh_write_with(
+                    &|key| Ok(staged.borrow().get(key).cloned()),
+                    &|key, bytes| {
+                        staged.borrow_mut().insert(key.into(), bytes.to_vec());
+                        Ok(())
+                    },
+                    space,
+                    &outcomes,
+                    &|data| shared_readable_for(data, space, identity),
+                )
+            },
+            &|| {
+                attempts.set(attempts.get() + 1);
+                if attempts.get() == 1 {
+                    let mut latest =
+                        load_with(&|key| Ok(committed.borrow().get(key).cloned())).expect("latest");
+                    latest["approvals"][identity][space]["reads"] = json!([]);
+                    save_with(&latest, &|key, bytes| {
+                        committed.borrow_mut().insert(key.into(), bytes.to_vec());
+                        Ok(())
+                    })
+                    .expect("withdraw");
+                    Err(state::StateError::Conflict)
+                } else {
+                    *committed.borrow_mut() = staged.borrow().clone();
+                    Ok(())
+                }
+            },
+        );
+        assert!(matches!(result, Err(error) if error == "not_granted"));
+        assert_eq!(attempts.get(), 1);
+        let latest = load_with(&|key| Ok(committed.borrow().get(key).cloned())).expect("latest");
+        assert!(latest["shared_spaces"][space]["last_check"]["bob"].is_null());
+    }
+
+    #[test]
+    fn s526_r1_p1_1_offer_and_refresh_keep_both_writes_after_conflict() {
+        // F-SHR-5 / F-SHR-6: a real signed offer is rechecked against the
+        // refresh state committed by the competing writer.
+        let fixture: Data = serde_json::from_str(include_str!("../../tests/sharing_offer.json"))
+            .expect("offer fixture");
+        let space = fixture["steps"][1]["args"]["space"]
+            .as_str()
+            .expect("space");
+        let bytes = fixture["steps"][1]["args"]["bytes"]
+            .as_array()
+            .expect("bytes")
+            .iter()
+            .map(|value| u8::try_from(value.as_u64().expect("byte")).expect("u8"))
+            .collect::<Vec<_>>();
+        let convener = space
+            .strip_prefix("shared:")
+            .expect("shared")
+            .split_once('.')
+            .expect("nonce")
+            .0;
+        let own = fixture["fakes"]["watane:host/identity-sign"]["own-public-key"]["ok"]
+            .as_str()
+            .expect("own");
+        let bob = fixture["fakes"]["watane:host/followed-keys"]["list"]["ok"][1]["key"]
+            .as_str()
+            .expect("bob");
+        let trust = vec![(convener.to_string(), false), (bob.to_string(), false)];
+        let mut initial = load_with(&|_| Ok(None)).expect("state");
+        initial["shared_spaces"][space] = json!({"title":"","convener":convener,"own_key":own,"asker":null,"joined":false,"members":[],"last_check":{}});
+        let committed = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
+        save_with(&initial, &|key, bytes| {
+            committed.borrow_mut().insert(key.into(), bytes.to_vec());
+            Ok(())
+        })
+        .expect("initial save");
+        let staged = RefCell::new(committed.borrow().clone());
+        let attempts = Cell::new(0);
+        let offered = retry_write_with(
+            &|| {
+                *staged.borrow_mut() = committed.borrow().clone();
+                ingest_write_with(
+                    &|key| Ok(staged.borrow().get(key).cloned()),
+                    &|key, bytes| {
+                        staged.borrow_mut().insert(key.into(), bytes.to_vec());
+                        Ok(())
+                    },
+                    space,
+                    &bytes,
+                    None,
+                    &trust,
+                )
+            },
+            &|| {
+                attempts.set(attempts.get() + 1);
+                if attempts.get() == 1 {
+                    refresh_write_with(
+                        &|key| Ok(committed.borrow().get(key).cloned()),
+                        &|key, bytes| {
+                            committed.borrow_mut().insert(key.into(), bytes.to_vec());
+                            Ok(())
+                        },
+                        space,
+                        &[(bob.into(), Err("not_found".into()))],
+                        &|_| Ok(()),
+                    )
+                    .expect("refresh commits");
+                    Err(state::StateError::Conflict)
+                } else {
+                    *committed.borrow_mut() = staged.borrow().clone();
+                    Ok(())
+                }
+            },
+        );
+        assert_eq!(offered, Ok(Ok("accepted".into())));
+        assert_eq!(attempts.get(), 2);
+        let final_state =
+            load_with(&|key| Ok(committed.borrow().get(key).cloned())).expect("state");
+        assert_eq!(
+            final_state["shared_spaces"][space]["last_check"][bob]["reason"],
+            "not_found"
+        );
+        assert_eq!(
+            final_state["shared_spaces"][space]["last_check"][convener]["state"],
+            "shared"
+        );
+        assert_eq!(
+            committed
+                .borrow()
+                .get(&batch_key(space, convener))
+                .map(Vec::as_slice),
+            Some(bytes.as_slice())
+        );
+
+        let conflicts = Cell::new(0);
+        let exhausted = retry_write_with(
+            &|| {
+                ingest_write_with(
+                    &|key| Ok(committed.borrow().get(key).cloned()),
+                    &|_, _| Ok(()),
+                    space,
+                    &bytes,
+                    None,
+                    &trust,
+                )
+            },
+            &|| {
+                conflicts.set(conflicts.get() + 1);
+                Err(state::StateError::Conflict)
+            },
+        );
+        assert_eq!(exhausted, Err("state_unavailable".into()));
+        assert_eq!(conflicts.get(), 3);
+    }
+
+    #[test]
+    fn s526_r1_p1_5_refresh_reports_local_failure_without_blaming_member() {
+        // F-SHR-7: a home conflict is not stored as a member check reason.
+        let space = "shared:convener.00112233445566778899aabbccddeeff";
+        let mut data = load_with(&|_| Ok(None)).expect("state");
+        data["shared_spaces"][space] = json!({"title":"Q1","convener":"convener","own_key":"own","joined":true,"members":["bob"],"last_check":{}});
+        let encoded = serde_json::to_vec(&data).expect("state bytes");
+        let get = |key: &str| Ok((key == "attitudes-v1").then(|| encoded.clone()));
+        let outcomes = [("bob".into(), Err("state_unavailable".into()))];
+        let result = refresh_write_with(
+            &get,
+            &|_, _| panic!("a local failure must not write member status"),
+            space,
+            &outcomes,
+            &|_| Ok(()),
+        );
+        assert!(matches!(result, Err(error) if error == "state_unavailable"));
+        let conflicts = Cell::new(0);
+        let exhausted = retry_write_with(
+            &|| {
+                refresh_write_with(
+                    &get,
+                    &|_, _| Ok(()),
+                    space,
+                    &[("bob".into(), Err("not_found".into()))],
+                    &|_| Ok(()),
+                )
+            },
+            &|| {
+                conflicts.set(conflicts.get() + 1);
+                Err(state::StateError::Conflict)
+            },
+        );
+        assert!(matches!(exhausted, Err(error) if error == "state_unavailable"));
+        assert_eq!(conflicts.get(), 3);
     }
 
     #[test]

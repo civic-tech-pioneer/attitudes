@@ -35,6 +35,7 @@ const reasons: Record<string, string> = {
   compromised: 'This member’s key is compromised',
   member_not_followed: 'This member is no longer followed. Check whom you follow, then try again.',
   state_conflict: 'The shared space changed while you were sharing. Review it and try again.',
+  state_unavailable: 'This home could not save the latest shared state. Try again.',
 };
 const showReason = (reason?: string, own = false) => reason === 'batch_too_large' && own ? 'The batch file is too large to share' : reason ? (reasons[reason] ?? reason.replaceAll('_', ' ')) : '';
 /** S406: while watane refuses the fetch (`not_granted`, TECHNICAL 8.4, 8.5), every other member shows that reason; nothing is stored. */
@@ -101,7 +102,11 @@ export default function SharedSpaces(props: { changed?: number }) {
   const join = () => run(async () => {
     const space = await call<string>('owner.join', { invite: invite().trim() }); setInvite('');
     setMessage(`Joining ${space}. Fetching its convener’s batch.`);
-    await fetchMembers(space);
+    try { await fetchMembers(space); }
+    catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      setMessage(`Joined ${space}, but fetching its convener’s batch failed: ${showReason(reason)}`);
+    }
   });
   const share = (space: string) => run(async () => { const batch = await call<{ seq: number; written: boolean }>('sharing.share', { space, changes: [] }); setMessage(`Shared batch ${batch.seq}${batch.written ? ' to the picked folder' : '; use Write file again to write the signed batch'}.`); }, true);
   const publish = (space: string) => run(async () => { const batch = await call<{ seq: number; written: boolean }>('owner.publish', { space }); setMessage(batch.written ? `Wrote batch ${batch.seq} to the picked folder.` : `Batch ${batch.seq} is still signed but could not be written. Try Write file again.`); }, true);
