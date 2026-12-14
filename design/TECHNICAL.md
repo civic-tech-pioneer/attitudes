@@ -639,6 +639,9 @@ every kind of the batch. The person copies the folder's `attitudes/` beside thei
 channel, so that its URL is the member's followed location followed by
 `attitudes/<convener key>.<nonce>.batch`. Publishing to a host is the
 person's own step: no watane grant uploads it.
+For a convener, `owner.publish` refuses to write an old signed batch whose
+roster still names a now compromised followed key. The convener shares again
+to sign a new roster before writing its file.
 
 Local writes in a shared space (`state` and `retract` in the `self`
 voice, `draft`, owner confirmation) change the local log as in a local
