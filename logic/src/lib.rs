@@ -118,15 +118,19 @@ fn validate_proposed_members(
     Ok(())
 }
 
+/// Uses the first followed entry for a key, as fetch and author checks do (TECHNICAL 8.4).
+fn followed_compromised(key: &str, followed: &[followed_keys::FollowedKey]) -> bool {
+    followed
+        .iter()
+        .find(|entry| entry.key == key)
+        .is_some_and(|entry| entry.compromised)
+}
+
 /// Keeps only members whose followed key is not marked compromised (TECHNICAL 8.3).
 fn safe_roster(members: &[String], followed: &[followed_keys::FollowedKey]) -> Vec<String> {
     members
         .iter()
-        .filter(|key| {
-            !followed
-                .iter()
-                .any(|entry| &entry.key == *key && entry.compromised)
-        })
+        .filter(|key| !followed_compromised(key, followed))
         .cloned()
         .collect()
 }
@@ -135,11 +139,10 @@ fn check_publish_roster(
     members: &[String],
     followed: &[followed_keys::FollowedKey],
 ) -> Result<(), String> {
-    if members.iter().any(|key| {
-        followed
-            .iter()
-            .any(|entry| &entry.key == key && entry.compromised)
-    }) {
+    if members
+        .iter()
+        .any(|key| followed_compromised(key, followed))
+    {
         return Err("compromised".into());
     }
     Ok(())
@@ -161,11 +164,10 @@ fn signed_reload_with(
                 error
             }
         })?;
-        if retained.iter().any(|key| {
-            current
-                .iter()
-                .any(|entry| &entry.key == key && entry.compromised)
-        }) {
+        if retained
+            .iter()
+            .any(|key| followed_compromised(key, &current))
+        {
             return Err("state_conflict".into());
         }
     }
@@ -2722,6 +2724,14 @@ fn retained_outside_scope(
     )
 }
 
+fn share_roster(
+    previous: Option<&sharing::Batch>,
+    followed: Option<&[followed_keys::FollowedKey]>,
+) -> Option<(String, Vec<String>)> {
+    let (title, members) = previous?.roster.as_ref()?;
+    Some((title.clone(), safe_roster(members, followed?)))
+}
+
 impl sharing_api::Guest for Mod {
     async fn spaces() -> Result<Vec<String>, String> {
         let data = load()?;
@@ -2902,15 +2912,15 @@ impl sharing_api::Guest for Mod {
         let next_seq = previous
             .as_ref()
             .map_or(Ok(1), |batch| batch.seq.checked_add(1).ok_or("form"))?;
-        let roster = if meta["convener"] == own {
-            let followed = followed_list()?;
-            previous
-                .as_ref()
-                .and_then(|batch| batch.roster.as_ref())
-                .map(|(title, keys)| (title.clone(), safe_roster(keys, &followed)))
+        let followed = if previous
+            .as_ref()
+            .is_some_and(|batch| batch.roster.is_some())
+        {
+            Some(followed_list()?)
         } else {
             None
         };
+        let roster = share_roster(previous.as_ref(), followed.as_deref());
         let batch = sharing::Batch {
             space: space.clone(),
             author: own.clone(),
@@ -3003,6 +3013,23 @@ mod tests {
             },
         ];
         assert_eq!(safe_roster(&members, &followed), vec!["cleo"]);
+        let previous = sharing::Batch {
+            space: "shared:convener.00112233445566778899aabbccddeeff".into(),
+            author: "convener".into(),
+            seq: 1,
+            roster: Some(("Q1".into(), members.clone())),
+            subjects: vec![],
+            attitudes: vec![],
+        };
+        assert_eq!(
+            share_roster(Some(&previous), Some(&followed)),
+            Some(("Q1".into(), vec!["cleo".into()])),
+        );
+        let member = sharing::Batch {
+            roster: None,
+            ..previous
+        };
+        assert_eq!(share_roster(Some(&member), None), None);
         let source = include_str!("lib.rs");
         let invite = source
             .split_once("    async fn invite(")
@@ -3019,7 +3046,8 @@ mod tests {
             .expect("share end")
             .0;
         assert!(invite.contains("safe_roster(&roster, &followed)"));
-        assert!(share.contains("safe_roster(keys, &followed)"));
+        assert!(share.contains("share_roster(previous.as_ref(), followed.as_deref())"));
+        assert!(share.contains("data[\"shared_spaces\"][&space][\"members\"] = json!(keys)"));
     }
 
     #[test]
@@ -4141,9 +4169,9 @@ mod tests {
             signed_reload_with(&[], &bob, &|| Ok(data.clone()), &|| Ok(compromised.clone())),
             Err("state_conflict".into())
         );
-        signed_reload_with(&[], &["cleo".into()], &|| Ok(data.clone()), &|| Ok(
-            compromised.clone()
-        ))
+        signed_reload_with(&[], &["cleo".into()], &|| Ok(data.clone()), &|| {
+            Ok(compromised.clone())
+        })
         .expect("an unrelated compromised key does not block the retained member");
     }
 
