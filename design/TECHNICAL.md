@@ -136,9 +136,14 @@ scripted turns; an empty or oversized answer fails. It rechecks the live
 claim, role enablement and grants after the wait, then writes the answer in
 `agent:<identity>/<role>/<profile>` voice with the role's basis and mode and
 `session:<id>` provenance. The one C1 call returns that attitude id, or the
-closed `role-failure` case `refused`, `unavailable` or `failed`. C5's
-`not-allowed` and `refused` map to `refused`, `unavailable` to `unavailable`,
-and `failed` and `unreadable` to `failed`. Local validation and grant refusal
+closed `role-failure` case `claim-held`, `session-limit`, `refused`,
+`unavailable` or `failed`. An active claim on that item returns `claim-held`
+before a new claim is written or C5 is called; the first turn and its answer
+are untouched. C5's `not-allowed` and `refused` map to `refused`. An
+`unavailable` payload whose leading code is exactly `session-limit:` maps to
+`session-limit`; every other `unavailable` payload stays `unavailable`,
+including one with that text later in the payload. The prose after the leading
+code is free. C5's `failed` and `unreadable` map to `failed`. Local validation and grant refusal
 map to `refused`; storage and invalid answers map to `failed`. Dropping the
 call signals cancellation to C5; attitudes ends the wait and marks that
 turn dead in instance memory without a host write. Each role claim records
@@ -353,7 +358,9 @@ the rating and ranking worklist wiring slices when each copies the current kit.
 retain their values, errors, grants and source guarantee. `run-role` and
 `complete-role` are replaced by the one awaited `role-turn` of section 5.
 Host state refusal or conflict is returned as `state_unavailable` by calls
-that expose string errors; `role-turn` reports `failed` instead. The error
+that expose string errors; `role-turn` reports `failed` instead. Its other
+failure cases are `claim-held`, `session-limit`, `refused` and `unavailable` as
+section 5 specifies. The error
 is retained rather than ignored.
 Writing C1 `api` and `owner` calls, including shared-ingest `owner.offer`,
 and `sharing.refresh` commit before returning their result. Signed-batch
