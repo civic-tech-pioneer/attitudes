@@ -118,20 +118,58 @@ fn validate_proposed_members(
     Ok(())
 }
 
+/// Uses the first followed entry for a key, as fetch and author checks do (TECHNICAL 8.4).
+fn followed_compromised(key: &str, followed: &[followed_keys::FollowedKey]) -> bool {
+    followed
+        .iter()
+        .find(|entry| entry.key == key)
+        .is_some_and(|entry| entry.compromised)
+}
+
+/// Keeps only members whose followed key is not marked compromised (TECHNICAL 8.3).
+fn safe_roster(members: &[String], followed: &[followed_keys::FollowedKey]) -> Vec<String> {
+    members
+        .iter()
+        .filter(|key| !followed_compromised(key, followed))
+        .cloned()
+        .collect()
+}
+
+fn check_publish_roster(
+    members: &[String],
+    followed: &[followed_keys::FollowedKey],
+) -> Result<(), String> {
+    if members
+        .iter()
+        .any(|key| followed_compromised(key, followed))
+    {
+        return Err("compromised".into());
+    }
+    Ok(())
+}
+
 fn signed_reload_with(
     proposed: &[String],
+    retained: &[String],
     load: &dyn Fn() -> Result<Data, String>,
     followed: &dyn Fn() -> Result<Vec<followed_keys::FollowedKey>, String>,
 ) -> Result<Data, String> {
     let latest = load()?;
-    if !proposed.is_empty() {
-        validate_proposed_members(proposed, &followed()?).map_err(|error| {
+    if !proposed.is_empty() || !retained.is_empty() {
+        let current = followed()?;
+        validate_proposed_members(proposed, &current).map_err(|error| {
             if matches!(error.as_str(), "member_not_followed" | "compromised") {
                 "state_conflict".into()
             } else {
                 error
             }
         })?;
+        if retained
+            .iter()
+            .any(|key| followed_compromised(key, &current))
+        {
+            return Err("state_conflict".into());
+        }
     }
     Ok(latest)
 }
@@ -523,14 +561,16 @@ fn refresh_write_with(
     space: &str,
     outcomes: &[(String, Result<(), String>)],
     readable: &dyn Fn(Data) -> Result<Data, String>,
-) -> Result<sharing_api::SpaceInfo, String> {
+) -> Result<Result<sharing_api::SpaceInfo, String>, String> {
     let mut data = readable(load_with(get)?)?;
     shared_meta(&data, space)?;
+    let mut local_failure = false;
     for (key, outcome) in outcomes {
         if let Err(code) = outcome {
             // Exhausted local retries are a home failure, not a member's status.
             if code == "state_unavailable" {
-                return Err(code.clone());
+                local_failure = true;
+                continue;
             }
             record_check(
                 &mut data,
@@ -542,7 +582,10 @@ fn refresh_write_with(
         }
     }
     save_with(&data, put)?;
-    member_info_with(get, space, &shared_meta(&data, space)?)
+    if local_failure {
+        return Ok(Err("state_unavailable".into()));
+    }
+    Ok(member_info_with(get, space, &shared_meta(&data, space)?))
 }
 
 async fn ingest(
@@ -952,12 +995,13 @@ fn commit_signed_batch_with(
     key: &str,
     bytes: &[u8],
     proposed_members: &[String],
+    retained_members: &[String],
     reload: &dyn Fn() -> Result<Data, String>,
     followed: &dyn Fn() -> Result<Vec<followed_keys::FollowedKey>, String>,
     put: &StateWriter<'_>,
     commit: &dyn Fn() -> Result<(), String>,
 ) -> Result<(), String> {
-    let latest = signed_reload_with(proposed_members, reload, followed)?;
+    let latest = signed_reload_with(proposed_members, retained_members, reload, followed)?;
     let merged = rebase_signed_state(base, signed, &latest)?;
     save_with(&merged, put)?;
     put(key, bytes)?;
@@ -997,6 +1041,7 @@ fn commit_signed_batch(
     key: &str,
     bytes: &[u8],
     proposed_members: &[String],
+    retained_members: &[String],
 ) -> Result<(), String> {
     commit_signed_batch_with(
         base,
@@ -1004,6 +1049,7 @@ fn commit_signed_batch(
         key,
         bytes,
         proposed_members,
+        retained_members,
         &|| {
             // No signed data is staged yet. End the pre-prompt transaction
             // so this load sees a claim committed during the signature.
@@ -2256,7 +2302,14 @@ impl owner::Guest for Mod {
         let bytes = sign_batch(&batch).await?;
         let asker = sharing::decode_file(&bytes).map_err(str::to_string)?.asker;
         data["shared_spaces"][&space] = json!({"title":title,"convener":own,"own_key":own,"asker":asker,"joined":true,"members":members,"last_check":{own.clone(): {"state":"shared","reason":null,"seen":seen_ms()}}});
-        commit_signed_batch(&base, &data, &batch_key(&space, &own), &bytes, &members)?;
+        commit_signed_batch(
+            &base,
+            &data,
+            &batch_key(&space, &own),
+            &bytes,
+            &members,
+            &members,
+        )?;
         let _written = publish_bytes(&space, &bytes);
         let _ = changes::changed().await;
         Ok(space)
@@ -2282,6 +2335,7 @@ impl owner::Guest for Mod {
         }
         roster.sort();
         roster.dedup();
+        roster = safe_roster(&roster, &followed);
         if roster.len() > 15 || roster.contains(&own.to_string()) {
             return Err("too_many_members".into());
         }
@@ -2306,6 +2360,7 @@ impl owner::Guest for Mod {
             &batch_key(&space, own),
             &bytes,
             &proposed_members,
+            &roster,
         )?;
         let written = publish_bytes(&space, &bytes);
         let _ = changes::changed().await;
@@ -2363,6 +2418,9 @@ impl owner::Guest for Mod {
         let meta = shared_meta(&data, &space)?;
         let own = meta["own_key"].as_str().ok_or("corrupt_store")?;
         let (batch, bytes) = held_file(&space, own)?.ok_or("nothing_signed")?;
+        if let Some((_, members)) = &batch.roster {
+            check_publish_roster(members, &followed_list()?)?;
+        }
         let written = publish_bytes(&space, &bytes);
         Ok(owner::SharedBatch {
             seq: batch.seq,
@@ -2666,6 +2724,14 @@ fn retained_outside_scope(
     )
 }
 
+fn share_roster(
+    previous: Option<&sharing::Batch>,
+    followed: Option<&[followed_keys::FollowedKey]>,
+) -> Option<(String, Vec<String>)> {
+    let (title, members) = previous?.roster.as_ref()?;
+    Some((title.clone(), safe_roster(members, followed?)))
+}
+
 impl sharing_api::Guest for Mod {
     async fn spaces() -> Result<Vec<String>, String> {
         let data = load()?;
@@ -2720,7 +2786,7 @@ impl sharing_api::Guest for Mod {
                 &readable,
             )
         };
-        retry_write_with(&write, &state::commit)
+        retry_write_with(&write, &state::commit)?
     }
     async fn pending(space: String, kinds: Vec<String>) -> Result<Vec<api::Attitude>, String> {
         authorize(&space, &kinds, false)?;
@@ -2846,18 +2912,38 @@ impl sharing_api::Guest for Mod {
         let next_seq = previous
             .as_ref()
             .map_or(Ok(1), |batch| batch.seq.checked_add(1).ok_or("form"))?;
+        let followed = if previous
+            .as_ref()
+            .is_some_and(|batch| batch.roster.is_some())
+        {
+            Some(followed_list()?)
+        } else {
+            None
+        };
+        let roster = share_roster(previous.as_ref(), followed.as_deref());
         let batch = sharing::Batch {
             space: space.clone(),
             author: own.clone(),
             seq: next_seq,
-            roster: previous.as_ref().and_then(|batch| batch.roster.clone()),
+            roster: roster.clone(),
             subjects,
             attitudes,
         };
         let file = sign_batch(&batch).await?;
         data["shared_spaces"][&space]["last_check"][&own] =
             json!({"state":"shared","reason":null,"seen":seen_ms()});
-        commit_signed_batch(&base, &data, &batch_key(&space, &own), &file, &[])?;
+        if let Some((_, keys)) = &roster {
+            data["shared_spaces"][&space]["members"] = json!(keys);
+        }
+        let checked_members = roster.as_ref().map_or(&[][..], |(_, keys)| keys.as_slice());
+        commit_signed_batch(
+            &base,
+            &data,
+            &batch_key(&space, &own),
+            &file,
+            &[],
+            checked_members,
+        )?;
         let written = publish_bytes(&space, &file);
         let _ = changes::changed().await;
         Ok(sharing_api::SharedBatch {
@@ -2875,6 +2961,163 @@ mod tests {
     use super::*;
     use std::cell::{Cell, RefCell};
     use std::collections::BTreeMap;
+
+    fn is_closure_body(body: &str, helper: &str) -> bool {
+        let body = body.trim_start();
+        if !body.starts_with(helper) {
+            return false;
+        }
+        let mut depth = 0;
+        for (index, ch) in body.char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return body[index + 1..].trim_start().starts_with('}');
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn regress_s529_retry_scan_checks_whole_closure_body() {
+        assert!(is_closure_body(
+            " retract_write_with(a, (b)) }",
+            "retract_write_with("
+        ));
+        assert!(!is_closure_body(
+            " retract_write_with(a, (b))?; save(&load()?) }",
+            "retract_write_with("
+        ));
+    }
+
+    #[test]
+    fn s529_compromised_member_is_not_in_next_signed_roster() {
+        // F-SHR-3 / F-SHR-5 / F-SHR-6: a previously invited compromised key
+        // receives no later signed batch as a roster member.
+        let members = vec!["bob".to_string(), "cleo".to_string()];
+        let followed = vec![
+            followed_keys::FollowedKey {
+                key: "bob".into(),
+                location: None,
+                compromised: true,
+            },
+            followed_keys::FollowedKey {
+                key: "cleo".into(),
+                location: None,
+                compromised: false,
+            },
+        ];
+        assert_eq!(safe_roster(&members, &followed), vec!["cleo"]);
+        let previous = sharing::Batch {
+            space: "shared:convener.00112233445566778899aabbccddeeff".into(),
+            author: "convener".into(),
+            seq: 1,
+            roster: Some(("Q1".into(), members.clone())),
+            subjects: vec![],
+            attitudes: vec![],
+        };
+        assert_eq!(
+            share_roster(Some(&previous), Some(&followed)),
+            Some(("Q1".into(), vec!["cleo".into()])),
+        );
+        let member = sharing::Batch {
+            roster: None,
+            ..previous
+        };
+        assert_eq!(share_roster(Some(&member), None), None);
+        let source = include_str!("lib.rs");
+        let invite = source
+            .split_once("    async fn invite(")
+            .expect("invite")
+            .1
+            .split_once("    async fn join(")
+            .expect("invite end")
+            .0;
+        let share = source
+            .split_once("    async fn share(")
+            .expect("share")
+            .1
+            .split_once("export!(Mod)")
+            .expect("share end")
+            .0;
+        assert!(invite.contains("safe_roster(&roster, &followed)"));
+        assert!(share.contains("share_roster(previous.as_ref(), followed.as_deref())"));
+        assert!(share.contains("data[\"shared_spaces\"][&space][\"members\"] = json!(keys)"));
+    }
+
+    #[test]
+    fn s529_old_signed_batch_cannot_be_republished_for_compromised_member() {
+        // F-SHR-3: Write file again must not bypass the next signing check.
+        let members = vec!["bob".to_string()];
+        let compromised = vec![followed_keys::FollowedKey {
+            key: "bob".into(),
+            location: None,
+            compromised: true,
+        }];
+        assert_eq!(
+            check_publish_roster(&members, &compromised),
+            Err("compromised".into())
+        );
+        assert_eq!(check_publish_roster(&[], &compromised), Ok(()));
+        assert_eq!(check_publish_roster(&["cleo".into()], &compromised), Ok(()));
+        let publish = include_str!("lib.rs")
+            .split_once("    async fn publish(")
+            .expect("publish")
+            .1
+            .split_once("    async fn retract(")
+            .expect("publish end")
+            .0;
+        assert!(publish.contains("check_publish_roster(members, &followed_list()?)?"));
+    }
+
+    #[test]
+    fn s529_role_turn_returns_the_stated_attitude_id() {
+        // F-WRK-4: one awaited role turn returns the attitude it stated.
+        let state = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
+        let get = |key: &str| Ok(state.borrow().get(key).cloned());
+        let put = |key: &str, bytes: &[u8]| {
+            state.borrow_mut().insert(key.into(), bytes.to_vec());
+            Ok(())
+        };
+        let initial = json!({"next": 1, "subjects": [], "logs": [], "declarations": {},
+            "approvals": {}, "claims": [{"key": "claim-1", "space": "demo"}]});
+        save_with(&initial, &put).expect("claim");
+        let mut completed = initial.clone();
+        completed["logs"] = json!([{"id": "a:1", "space": "demo"}]);
+        let output = futures::executor::block_on(finalize_role_turn_with(
+            "claim-1",
+            Ok(("a:1".into(), completed)),
+            || load_with(&get),
+            |data| save_with(data, &put),
+            || Ok(()),
+            |_, _| std::future::ready(Ok(())),
+            || async {},
+        ));
+        assert!(matches!(output, Ok(ref id) if id == "a:1"), "{output:?}");
+    }
+
+    #[test]
+    fn s529_refresh_returns_exhausted_ingest_failure_after_commit() {
+        // F-SHR-5 / F-SHR-7: the nested failure reaches the caller unchanged.
+        let source = include_str!("lib.rs");
+        let refresh = source
+            .split_once("    async fn refresh(")
+            .expect("refresh")
+            .1
+            .split_once("    async fn pending(")
+            .expect("refresh end")
+            .0;
+        assert!(
+            refresh
+                .trim_end()
+                .ends_with("retry_write_with(&write, &state::commit)?\n    }")
+        );
+    }
 
     #[test]
     fn s522_ac3_retract_retry_rechecks_write_grant() {
@@ -3127,8 +3370,8 @@ mod tests {
                     .expect("write closure")
                     .1;
                 assert!(
-                    retried.trim_start().starts_with(helper),
-                    "{interface}.{name} must call {helper} inside its retry closure"
+                    is_closure_body(retried, helper),
+                    "{interface}.{name} must use {helper} as the whole retry closure"
                 );
             }
         }
@@ -3142,12 +3385,13 @@ mod tests {
         assert!(
             append.contains("let write = || {")
                 && append.contains("retry_write_with(&write, &state::commit)?")
-                && append
-                    .split_once("let write = || {")
-                    .expect("append write closure")
-                    .1
-                    .trim_start()
-                    .starts_with("append_write_with("),
+                && is_closure_body(
+                    append
+                        .split_once("let write = || {")
+                        .expect("append write closure")
+                        .1,
+                    "append_write_with(",
+                ),
             "state and draft must retry their shared append operation"
         );
     }
@@ -3278,6 +3522,16 @@ mod tests {
             .0;
         assert!(ingest.contains("retry_write_with(&write, &state::commit)?"));
         assert!(!ingest.contains("save(&data)?"));
+        assert!(
+            is_closure_body(
+                ingest
+                    .split_once("let write = || {")
+                    .expect("ingest closure")
+                    .1,
+                "ingest_write_with(",
+            ),
+            "F-SHR-5 / F-SHR-6: the ingest write itself must be retried"
+        );
         let owner_offer = source
             .split_once("    async fn offer(")
             .expect("offer")
@@ -3337,8 +3591,9 @@ mod tests {
                 .split_whitespace()
                 .collect::<String>()
         };
-        assert!(body("create_shared").ends_with(",&members"));
-        assert!(body("invite").ends_with(",&proposed_members,"));
+        assert!(body("create_shared").ends_with(",&members,&members,"));
+        assert!(body("invite").ends_with(",&proposed_members,&roster,"));
+        assert!(body("share").ends_with(",&[],checked_members,"));
         let pass_on = source
             .split_once("fn commit_signed_batch(")
             .expect("host wrapper")
@@ -3351,7 +3606,7 @@ mod tests {
             .1
             .split_whitespace()
             .collect::<String>();
-        assert!(pass_on.contains("bytes,proposed_members,"));
+        assert!(pass_on.contains("bytes,proposed_members,retained_members,"));
     }
 
     #[test]
@@ -3485,7 +3740,8 @@ mod tests {
                         &[(bob.into(), Err("not_found".into()))],
                         &|data| Ok(data),
                     )
-                    .expect("refresh commits");
+                    .expect("refresh commits")
+                    .expect("refresh returns member info");
                     Err(state::StateError::Conflict)
                 } else {
                     *committed.borrow_mut() = staged.borrow().clone();
@@ -3543,14 +3799,8 @@ mod tests {
         let encoded = serde_json::to_vec(&data).expect("state bytes");
         let get = |key: &str| Ok((key == "attitudes-v1").then(|| encoded.clone()));
         let outcomes = [("bob".into(), Err("state_unavailable".into()))];
-        let result = refresh_write_with(
-            &get,
-            &|_, _| panic!("a local failure must not write member status"),
-            space,
-            &outcomes,
-            &|data| Ok(data),
-        );
-        assert!(matches!(result, Err(error) if error == "state_unavailable"));
+        let result = refresh_write_with(&get, &|_, _| Ok(()), space, &outcomes, &|data| Ok(data));
+        assert!(matches!(result, Ok(Err(error)) if error == "state_unavailable"));
         let conflicts = Cell::new(0);
         let exhausted = retry_write_with(
             &|| {
@@ -3569,6 +3819,50 @@ mod tests {
         );
         assert!(matches!(exhausted, Err(error) if error == "state_unavailable"));
         assert_eq!(conflicts.get(), 3);
+    }
+
+    #[test]
+    fn s529_refresh_preserves_other_member_checks_after_local_failure() {
+        // F-SHR-5 / F-SHR-7: one exhausted ingest leaves the other statuses saved.
+        let space = "shared:convener.00112233445566778899aabbccddeeff";
+        let mut initial = load_with(&|_| Ok(None)).expect("state");
+        initial["shared_spaces"][space] = json!({"title":"Q1","convener":"convener","own_key":"own","joined":true,"members":["bob","cleo"],"last_check":{}});
+        let staged = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
+        save_with(&initial, &|key, bytes| {
+            staged.borrow_mut().insert(key.into(), bytes.to_vec());
+            Ok(())
+        })
+        .expect("initial save");
+        let commits = Cell::new(0);
+        let result = retry_write_with(
+            &|| {
+                refresh_write_with(
+                    &|key| Ok(staged.borrow().get(key).cloned()),
+                    &|key, bytes| {
+                        staged.borrow_mut().insert(key.into(), bytes.to_vec());
+                        Ok(())
+                    },
+                    space,
+                    &[
+                        ("bob".into(), Err("not_found".into())),
+                        ("cleo".into(), Err("state_unavailable".into())),
+                    ],
+                    &|data| Ok(data),
+                )
+            },
+            &|| {
+                commits.set(commits.get() + 1);
+                Ok(())
+            },
+        );
+        assert!(matches!(result, Ok(Err(error)) if error == "state_unavailable"));
+        assert_eq!(commits.get(), 1);
+        let saved = load_with(&|key| Ok(staged.borrow().get(key).cloned())).expect("saved");
+        assert_eq!(
+            saved["shared_spaces"][space]["last_check"]["bob"]["reason"],
+            "not_found"
+        );
+        assert!(saved["shared_spaces"][space]["last_check"]["cleo"].is_null());
     }
 
     #[test]
@@ -3698,6 +3992,7 @@ mod tests {
             "signed-batch",
             b"signed",
             &[],
+            &[],
             &|| {
                 reloads.set(reloads.get() + 1);
                 Ok(latest.clone())
@@ -3734,6 +4029,7 @@ mod tests {
             &data,
             "signed-batch",
             b"signed",
+            &[],
             &[],
             &|| Ok(data.clone()),
             &|| panic!("no proposed members"),
@@ -3778,6 +4074,7 @@ mod tests {
                 "signed-batch",
                 b"signed",
                 &proposed,
+                &proposed,
                 &|| Ok(data.clone()),
                 &|| Ok(followed.clone()),
                 &|key, _| {
@@ -3809,6 +4106,7 @@ mod tests {
             "signed-batch",
             b"signed",
             &proposed,
+            &proposed,
             &|| Ok(data.clone()),
             &|| Ok(followed.clone()),
             &|key, _| {
@@ -3835,7 +4133,7 @@ mod tests {
             Err("member_not_followed".into())
         );
         assert_eq!(
-            signed_reload_with(&bob, &|| Ok(data.clone()), &|| Ok(vec![])),
+            signed_reload_with(&bob, &bob, &|| Ok(data.clone()), &|| Ok(vec![])),
             Err("state_conflict".into())
         );
         let compromised = vec![followed_keys::FollowedKey {
@@ -3848,16 +4146,33 @@ mod tests {
             Err("compromised".into())
         );
         assert_eq!(
-            signed_reload_with(&bob, &|| Ok(data.clone()), &|| Ok(compromised.clone())),
+            signed_reload_with(
+                &bob,
+                &bob,
+                &|| Ok(data.clone()),
+                &|| Ok(compromised.clone())
+            ),
             Err("state_conflict".into())
         );
         let reads = Cell::new(0);
-        signed_reload_with(&[], &|| Ok(data.clone()), &|| {
+        signed_reload_with(&[], &[], &|| Ok(data.clone()), &|| {
             reads.set(reads.get() + 1);
             Ok(vec![])
         })
         .expect("empty proposal does not read follows");
         assert_eq!(reads.get(), 0);
+        // F-SHR-3: an old member may be unfollowed; a compromised old
+        // member may not appear in the next signed roster.
+        signed_reload_with(&[], &bob, &|| Ok(data.clone()), &|| Ok(vec![]))
+            .expect("unfollowed old member is retained");
+        assert_eq!(
+            signed_reload_with(&[], &bob, &|| Ok(data.clone()), &|| Ok(compromised.clone())),
+            Err("state_conflict".into())
+        );
+        signed_reload_with(&[], &["cleo".into()], &|| Ok(data.clone()), &|| {
+            Ok(compromised.clone())
+        })
+        .expect("an unrelated compromised key does not block the retained member");
     }
 
     #[test]

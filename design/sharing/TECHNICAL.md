@@ -108,7 +108,9 @@ for each kind in the scope, the local current `self` attitudes and the
 subjects this member made, with `changes` applied as `self` statements;
 for each kind outside the scope, exactly the attitudes and subjects of the
 member's newest batch (none before the first). The roster is the newest
-batch's; only `owner.create-shared` and `owner.invite` change it. `seq` is
+batch's, except that a convener removes members marked compromised in its
+current followed keys before signing. `owner.create-shared` and `owner.invite`
+also add members. `seq` is
 one above the member's newest batch. A capability therefore never sends
 another kind's pending change, and its share never drops another kind's
 shared attitudes.
@@ -129,8 +131,9 @@ signature with `state_conflict`; a conflict during the final commit
 returns `state_conflict` without publishing. The signed payload and signature
 were made for the earlier state, so this path does not retry them after a
 conflict; a new attempt must ask the participant to sign the new batch.
-For `create-shared` and `invite`, the proposed members are checked again
-against the current followed keys after the signature and state reload.
+For `create-shared`, `invite`, and a convener's `share`, every member retained
+in the signed roster is checked again against the current followed keys after
+the signature and state reload.
 An unfollowed or compromised proposed member returns `state_conflict`
 before either state or batch bytes are staged.
 Known verification limit: a claim committed during a pending
@@ -153,6 +156,9 @@ every kind of the batch. The person copies the folder's `attitudes/` beside thei
 channel, so that its URL is the member's followed location followed by
 `attitudes/<convener key>.<nonce>.batch`. Publishing to a host is the
 person's own step: no watane grant uploads it.
+For a convener, `owner.publish` refuses to write an old signed batch whose
+roster still names a now compromised followed key. The convener shares again
+to sign a new roster before writing its file.
 
 Local writes in a shared space (`state` and `retract` in the `self`
 voice, `draft`, owner confirmation) change the local log as in a local
@@ -201,8 +207,9 @@ same checks from step 1. Each candidate, in this order:
    the envelope's asker, the purpose `attitudes/space-batch/1` and the
    payload, under the author's key (`bad_signature`). Attitudes verifies in
    its own logic (Q6, Q7).
-7. A convener batch's roster keeps every key of earlier rosters
-   (`roster_shrunk`); a non-convener author is a member (`not_member`); its
+7. A convener batch's roster keeps every key of earlier rosters except keys
+   this home marks compromised in its followed keys (`roster_shrunk` otherwise);
+   a non-convener author is a member (`not_member`); its
    subjects are its own (`form`).
 8. Order: `seq` above the held one is accepted; equal with equal bytes is
    `unchanged`; below is `stale`; equal with other bytes is `equivocation`.
@@ -216,13 +223,19 @@ the person removes the space; the reasons stay visible. Removal is not designed 
 Offer and refresh commit these writes through the bounded C1 conflict retry,
 including their last-check updates. A repeated conflict returns
 `state_unavailable`; the signed path in 8.3 does not retry.
+If one member's ingest exhausts its retries during refresh, refresh still
+commits the other members' check reasons, then returns `state_unavailable`.
+The failed member receives no new check reason.
 Known limit R8.2: an offer or refresh uses its call's followed-key
 snapshot through all retry attempts. A follow change between that snapshot
 and a later attempt can leave a newly untrusted batch accepted; a conflict
 from another state writer must also occur. This is the class of R8.1.
-Known limit R8.3: if `followed-keys.list` repeats a key, proposed-member
-validation uses its first entry. The provider's duplicate-key behavior is
+Known limit R8.3: if `followed-keys.list` repeats a key, author,
+proposed-member and roster-removal checks use its first entry. The provider's duplicate-key behavior is
 not specified here.
+Known limit R8.4: refresh's per-member ingest retry does not recheck the
+caller's read grant. The final refresh write rechecks it, and no batch reaches
+the caller during ingest.
 
 ### 8.5 Reads
 
