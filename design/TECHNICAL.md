@@ -355,9 +355,10 @@ retain their values, errors, grants and source guarantee. `run-role` and
 Host state refusal or conflict is returned as `state_unavailable` by calls
 that expose string errors; `role-turn` reports `failed` instead. The error
 is retained rather than ignored.
-Writing C1 `api` and `owner` calls other than signed-batch calls, `role-turn`,
-and the shared-ingest calls `owner.offer` and `sharing.refresh`
-commit before returning their result. On a host state conflict, they reload
+Writing C1 `api` and `owner` calls, including shared-ingest `owner.offer`,
+and `sharing.refresh` commit before returning their result. Signed-batch
+calls and `role-turn` follow the separate rules in sections 8.3 and 5.
+On a host state conflict, these ordinary writes reload
 and revalidate the operation against current state up to three attempts, so
 overlapping writes do not lose either update. Watane `spec/TECHNICAL.md`'s
 state-commit rule drops a conflicted transaction before the retry reads again.
@@ -366,10 +367,8 @@ Known verification limit S522 A1.1: watane rc.9 runs calls to this mod one at
 a time, so the real-host overlap is unverified until deliberation S463's rc.10
 repro runs after this slice merges. Its two-key grant and data recheck relies
 on one host transaction snapshot and conflict checks on both keys (S522 A2.2).
-Known limit S522 A2.1: shared-ingest `owner.offer` and `sharing.refresh` retain
-the host's raw conflict result; a follow-up issue covers their retry.
-Known limit S522 A1.2: a refused commit or
-a partially staged failed save might later persist its staged state, the same
+Known limit S522 A1.2: a refused commit or a partially staged failed save
+might later persist its staged state, the same
 class as the S511 A1.1 limit in section 5.
 
 `attitudes.wit` is the C1 interface. A capability calls `api`; the participant uses
@@ -383,8 +382,8 @@ class as the S511 A1.1 limit in section 5.
   may declare reads of any kind; approval still applies per identity and space
   (D001).
   R1.1 accepted risk under F-SAF-1: a later mod or update using the same
-  `local/<slug>` or `<publisher>/<slug>` identity inherits its existing approvals
-  and agent voice.
+  `local/<slug>` or `<publisher>/<slug>` identity inherits its existing
+  approvals and agent voice.
 - The attitudes page calls `owner.access(space)`, `owner.approve(space,
   identity, reads, writes)`, `owner.withdraw(space, identity)` and
   `owner.remove(identity)`. Removal deletes the declaration and its approvals
@@ -623,8 +622,9 @@ contract fakes sign immediately. `tests/sharing_sign_claim.py` waits for a
 controllable signing provider.
 Known limit S514 A1.1: a follow can change between the post-signing recheck and
 the final state commit or publication; that short synchronous window remains.
-Verification limit S514 F1.1: unit tests reach the signed reload seam, but do
-not exercise the proposed-member argument at the two host call sites.
+The signed commit seam checks proposed members after reload and before staging;
+its host call sites pass the proposed roster. A follow that changes after this
+check remains subject to the known S514 A1.1 limit above.
 After the commit, attitudes writes the file through
 `watane:host/picked-folder@0.2.0` `write` at `attitudes/<convener key>.<nonce>.batch`. A failed file write
 still keeps the signed batch (`written: false`); `owner.publish` writes it
@@ -693,6 +693,9 @@ the v1 JSON), with `seen`, the home's clock when first accepted. Each
 outcome is kept as the member's last check. Any accepted batch emits
 `changed`. An equivocation or a compromised flag excludes the author until
 the person removes the space; the reasons stay visible. Removal is after ST5.
+Offer and refresh commit these writes through the bounded C1 conflict retry,
+including their last-check updates. A repeated conflict returns
+`state_unavailable`; the signed path in 8.3 does not retry.
 
 ### 8.5 Reads
 
