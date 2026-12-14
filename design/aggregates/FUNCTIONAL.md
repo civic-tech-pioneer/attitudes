@@ -6,7 +6,7 @@ computes its own aggregates under this contract. Terms are those of the index.
 
 ## Requirements
 
-### 2.4 Aggregates and lenses (serves V2, V3, V4)
+### 2.4 Aggregates and lenses (serves V2, V3, V4, V6)
 
 - **F-AGG-1** An aggregate gives the same value on every home that holds the same attitudes.
 - **F-AGG-2** Every aggregate can be read through a lens, and shows which lens it used.
