@@ -818,8 +818,9 @@ fn shards(data: &Data) -> Result<Vec<(String, Vec<u8>)>, String> {
 
 fn save_with(data: &Data, put: &StateWriter<'_>) -> Result<(), String> {
     let encoded = shards(data)?;
-    // The host voids the whole call on a size refusal, which would strand a
-    // previously committed role claim. Reject before staging any key.
+    // The host voids the whole call on a size refusal. A previously
+    // committed role claim then remains stored until a later claim write or
+    // its TTL, so reject before staging any key.
     if encoded
         .iter()
         .any(|(_, bytes)| bytes.len() > 4 * 1024 * 1024)
