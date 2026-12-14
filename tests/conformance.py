@@ -145,8 +145,8 @@ def main():
         assert mcp(preview, 'denied', {'space': SPACE}), 'withdrawal did not apply to next call'
         page(preview, 'owner.remove', {'identity': IDENTITY})
         assert mcp(preview, 'refusal-codes', {'space': SPACE, 'subject': subject}) == ['not_declared'] * 10
-        # S522 AC1 / F-ATT-1: overlapping page writes preserve both entries and
-        # return C1 ids, even when the host detects a state conflict.
+        # S522 AC1 / F-ATT-1: concurrent requests preserve every entry and
+        # return C1 ids. Watane rc.9 runs calls to this mod one at a time.
         def overlapping_state(index):
             return page(preview, 'api.state', {'space': SPACE, 'subject': subject, 'kind': SCORE,
                 'value': [index], 'basis': 'opinion', 'prov': {'source': f's522:{index}'},

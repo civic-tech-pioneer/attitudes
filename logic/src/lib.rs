@@ -956,10 +956,6 @@ fn retry_write_with<T>(
     Err("state_unavailable".into())
 }
 
-fn retry_write<T>(write: &dyn Fn() -> Result<T, String>) -> Result<T, String> {
-    retry_write_with(write, &state::commit)
-}
-
 fn next(data: &mut Data) -> Result<u64, String> {
     let number = data["next"].as_u64().ok_or("corrupt_store")?;
     data["next"] = json!(number.checked_add(1).ok_or("id_exhausted")?);
@@ -1124,7 +1120,7 @@ async fn append(
     if !kind.contains('.') || (space.starts_with("shared:") && !access::valid_kind(&kind)) {
         return Err("invalid_kind".into());
     }
-    let id = retry_write(&|| {
+    let write = || {
         authorize(&space, std::slice::from_ref(&kind), true)?;
         let mut data = load()?;
         authorize(&space, &[subject_kind(&data, &space, &subject)?], false)?;
@@ -1137,7 +1133,8 @@ async fn append(
         array_mut(&mut data, "logs")?.push(entry);
         save(&data)?;
         Ok(id)
-    })?;
+    };
+    let id = retry_write_with(&write, &state::commit)?;
     let _ = changes::changed().await;
     Ok(id)
 }
@@ -1418,12 +1415,13 @@ impl api::Guest for Mod {
         if identity == "page" {
             return Err("caller_not_mod".into());
         }
-        let id = retry_write(&|| {
+        let write = || {
             let mut data = load()?;
             let id = capability_replay(&mut data, &identity, &space, &name, &item, value.clone())?;
             save(&data)?;
             Ok(id)
-        })?;
+        };
+        let id = retry_write_with(&write, &state::commit)?;
         let _ = changes::changed().await;
         Ok(id)
     }
@@ -1437,7 +1435,7 @@ impl api::Guest for Mod {
         mode: String,
     ) -> Result<(), String> {
         let identity = caller::identity();
-        retry_write(&|| {
+        let write = || {
             let mut data = load()?;
             roles::declare(
                 &mut data,
@@ -1452,7 +1450,8 @@ impl api::Guest for Mod {
             )?;
             save(&data)?;
             Ok(())
-        })?;
+        };
+        retry_write_with(&write, &state::commit)?;
         // Lists attitudes as a client of the agent layer, so the participant can allow this
         // profile before the role first runs; refusals are for `role-turn` (TECHNICAL 5).
         let _ = sessions::check(profile, "{}".to_string()).await;
@@ -1602,7 +1601,7 @@ impl api::Guest for Mod {
         value: Vec<u8>,
         request: String,
     ) -> Result<String, String> {
-        let id = retry_write(&|| {
+        let write = || {
             let mut data = load()?;
             let id = relay(
                 &mut data,
@@ -1615,13 +1614,14 @@ impl api::Guest for Mod {
             )?;
             save(&data)?;
             Ok(id)
-        })?;
+        };
+        let id = retry_write_with(&write, &state::commit)?;
         let _ = changes::changed().await;
         Ok(id)
     }
 
     async fn declare(reads: Vec<String>, writes: Vec<String>) -> Result<(), String> {
-        retry_write(&|| {
+        let write = || {
             let mut data = load()?;
             access::declare(
                 &mut data,
@@ -1630,7 +1630,8 @@ impl api::Guest for Mod {
                 writes.clone(),
             )?;
             save(&data)
-        })?;
+        };
+        retry_write_with(&write, &state::commit)?;
         let _ = changes::changed().await;
         Ok(())
     }
@@ -1642,7 +1643,7 @@ impl api::Guest for Mod {
         body: String,
         refs: Vec<String>,
     ) -> Result<String, String> {
-        let id = retry_write(&|| {
+        let write = || {
             let shared_key = if space.starts_with("shared:") {
                 let data = load()?;
                 let meta = shared_meta(&data, &space)?;
@@ -1693,7 +1694,8 @@ impl api::Guest for Mod {
             "title": title, "body": body, "refs": refs, "origin": {"capability": caller::identity(), "space": space}}));
             save(&data)?;
             Ok(id)
-        })?;
+        };
+        let id = retry_write_with(&write, &state::commit)?;
         let _ = changes::changed().await;
         Ok(id)
     }
@@ -1737,7 +1739,8 @@ impl api::Guest for Mod {
             return Err("agent_voice_not_shared".into());
         }
         authorize(&space, std::slice::from_ref(&kind), true)?;
-        retry_write(&|| {
+        let write = || {
+            authorize(&space, std::slice::from_ref(&kind), true)?;
             let mut data = load()?;
             authorize(&space, &[subject_kind(&data, &space, &subject)?], false)?;
             let seq = next(&mut data)?;
@@ -1747,7 +1750,8 @@ impl api::Guest for Mod {
             "prov": {"capability": caller::identity(), "space": space, "source": "retraction"}}));
             save(&data)?;
             Ok(())
-        })?;
+        };
+        retry_write_with(&write, &state::commit)?;
         let _ = changes::changed().await;
         Ok(())
     }
@@ -1850,10 +1854,11 @@ impl api::Guest for Mod {
     }
 
     async fn claim(space: String, worklist: String, item: String, ttl: u64) -> Result<(), String> {
+        authorize(&space, std::slice::from_ref(&worklist), true)?;
         if !valid_claim_ttl(ttl) {
             return Err("invalid_ttl".into());
         }
-        retry_write(&|| {
+        let write = || {
             authorize(&space, std::slice::from_ref(&worklist), true)?;
             let mut data = load()?;
             let subject = array(&data, "subjects")?
@@ -1876,7 +1881,8 @@ impl api::Guest for Mod {
             "item": item, "holder": caller::identity(), "expires": now.saturating_add(ttl)}));
             save(&data)?;
             Ok(())
-        })?;
+        };
+        retry_write_with(&write, &state::commit)?;
         let _ = changes::changed().await;
         Ok(())
     }
@@ -2140,35 +2146,39 @@ impl owner::Guest for Mod {
         if !page_caller(&caller::who(), &caller::identity()) {
             return Err("owner_only".into());
         }
-        let mut data = load()?;
-        let logs = array(&data, "logs")?;
-        let entry = logs
-            .iter()
-            .find(|row| row["id"] == id && row["space"] == space)
-            .ok_or("attitude_missing")?;
-        if entry["author"] != "self" || entry["state"] != "stated" {
-            return Err("attitude_missing".into());
-        }
-        let subject = owned(entry, "subject")?;
-        let kind = owned(entry, "kind")?;
-        let voice = owned(entry, "voice")?;
-        let current = logs.iter().rev().find(|row| {
-            row["space"] == space
-                && row["subject"] == subject
-                && row["kind"] == kind
-                && row["author"] == "self"
-                && row["voice"] == voice
-                && (row["state"] == "stated" || row["state"] == "retracted")
-        });
-        if current.is_none_or(|row| row["id"] != id) {
-            return Err("attitude_missing".into());
-        }
-        let seq = next(&mut data)?;
-        array_mut(&mut data, "logs")?.push(json!({"id": format!("a:{seq}"), "space": space,
+        let write = || {
+            let mut data = load()?;
+            let logs = array(&data, "logs")?;
+            let entry = logs
+                .iter()
+                .find(|row| row["id"] == id && row["space"] == space)
+                .ok_or("attitude_missing")?;
+            if entry["author"] != "self" || entry["state"] != "stated" {
+                return Err("attitude_missing".into());
+            }
+            let subject = owned(entry, "subject")?;
+            let kind = owned(entry, "kind")?;
+            let voice = owned(entry, "voice")?;
+            let current = logs.iter().rev().find(|row| {
+                row["space"] == space
+                    && row["subject"] == subject
+                    && row["kind"] == kind
+                    && row["author"] == "self"
+                    && row["voice"] == voice
+                    && (row["state"] == "stated" || row["state"] == "retracted")
+            });
+            if current.is_none_or(|row| row["id"] != id) {
+                return Err("attitude_missing".into());
+            }
+            let seq = next(&mut data)?;
+            array_mut(&mut data, "logs")?.push(json!({"id": format!("a:{seq}"), "space": space,
             "subject": subject, "kind": kind, "voice": voice, "author": "self",
             "seq": seq, "state": "retracted", "value": [],
             "prov": {"capability": "page", "space": space, "source": "retraction"}}));
-        save(&data)?;
+            save(&data)?;
+            Ok(())
+        };
+        retry_write_with(&write, &state::commit)?;
         let _ = changes::changed().await;
         Ok(())
     }
@@ -2181,33 +2191,37 @@ impl owner::Guest for Mod {
         if caller::identity() != "page" {
             return Err("owner_only".into());
         }
-        let mut data = load()?;
-        let role = &data["roles"][&identity][&name];
-        if !role.is_object() {
-            return Err("role_missing".into());
-        }
-        if enabled {
-            access::require(
-                &data,
-                &identity,
-                &space,
-                &[owned(role, "worklist")?, owned(role, "item_kind")?],
-                false,
-            )?;
-            access::require(
-                &data,
-                &identity,
-                &space,
-                &[owned(role, "worklist")?, owned(role, "output_kind")?],
-                true,
-            )?;
-        }
-        if enabled {
-            data["role_enabled"][&identity][&space][&name] = json!(true);
-        } else {
-            roles::disable(&mut data, &identity, &space, &name);
-        }
-        save(&data)?;
+        let write = || {
+            let mut data = load()?;
+            let role = &data["roles"][&identity][&name];
+            if !role.is_object() {
+                return Err("role_missing".into());
+            }
+            if enabled {
+                access::require(
+                    &data,
+                    &identity,
+                    &space,
+                    &[owned(role, "worklist")?, owned(role, "item_kind")?],
+                    false,
+                )?;
+                access::require(
+                    &data,
+                    &identity,
+                    &space,
+                    &[owned(role, "worklist")?, owned(role, "output_kind")?],
+                    true,
+                )?;
+            }
+            if enabled {
+                data["role_enabled"][&identity][&space][&name] = json!(true);
+            } else {
+                roles::disable(&mut data, &identity, &space, &name);
+            }
+            save(&data)?;
+            Ok(())
+        };
+        retry_write_with(&write, &state::commit)?;
         let _ = changes::changed().await;
         Ok(())
     }
@@ -2219,9 +2233,12 @@ impl owner::Guest for Mod {
         if space.is_empty() {
             return Err("invalid_space".into());
         }
-        let mut data = load()?;
-        data["demo_spaces"][&space] = json!(enabled);
-        save(&data)?;
+        let write = || {
+            let mut data = load()?;
+            data["demo_spaces"][&space] = json!(enabled);
+            save(&data)
+        };
+        retry_write_with(&write, &state::commit)?;
         let _ = changes::changed().await;
         Ok(())
     }
@@ -2236,18 +2253,29 @@ impl owner::Guest for Mod {
         if caller::identity() != "page" {
             return Err("owner_only".into());
         }
-        let mut data = load()?;
-        if data["demo_spaces"][&space] != true {
-            return Err("not_demo_space".into());
-        }
-        let role = data["roles"][&identity][&name].clone();
-        if !role.is_object() {
-            return Err("role_missing".into());
-        }
-        let id = role_attitude(
-            &mut data, &space, &identity, &name, &item, &role, value, "recorded",
-        )?;
-        save(&data)?;
+        let write = || {
+            let mut data = load()?;
+            if data["demo_spaces"][&space] != true {
+                return Err("not_demo_space".into());
+            }
+            let role = data["roles"][&identity][&name].clone();
+            if !role.is_object() {
+                return Err("role_missing".into());
+            }
+            let id = role_attitude(
+                &mut data,
+                &space,
+                &identity,
+                &name,
+                &item,
+                &role,
+                value.clone(),
+                "recorded",
+            )?;
+            save(&data)?;
+            Ok(id)
+        };
+        let id = retry_write_with(&write, &state::commit)?;
         let _ = changes::changed().await;
         Ok(id)
     }
@@ -2280,9 +2308,12 @@ impl owner::Guest for Mod {
         if caller::identity() != "page" {
             return Err("owner_only".into());
         }
-        let mut data = load()?;
-        access::approve(&mut data, &identity, &space, reads, writes)?;
-        save(&data)?;
+        let write = || {
+            let mut data = load()?;
+            access::approve(&mut data, &identity, &space, reads.clone(), writes.clone())?;
+            save(&data)
+        };
+        retry_write_with(&write, &state::commit)?;
         let _ = changes::changed().await;
         Ok(())
     }
@@ -2291,13 +2322,17 @@ impl owner::Guest for Mod {
         if caller::identity() != "page" {
             return Err("owner_only".into());
         }
-        let mut data = load()?;
-        let grants = data["approvals"][&identity]
-            .as_object_mut()
-            .ok_or("not_granted")?;
-        grants.remove(&space);
-        roles::withdraw(&mut data, &identity, &space);
-        save(&data)?;
+        let write = || {
+            let mut data = load()?;
+            let grants = data["approvals"][&identity]
+                .as_object_mut()
+                .ok_or("not_granted")?;
+            grants.remove(&space);
+            roles::withdraw(&mut data, &identity, &space);
+            save(&data)?;
+            Ok(())
+        };
+        retry_write_with(&write, &state::commit)?;
         let _ = changes::changed().await;
         Ok(())
     }
@@ -2306,10 +2341,13 @@ impl owner::Guest for Mod {
         if caller::identity() != "page" {
             return Err("owner_only".into());
         }
-        let mut data = load()?;
-        access::remove(&mut data, &identity)?;
-        roles::remove(&mut data, &identity);
-        save(&data)?;
+        let write = || {
+            let mut data = load()?;
+            access::remove(&mut data, &identity)?;
+            roles::remove(&mut data, &identity);
+            save(&data)
+        };
+        retry_write_with(&write, &state::commit)?;
         let _ = changes::changed().await;
         Ok(())
     }
@@ -2318,9 +2356,12 @@ impl owner::Guest for Mod {
         if !page_caller(&caller::who(), &caller::identity()) {
             return Err("owner_only".into());
         }
-        let mut data = load()?;
-        resolve_drafts(&mut data, &space, decisions)?;
-        save(&data)?;
+        let write = || {
+            let mut data = load()?;
+            resolve_drafts(&mut data, &space, decisions.clone())?;
+            save(&data)
+        };
+        retry_write_with(&write, &state::commit)?;
         let _ = changes::changed().await;
         Ok(())
     }
@@ -2608,6 +2649,63 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
+    fn s522_ac1_every_c1_write_call_site_commits_through_retry() {
+        // F-ATT-1 / F-SUB-1: removing the retry at any ordinary C1 write site
+        // must fail even while rc.9 serializes real-host calls.
+        let source = include_str!("lib.rs");
+        let sites = [
+            ("api", "replay"),
+            ("api", "declare_role"),
+            ("api", "relay_role"),
+            ("api", "declare"),
+            ("api", "subject"),
+            ("api", "retract"),
+            ("api", "claim"),
+            ("owner", "retract"),
+            ("owner", "enable_role"),
+            ("owner", "demo_space"),
+            ("owner", "replay"),
+            ("owner", "approve"),
+            ("owner", "withdraw"),
+            ("owner", "remove"),
+            ("owner", "confirm"),
+        ];
+        for (interface, name) in sites {
+            let implementation = source
+                .split_once(&format!("impl {interface}::Guest for Mod {{"))
+                .expect("interface exists")
+                .1;
+            let function = implementation
+                .split_once(&format!("    async fn {name}("))
+                .expect("write export exists")
+                .1
+                .split("    async fn ")
+                .next()
+                .expect("function body");
+            assert!(
+                function.contains("let write = || {"),
+                "{interface}.{name} has no named write"
+            );
+            assert!(
+                function.contains("retry_write_with(&write, &state::commit)?"),
+                "{interface}.{name} does not commit through retry"
+            );
+        }
+        let append = source
+            .split_once("async fn append(")
+            .expect("append exists")
+            .1
+            .split_once("fn claim_active_for")
+            .expect("append ends")
+            .0;
+        assert!(
+            append.contains("let write = || {")
+                && append.contains("retry_write_with(&write, &state::commit)?"),
+            "state and draft must retry their shared append operation"
+        );
+    }
+
+    #[test]
     fn adv_s522_retract_retry_skips_write_grant_recheck() {
         // F-SAF-1 / S522 AC3: a grant narrowed during the first commit refuses the retry.
         let identity = "pub/cap";
@@ -2616,36 +2714,74 @@ mod tests {
         let item_kind = "pub/cap#subject.item".to_string();
         let mut initial = json!({"next": 2, "subjects": [{"id": "x:1", "space": space,
             "kind": item_kind}], "logs": [], "claims": [], "declarations": {}, "approvals": {}});
-        access::declare(&mut initial, identity, vec![item_kind.clone()], vec![kind.clone(), item_kind.clone()]).unwrap();
-        access::approve(&mut initial, identity, space, vec![item_kind.clone()], vec![kind.clone()]).unwrap();
+        access::declare(
+            &mut initial,
+            identity,
+            vec![item_kind.clone()],
+            vec![kind.clone(), item_kind.clone()],
+        )
+        .unwrap();
+        access::approve(
+            &mut initial,
+            identity,
+            space,
+            vec![item_kind.clone()],
+            vec![kind.clone()],
+        )
+        .unwrap();
         let store = RefCell::new(initial);
         let staged = RefCell::new(None::<Data>);
         let attempts = Cell::new(0);
-        let pre = access::require(&store.borrow(), identity, space, std::slice::from_ref(&kind), true);
+        let pre = access::require(
+            &store.borrow(),
+            identity,
+            space,
+            std::slice::from_ref(&kind),
+            true,
+        );
         assert_eq!(pre, Ok(()));
         let result = retry_write_with(
             &|| {
                 let mut data = store.borrow().clone();
-                access::require(&data, identity, space, &[subject_kind(&data, space, "x:1")?], false)?;
+                access::require(&data, identity, space, std::slice::from_ref(&kind), true)?;
+                access::require(
+                    &data,
+                    identity,
+                    space,
+                    &[subject_kind(&data, space, "x:1")?],
+                    false,
+                )?;
                 let seq = next(&mut data)?;
-                array_mut(&mut data, "logs")?.push(json!({"id": format!("a:{seq}"), "space": space,
+                array_mut(&mut data, "logs")?.push(
+                    json!({"id": format!("a:{seq}"), "space": space,
                     "subject": "x:1", "kind": kind, "voice": "self", "author": "self",
-                    "seq": seq, "state": "retracted", "value": []}));
+                    "seq": seq, "state": "retracted", "value": []}),
+                );
                 *staged.borrow_mut() = Some(data);
                 Ok(())
             },
             &|| {
                 attempts.set(attempts.get() + 1);
                 if attempts.get() == 1 {
-                    access::approve(&mut store.borrow_mut(), identity, space,
-                        vec![item_kind.clone()], vec![]).unwrap();
+                    access::approve(
+                        &mut store.borrow_mut(),
+                        identity,
+                        space,
+                        vec![item_kind.clone()],
+                        vec![],
+                    )
+                    .unwrap();
                     return Err(state::StateError::Conflict);
                 }
                 *store.borrow_mut() = staged.borrow().clone().unwrap();
                 Ok(())
             },
         );
-        assert_eq!(result, Err("not_granted".into()), "retraction committed after write grant withdrawn");
+        assert_eq!(
+            result,
+            Err("not_granted".into()),
+            "retraction committed after write grant withdrawn"
+        );
         assert!(array(&store.borrow(), "logs").unwrap().is_empty());
     }
 
@@ -2690,6 +2826,24 @@ mod tests {
         );
         assert_eq!(result, Err("state_unavailable".into()));
         assert_eq!(attempts.get(), 3);
+    }
+
+    #[test]
+    fn s522_ac2_refused_commit_is_not_retried() {
+        let attempts = Cell::new(0);
+        let result = retry_write_with(
+            &|| {
+                attempts.set(attempts.get() + 1);
+                Ok(())
+            },
+            &|| {
+                Err(state::StateError::Refused(
+                    watane::host::refusal::Code::Internal,
+                ))
+            },
+        );
+        assert_eq!(result, Err("state_unavailable".into()));
+        assert_eq!(attempts.get(), 1);
     }
 
     #[test]
