@@ -131,6 +131,20 @@ fn safe_roster(members: &[String], followed: &[followed_keys::FollowedKey]) -> V
         .collect()
 }
 
+fn check_publish_roster(
+    members: &[String],
+    followed: &[followed_keys::FollowedKey],
+) -> Result<(), String> {
+    if members.iter().any(|key| {
+        followed
+            .iter()
+            .any(|entry| &entry.key == key && entry.compromised)
+    }) {
+        return Err("compromised".into());
+    }
+    Ok(())
+}
+
 fn signed_reload_with(
     proposed: &[String],
     retained: &[String],
@@ -2402,6 +2416,9 @@ impl owner::Guest for Mod {
         let meta = shared_meta(&data, &space)?;
         let own = meta["own_key"].as_str().ok_or("corrupt_store")?;
         let (batch, bytes) = held_file(&space, own)?.ok_or("nothing_signed")?;
+        if let Some((_, members)) = &batch.roster {
+            check_publish_roster(members, &followed_list()?)?;
+        }
         let written = publish_bytes(&space, &bytes);
         Ok(owner::SharedBatch {
             seq: batch.seq,
@@ -2986,6 +3003,47 @@ mod tests {
             },
         ];
         assert_eq!(safe_roster(&members, &followed), vec!["cleo"]);
+        let source = include_str!("lib.rs");
+        let invite = source
+            .split_once("    async fn invite(")
+            .expect("invite")
+            .1
+            .split_once("    async fn join(")
+            .expect("invite end")
+            .0;
+        let share = source
+            .split_once("    async fn share(")
+            .expect("share")
+            .1
+            .split_once("export!(Mod)")
+            .expect("share end")
+            .0;
+        assert!(invite.contains("safe_roster(&roster, &followed)"));
+        assert!(share.contains("safe_roster(keys, &followed)"));
+    }
+
+    #[test]
+    fn s529_old_signed_batch_cannot_be_republished_for_compromised_member() {
+        // F-SHR-3: Write file again must not bypass the next signing check.
+        let members = vec!["bob".to_string()];
+        let compromised = vec![followed_keys::FollowedKey {
+            key: "bob".into(),
+            location: None,
+            compromised: true,
+        }];
+        assert_eq!(
+            check_publish_roster(&members, &compromised),
+            Err("compromised".into())
+        );
+        assert_eq!(check_publish_roster(&[], &compromised), Ok(()));
+        let publish = include_str!("lib.rs")
+            .split_once("    async fn publish(")
+            .expect("publish")
+            .1
+            .split_once("    async fn retract(")
+            .expect("publish end")
+            .0;
+        assert!(publish.contains("check_publish_roster(members, &followed_list()?)?"));
     }
 
     #[test]
