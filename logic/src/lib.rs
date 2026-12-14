@@ -2649,6 +2649,43 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
+    fn s522_ac3_retract_retry_rechecks_write_grant() {
+        let (identity, space) = ("pub/cap", "s");
+        let kind = "pub/cap#score.v".to_string();
+        let item_kind = "pub/cap#subject.item".to_string();
+        let mut initial = json!({"next": 2, "subjects": [{"id": "x:1", "space": space,
+            "kind": item_kind}], "logs": [], "claims": [], "declarations": {}, "approvals": {}});
+        access::declare(&mut initial, identity, vec![item_kind.clone()],
+            vec![kind.clone(), item_kind.clone()]).unwrap();
+        access::approve(&mut initial, identity, space, vec![item_kind.clone()],
+            vec![kind.clone()]).unwrap();
+        let store = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
+        save_with(&initial, &|k, v| { store.borrow_mut().insert(k.into(), v.to_vec()); Ok(()) }).unwrap();
+        let committed = RefCell::new(store.borrow().clone());
+        let attempts = Cell::new(0);
+        let result = retry_write_with(
+            &|| {
+                *store.borrow_mut() = committed.borrow().clone();
+                retract_write_with(&|k| Ok(store.borrow().get(k).cloned()),
+                    &|k, v| { store.borrow_mut().insert(k.into(), v.to_vec()); Ok(()) },
+                    identity, space, "x:1", &kind, "self")
+            },
+            &|| {
+                attempts.set(attempts.get() + 1);
+                if attempts.get() == 1 {
+                    let mut data = load_with(&|k| Ok(committed.borrow().get(k).cloned())).unwrap();
+                    access::approve(&mut data, identity, space, vec![item_kind.clone()], vec![]).unwrap();
+                    save_with(&data, &|k, v| { committed.borrow_mut().insert(k.into(), v.to_vec()); Ok(()) }).unwrap();
+                    return Err(state::StateError::Conflict);
+                }
+                *committed.borrow_mut() = store.borrow().clone();
+                Ok(())
+            },
+        );
+        assert_eq!(result, Err("not_granted".into()));
+    }
+
+    #[test]
     fn s522_ac1_every_c1_write_call_site_commits_through_retry() {
         // F-ATT-1 / F-SUB-1: removing the retry at any ordinary C1 write site
         // must fail even while rc.9 serializes real-host calls.
