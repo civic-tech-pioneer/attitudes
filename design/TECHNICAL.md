@@ -713,9 +713,9 @@ Known limit S526 A1.1: an offer or refresh uses its call's followed-key
 snapshot through all retry attempts. A follow change between that snapshot
 and a later attempt can leave a newly untrusted batch accepted; a conflict
 from another state writer must also occur. This is the S514 A1.1 class.
-Known limit S526 A1.2: if `followed-keys.list` repeats a key, proposed-member
-validation uses its first entry. The provider's duplicate-key behavior is
-not specified here.
+Known limit S526 A1.2: if `followed-keys.list` repeats a key, author,
+proposed-member and roster-removal checks use its first entry. The provider's
+duplicate-key behavior is not specified here.
 Known limit S526 A2.1: refresh's per-member ingest retry does not recheck the
 caller's read grant. The final refresh write rechecks it, and no batch reaches
 the caller during ingest.

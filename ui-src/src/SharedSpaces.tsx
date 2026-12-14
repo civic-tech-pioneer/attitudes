@@ -19,7 +19,7 @@ const reasons: Record<string, string> = {
   foreign_space: 'The batch file is for a different shared space',
   wrong_author: 'The batch file came from a different member than expected',
   not_member: 'The batch author is not a member of this space',
-  roster_shrunk: 'The convener’s file is older or leaves out an earlier member',
+  roster_shrunk: 'The convener’s file is older or leaves out an earlier member; check the followed keys and use Fetch now.',
   excluded: 'This member is excluded from the space',
   batch_too_large: 'The batch file is too large to accept',
   refused: 'Your watane app refused to share this batch; check its permissions and try again',
@@ -33,11 +33,22 @@ const reasons: Record<string, string> = {
   too_large: 'The batch file is too large', bad_signature: 'The file is not signed by the member it names',
   stale: 'This batch is older than the one already held', equivocation: 'Conflicting batches have the same number',
   compromised: 'This member’s key is compromised',
+  space_exists: 'You already joined this space; use Fetch now on its row.',
+  corrupt_store: 'This home’s shared data could not be read. Reload the page and try again.',
+  not_shared: 'This space is unavailable here; check the invite and join again.',
   member_not_followed: 'This member is no longer followed. Check whom you follow, then try again.',
   state_conflict: 'The shared space changed while you were sharing. Review it and try again.',
   state_unavailable: 'This home could not save the latest shared state. Try again.',
 };
 const showReason = (reason?: string, own = false) => reason === 'batch_too_large' && own ? 'The batch file is too large to share' : reason ? (reasons[reason] ?? reason.replaceAll('_', ' ')) : '';
+const joinFetchCauses: Record<string, string> = {
+  state_unavailable: 'this home could not save the latest shared state',
+  unavailable: 'your watane app could not say whom you follow',
+  not_found: 'the convener’s file was not found',
+  unreachable: 'the convener’s web address could not be reached',
+  compromised: 'the convener’s key is compromised',
+  roster_shrunk: 'the convener’s roster left out an earlier member',
+};
 /** S406: while watane refuses the fetch (`not_granted`, TECHNICAL 8.4, 8.5), every other member shows that reason; nothing is stored. */
 const shown = (member: Member, refused?: string): Member => !refused || member['this-home'] || member.state === 'excluded' ? member
   : { ...member, state: member.seq ? 'silent' : 'missing', reason: refused };
@@ -100,16 +111,30 @@ export default function SharedSpaces(props: { changed?: number }) {
     setTitle(''); setSelected([]);
   });
   const join = () => run(async () => {
-    const space = await call<string>('owner.join', { invite: invite().trim() }); setInvite('');
+    let space: string;
+    try { space = await call<string>('owner.join', { invite: invite().trim() }); }
+    catch (error) {
+      if (error instanceof Error && error.message === 'no_location') throw new Error('The convener has no web address. Ask them to add one, then join with the invite again.');
+      throw error;
+    }
+    setInvite('');
     setMessage(`Joining ${space}. Fetching its convener’s batch.`);
     try { await fetchMembers(space); }
     catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      setMessage(`Joined ${space}, but fetching its convener’s batch failed: ${showReason(reason)} Use Fetch now to try again.`);
+      setMessage(`Joined ${space}, but fetching its convener’s batch failed because ${joinFetchCauses[reason] ?? 'the file could not be checked'}; use Fetch now on its row to try again.`);
     }
   });
   const share = (space: string) => run(async () => { const batch = await call<{ seq: number; written: boolean }>('sharing.share', { space, changes: [] }); setMessage(`Shared batch ${batch.seq}${batch.written ? ' to the picked folder' : '; use Write file again to write the signed batch'}.`); }, true);
-  const publish = (space: string) => run(async () => { const batch = await call<{ seq: number; written: boolean }>('owner.publish', { space }); setMessage(batch.written ? `Wrote batch ${batch.seq} to the picked folder.` : `Batch ${batch.seq} is still signed but could not be written. Try Write file again.`); }, true);
+  const publish = (space: string) => run(async () => {
+    let batch: { seq: number; written: boolean };
+    try { batch = await call('owner.publish', { space }); }
+    catch (error) {
+      if (error instanceof Error && error.message === 'compromised') throw new Error('A member’s key is compromised. Use Share to sign a new roster before writing its file.');
+      throw error;
+    }
+    setMessage(batch.written ? `Wrote batch ${batch.seq} to the picked folder.` : `Batch ${batch.seq} is still signed but could not be written. Try Write file again.`);
+  }, true);
   const fetchSpace = (space: string) => run(async () => { await fetchMembers(space); setMessage(refused()[space] ? showReason(refused()[space]) : 'Fetched members’ newest batches.'); });
   const offer = (space: string) => run(async () => {
     const chosen = file(); if (!chosen) return;

@@ -98,7 +98,8 @@ pub fn check_candidate(
                 !current.contains(key)
                     && !followed
                         .iter()
-                        .any(|(trusted, compromised)| trusted == key && *compromised)
+                        .find(|(trusted, _)| trusted == key)
+                        .is_some_and(|(_, compromised)| *compromised)
             })
         {
             return Err("roster_shrunk");
