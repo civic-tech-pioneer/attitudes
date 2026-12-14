@@ -6,9 +6,18 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
+### S529: attitudes upkeep: a compromised member gets no later shared batch; pin the worklist ids; S526 polish (#146, #163, #156-#160, #113)
+Upkeep lane (exempt from the size rule). Builder Codex, reviewer Claude. Sketched 2026-12-14 by Deputy Rock, without its own spec-check (upkeep: it closes issues against TECHNICAL as written). Runs before async-first M3a2 (ledger), which waits on agentic-harness M2b.
+1. A member marked compromised (followed-keys) after joining receives no shared batch published after the flag: the next publish leaves them out of the roster it signs, as a proposed compromised member is already refused (TECHNICAL 10, line 617) and a compromised author already excluded on read (line 697); the red test first; TECHNICAL 10 says so (#146, guard; deputy ruling: fix, not an accepted risk).
+2. A test names F-WRK-2 and F-WRK-4 and checks each as FUNCTIONAL now words it; an id with no behaviour behind it is reported on #163 (core).
+3. Each item of #156-#160 and #113 holds as its issue states it, or the PR says which it leaves and why (`Refs`) (polish).
+- Touches: `logic/src/lib.rs` (sharing publish), `logic/src/sharing/`, `tests/`, `design/TECHNICAL.md` (section 10 and the S526 notes). No WIT or C1 change.
+- Protects: guard (#146), core (#163), polish (rest). PR body: `Fixes` for each issue fully done.
+
 ## Done
 
 ## Deputy decisions
+- 2026-12-14 (Deputy Rock) #146 ruled a fix (S529 outcome 1): no vision or spec line accepts a compromised member receiving later batches, and the spec already refuses compromised members at proposal and excludes them on read. S529 sketched without its own spec-check (upkeep).
 - 2026-12-14 (Deputy Scissors) S526 merged on r2 approve (r1 2/7, r2 0/5; adversary BREACHED once, accepted; user-sim ACCEPTED). Accepted A2.1: refresh's per-member ingest retry does not recheck the caller's read grant (nothing reaches the caller, the final write rechecks; the await window predates the slice; the class came back after one fix and the vision promises no per-member revalidation); record it beside S526 A1.1 in TECHNICAL 8.4. Polish to #156-#160.
 - 2026-12-14 (Deputy Paper) S522 merged on r3 approve. Accepted A1.1 A1.2 (Rock), A2.1 (shared-ingest offer/refresh keep the raw conflict, #151), A2.2 (two keys read per attempt; same class as A1.1), A3.1 (owner.join convener check once before the retry; pre-existing, same class as S511 A1.2, #153). Undo: the follow-up issues.
 - 2026-12-14 (Deputy Paper) S511 merged on r2 approve (r1 2/4, r2 0/2; adversary HELD, user-sim ACCEPTED). Accepted A1.1 (staged state committed after a failed final commit; same class as A2.2), A1.3 (TECHNICAL 8.3 promises it), A1.4 (real-host signing overlap unverified until a controllable signing provider exists). A1.2 (invite/create_shared do not re-check follows or compromised after the prompt; pre-existing) -> #142. Sketched without own spec-check.
