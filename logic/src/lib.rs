@@ -545,14 +545,16 @@ fn refresh_write_with(
     space: &str,
     outcomes: &[(String, Result<(), String>)],
     readable: &dyn Fn(Data) -> Result<Data, String>,
-) -> Result<sharing_api::SpaceInfo, String> {
+) -> Result<Result<sharing_api::SpaceInfo, String>, String> {
     let mut data = readable(load_with(get)?)?;
     shared_meta(&data, space)?;
+    let mut local_failure = false;
     for (key, outcome) in outcomes {
         if let Err(code) = outcome {
             // Exhausted local retries are a home failure, not a member's status.
             if code == "state_unavailable" {
-                return Err(code.clone());
+                local_failure = true;
+                continue;
             }
             record_check(
                 &mut data,
@@ -564,7 +566,10 @@ fn refresh_write_with(
         }
     }
     save_with(&data, put)?;
-    member_info_with(get, space, &shared_meta(&data, space)?)
+    if local_failure {
+        return Ok(Err("state_unavailable".into()));
+    }
+    Ok(member_info_with(get, space, &shared_meta(&data, space)?))
 }
 
 async fn ingest(
@@ -2754,7 +2759,7 @@ impl sharing_api::Guest for Mod {
                 &readable,
             )
         };
-        retry_write_with(&write, &state::commit)
+        retry_write_with(&write, &state::commit)?
     }
     async fn pending(space: String, kinds: Vec<String>) -> Result<Vec<api::Attitude>, String> {
         authorize(&space, &kinds, false)?;
@@ -3604,7 +3609,8 @@ mod tests {
                         &[(bob.into(), Err("not_found".into()))],
                         &|data| Ok(data),
                     )
-                    .expect("refresh commits");
+                    .expect("refresh commits")
+                    .expect("refresh returns member info");
                     Err(state::StateError::Conflict)
                 } else {
                     *committed.borrow_mut() = staged.borrow().clone();
@@ -3662,14 +3668,8 @@ mod tests {
         let encoded = serde_json::to_vec(&data).expect("state bytes");
         let get = |key: &str| Ok((key == "attitudes-v1").then(|| encoded.clone()));
         let outcomes = [("bob".into(), Err("state_unavailable".into()))];
-        let result = refresh_write_with(
-            &get,
-            &|_, _| panic!("a local failure must not write member status"),
-            space,
-            &outcomes,
-            &|data| Ok(data),
-        );
-        assert!(matches!(result, Err(error) if error == "state_unavailable"));
+        let result = refresh_write_with(&get, &|_, _| Ok(()), space, &outcomes, &|data| Ok(data));
+        assert!(matches!(result, Ok(Err(error)) if error == "state_unavailable"));
         let conflicts = Cell::new(0);
         let exhausted = retry_write_with(
             &|| {
@@ -3688,6 +3688,50 @@ mod tests {
         );
         assert!(matches!(exhausted, Err(error) if error == "state_unavailable"));
         assert_eq!(conflicts.get(), 3);
+    }
+
+    #[test]
+    fn s529_refresh_preserves_other_member_checks_after_local_failure() {
+        // F-SHR-5 / F-SHR-7: one exhausted ingest leaves the other statuses saved.
+        let space = "shared:convener.00112233445566778899aabbccddeeff";
+        let mut initial = load_with(&|_| Ok(None)).expect("state");
+        initial["shared_spaces"][space] = json!({"title":"Q1","convener":"convener","own_key":"own","joined":true,"members":["bob","cleo"],"last_check":{}});
+        let staged = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
+        save_with(&initial, &|key, bytes| {
+            staged.borrow_mut().insert(key.into(), bytes.to_vec());
+            Ok(())
+        })
+        .expect("initial save");
+        let commits = Cell::new(0);
+        let result = retry_write_with(
+            &|| {
+                refresh_write_with(
+                    &|key| Ok(staged.borrow().get(key).cloned()),
+                    &|key, bytes| {
+                        staged.borrow_mut().insert(key.into(), bytes.to_vec());
+                        Ok(())
+                    },
+                    space,
+                    &[
+                        ("bob".into(), Err("not_found".into())),
+                        ("cleo".into(), Err("state_unavailable".into())),
+                    ],
+                    &|data| Ok(data),
+                )
+            },
+            &|| {
+                commits.set(commits.get() + 1);
+                Ok(())
+            },
+        );
+        assert!(matches!(result, Ok(Err(error)) if error == "state_unavailable"));
+        assert_eq!(commits.get(), 1);
+        let saved = load_with(&|key| Ok(staged.borrow().get(key).cloned())).expect("saved");
+        assert_eq!(
+            saved["shared_spaces"][space]["last_check"]["bob"]["reason"],
+            "not_found"
+        );
+        assert!(saved["shared_spaces"][space]["last_check"]["cleo"].is_null());
     }
 
     #[test]
