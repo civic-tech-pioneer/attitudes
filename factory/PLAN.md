@@ -6,14 +6,6 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
-### S529: attitudes upkeep: a compromised member gets no later shared batch; pin the worklist ids; S526 polish (#146, #163, #156-#160, #113)
-Upkeep lane (exempt from the size rule). Builder Codex, reviewer Claude. Sketched 2026-12-14 by Deputy Rock, without its own spec-check (upkeep: it closes issues against TECHNICAL as written). Runs before async-first M3a2 (ledger), which waits on agentic-harness M2b.
-1. A member marked compromised (followed-keys) after joining receives no shared batch published after the flag: the next publish leaves them out of the roster it signs, as a proposed compromised member is already refused (TECHNICAL 10, line 617) and a compromised author already excluded on read (line 697); the red test first; TECHNICAL 10 says so (#146, guard; deputy ruling: fix, not an accepted risk).
-2. A test names F-WRK-2 and F-WRK-4 and checks each as FUNCTIONAL now words it; an id with no behaviour behind it is reported on #163 (core).
-3. Each item of #156-#160 and #113 holds as its issue states it, or the PR says which it leaves and why (`Refs`) (polish).
-- Touches: `logic/src/lib.rs` (sharing publish), `logic/src/sharing/`, `tests/`, `design/TECHNICAL.md` (section 10 and the S526 notes). No WIT or C1 change.
-- Protects: guard (#146), core (#163), polish (rest). PR body: `Fixes` for each issue fully done.
-
 ## Done
 
 ## Deputy decisions
