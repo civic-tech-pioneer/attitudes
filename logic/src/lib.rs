@@ -522,10 +522,9 @@ fn refresh_write_with(
     put: &StateWriter<'_>,
     space: &str,
     outcomes: &[(String, Result<(), String>)],
-    readable: &dyn Fn(&Data) -> Result<(), String>,
+    readable: &dyn Fn(Data) -> Result<Data, String>,
 ) -> Result<sharing_api::SpaceInfo, String> {
-    let mut data = load_with(get)?;
-    readable(&data)?;
+    let mut data = readable(load_with(get)?)?;
     shared_meta(&data, space)?;
     for (key, outcome) in outcomes {
         if let Err(code) = outcome {
@@ -2709,7 +2708,10 @@ impl sharing_api::Guest for Mod {
             outcomes.push((key, outcome));
         }
         let write = || {
-            let readable = |data: &Data| shared_readable(&data, &space);
+            let readable = |data: Data| {
+                shared_readable(&data, &space)?;
+                Ok(data)
+            };
             refresh_write_with(
                 &host_get,
                 &|key, bytes| state::put(key, bytes).map_err(|_| "state_unavailable".into()),
@@ -3380,7 +3382,10 @@ mod tests {
                     },
                     space,
                     &outcomes,
-                    &|data| shared_readable_for(data, space, identity),
+                    &|data| {
+                        shared_readable_for(&data, space, identity)?;
+                        Ok(data)
+                    },
                 )
             },
             &|| {
@@ -3471,7 +3476,7 @@ mod tests {
                         },
                         space,
                         &[(bob.into(), Err("not_found".into()))],
-                        &|_| Ok(()),
+                        &|data| Ok(data),
                     )
                     .expect("refresh commits");
                     Err(state::StateError::Conflict)
@@ -3536,7 +3541,7 @@ mod tests {
             &|_, _| panic!("a local failure must not write member status"),
             space,
             &outcomes,
-            &|_| Ok(()),
+            &|data| Ok(data),
         );
         assert!(matches!(result, Err(error) if error == "state_unavailable"));
         let conflicts = Cell::new(0);
@@ -3547,7 +3552,7 @@ mod tests {
                     &|_, _| Ok(()),
                     space,
                     &[("bob".into(), Err("not_found".into()))],
-                    &|_| Ok(()),
+                    &|data| Ok(data),
                 )
             },
             &|| {
