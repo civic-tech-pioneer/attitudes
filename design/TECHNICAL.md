@@ -603,7 +603,12 @@ before either state or batch bytes are staged.
 Known verification limit S511 A1.4: a claim committed during a pending
 signature has not been tested on the real host; `serve` has no signer and
 contract fakes sign immediately. `tests/sharing_sign_claim.py` waits for a
-controllable signing provider. After the commit, attitudes writes the file through
+controllable signing provider.
+Known limit S514 A1.1: a follow can change between the post-signing recheck and
+the final state commit or publication; that short synchronous window remains.
+Verification limit S514 F1.1: unit tests reach the signed reload seam, but do
+not exercise the proposed-member argument at the two host call sites.
+After the commit, attitudes writes the file through
 `watane:host/picked-folder@0.2.0` `write` at `attitudes/<convener key>.<nonce>.batch`. A failed file write
 still keeps the signed batch (`written: false`); `owner.publish` writes it
 again without asking; it is the page's alone, because the file carries
