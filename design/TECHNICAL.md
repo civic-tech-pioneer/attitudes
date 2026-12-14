@@ -7,7 +7,7 @@ names one place.
 
 ## 1. Two parts
 
-Realises: – (the parts every requirement is built from; A6 engine behind a contract)
+Realises: – (the parts every requirement is built from; V6 engine behind a contract)
 
 - **The mod** `attitudes`: the store of subjects and attitudes per space,
   drafts, lenses, worklist claims, `changed` events, and later sharing. One
@@ -43,7 +43,7 @@ Aggregates depends on no other capability; sharing reaches the store only throug
 ## 9. Open questions
 
 - **Q5 One store or per capability.** Default one `attitudes` mod, so
-  subjects travel (A2). Per-capability stores would need a cross-mod
+  subjects travel (V2). Per-capability stores would need a cross-mod
   subject scheme instead.
 
 ## 10. Security boundaries

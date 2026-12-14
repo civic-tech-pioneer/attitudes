@@ -7,13 +7,13 @@ grants. Terms are those of the index.
 
 ## Requirements
 
-### 2.1 Subjects (serves A1, A2)
+### 2.1 Subjects (serves V1, V2)
 
 - **F-SUB-1** A capability creates a subject in a space, with a type and a title.
 - **F-SUB-2** Any capability can refer to a subject that another one made, and both see the same subject.
 - **F-SUB-3** A subject can name other subjects (a comparison names two, an edge names its ends).
 
-### 2.2 Attitudes (serves A1, A3)
+### 2.2 Attitudes (serves V1, V3)
 
 - **F-ATT-1** An author states an attitude of a kind on a subject. It replaces that author's earlier attitude of the kind on the subject.
 - **F-ATT-2** An author can retract an attitude.
@@ -21,7 +21,7 @@ grants. Terms are those of the index.
 - **F-ATT-4** The participant sees every attitude in the space with its author, and can sort it by author.
 - **F-ATT-5** Each attitude has a basis: opinion or assessment. A person's attitudes are opinions unless they say otherwise; an agent role states the basis its capability gives it.
 
-### 2.3 People and agents (serves A3)
+### 2.3 People and agents (serves V3)
 
 - **F-AGT-1** An agent states attitudes in its own voice, always labelled as an agent.
 - **F-AGT-2** An agent can instead draft an attitude in its participant's name. It counts as the participant's only after the participant confirms it, and stays marked "agent-assisted". While a participant edits a draft value, live updates preserve the value shown in the edit box. Confirm stores those shown bytes. If that draft changes or is handled elsewhere, the page says so beside the edit and prevents a silent confirmation.
@@ -29,19 +29,19 @@ grants. Terms are those of the index.
 - **F-AGT-4** The participant can mute an agent voice in a space; its attitudes then count nowhere.
 - **F-AGT-5** An agent outside the space's roles (the person's coding agent, a judge service) uses a capability through its interface, as tools, in its own voice or as drafts, with the participant's consent.
 
-### 2.5 Worklists (serves A5)
+### 2.5 Worklists (serves V5)
 
 - **F-WRK-1** Each capability gives a worklist per space: the item, what is needed, why, and how much it matters.
 - **F-WRK-2** People and roles read the same worklist.
 - **F-WRK-3** A taker can claim an item so others skip it; a claim lapses after a time.
 - **F-WRK-4** A role only takes items the participant allowed it, within the agent layer's limits. One awaited role turn returns the attitude it stated or a distinct refused, unavailable or failed result.
 
-### 2.6 Safety (serves A2, A3)
+### 2.6 Safety (serves V2, V3)
 
 - **F-SAF-1** A capability reads and writes only the kinds it declared, in spaces the participant granted it. A declaration gives no access; the participant sees the exact capability identity, space, and read and write kinds when approving access on the attitudes page, and can withdraw that approval. A grant applies to the immediate calling capability.
 - **F-SAF-2** Everything in a local space works offline.
 
-### 2.7 Pages (serves A7)
+### 2.7 Pages (serves V7)
 
 Every capability's page meets these; each capability adds its own in its
 `FUNCTIONAL.md`.

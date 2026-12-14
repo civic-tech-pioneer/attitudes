@@ -34,7 +34,7 @@ the ids of this project (`F-<AREA>-<n>`, no prefix). Other projects cite them as
 
 ## Requirements
 
-### 2.3 People and agents (serves A3)
+### 2.3 People and agents (serves V3)
 
 - **F-AGT-6** A mod states an attitude in the participant's own voice only when the source it names is guaranteed to be the participant (the interaction signature from where the participant acts). In a shared space, that is the participant's signature on the batch, given in the watane app (F-SHR-3). Elsewhere, other mods state in their own agent voice or draft for the participant.
 

@@ -5,7 +5,7 @@
 The human (Merlijn, project thread): "I would rather have it done consistently. So, It's fine to try it as a pilot, but then we immediately need to test it, and if it's successful, we should implement it across everything." And: "I want you to do the same what you just did now for the host module for all modules and all mods."
 
 - adopted: `[spec] levels` and `records` in `factory/config.toml`; non-goals given ids VB1 to VB5; each FUNCTIONAL area serves goals; each TECHNICAL section has `Realises:`.
-- goal ids A1 to A7 kept as they are (other projects cite them); spec-lint does not read A-shaped goals, so M3 reports every area's serves line until the rename question is decided.
+- goal ids renamed (Merlijn decided 2026-12-14 to rename goal ids that are not V-shaped, keeping each number): V1 was A1, V2 was A2, V3 was A3, V4 was A4, V5 was A5, V6 was A6, V7 was A7. Citations in rating and ranking change in their own PRs; the entries below keep the old ids.
 - citations of watane ids written as watane `<id>`.
 - history out: slice ids, review-round ids, dates and "until"/"later slice" notes removed from TECHNICAL and FUNCTIONAL; plan facts moved to NOTES.md; limits renamed where two shared an id (R3.3) or where only a slice id named them (R5.7, R8.1 to R8.3).
 - TECHNICAL 9: the decided questions Q3, Q4, Q6, Q7, Q8 moved, with their ids, to a Decisions table; Q1, Q2, Q5 stay open. Who decided them and when stays in the entries below.

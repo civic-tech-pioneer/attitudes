@@ -18,7 +18,7 @@ grants.
 
 ## Requirements
 
-### 2.8 Sharing (serves A3, A4)
+### 2.8 Sharing (serves V3, V4)
 
 - **F-SHR-1** A convener makes a shared space with a title and invites people they follow; the invite is a short text the convener hands over. The convener can invite more people later.
 - **F-SHR-2** A person joins with an invite from a convener they follow, if the convener invited them; joining signs nothing.
