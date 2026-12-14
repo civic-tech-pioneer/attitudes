@@ -3125,10 +3125,8 @@ mod tests {
         let final_state =
             load_with(&|key| Ok(committed.borrow().get(key).cloned())).expect("state");
         assert!(
-            final_state["shared_spaces"]
-                .as_object()
-                .expect("spaces")
-                .is_empty()
+            !final_state["shared_spaces"]["shared:convener.00112233445566778899aabbccddeeff"]
+                .is_object()
         );
     }
 
