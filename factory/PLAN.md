@@ -6,16 +6,10 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
-### S511 attitudes upkeep: a signing prompt cannot erase a claim; S507 polish (#138, #139, #135)
-Upkeep lane. Issues: #138 (core: S507 r1 A1.1, pre-existing), then #139 and what remains open of #135 (polish). Exempt from the size rule (upkeep).
-1. A claim committed while `share`, `invite` or shared-space create waits on `sign_batch` survives that call: the later save either gets `conflict` and the call reloads and retries, or it reloads before saving; a test on the real host shows the claim is still there afterwards (#138; red test first if it fails).
-2. Each item of #139 and the open items of #135 hold as stated, or the PR says which it leaves and why (`Refs`).
-- Touches: this repository only (`logic/`, `tests/`, `design/TECHNICAL.md`, `factory/tasks/`). Interfaces: none changed.
-- Protects: core (#138), polish (#139, #135).
-
 ## Done
 
 ## Deputy decisions
+- 2026-12-14 (Deputy Paper) S511 merged on r2 approve (r1 2/4, r2 0/2; adversary HELD, user-sim ACCEPTED). Accepted A1.1 (staged state committed after a failed final commit; same class as A2.2), A1.3 (TECHNICAL 8.3 promises it), A1.4 (real-host signing overlap unverified until a controllable signing provider exists). A1.2 (invite/create_shared do not re-check follows or compromised after the prompt; pre-existing) -> #142. Sketched without own spec-check.
 - 2026-12-14 (Deputy Rock, rung 1) S507 BLOCKED e2966e4f (timer world change to release a dropped turn's claim): option D, no WIT/world/C1 change. A claim carries its instance nonce and turn; the cancel branch marks the turn dead in memory; a live call treats a claim of a dead turn or an old instance as released. Clause: watane spec TECHNICAL C2 (one instance per mod), host 6.6 step 7 (b). Undo: cheap (attitudes logic only).
 - 2026-12-13 (Deputy Paper, rung 1) S500 BLOCKED c4f9e96 (dropped role-turn keeps its claim): watane already promises `caller.on-cancel()` resolves (host 6.6 step 7 (b)); rc.9 breaks it: watane#755. S500 delivers #131/#128 work with Refs #132 and a TECHNICAL 5 known limit; probe opt-in. Undo: cheap (rerun the probe on the fixed rc, drop the limit line).
 - 2026-12-13 (Deputy Paper) S500: sketched as an upkeep guard without a full spec-check: its doc edits are the ones #131 lists, checked by the S493 reviewers. Undo: cheap.

@@ -323,3 +323,11 @@ Upkeep lane. Issues: #132 (guard: C1-async breach seen from ranking S499), then 
 - Constraints: no change to watane, rating or ranking; the claim TTL stays as the backstop and A1.3's limit line is updated to what holds after this slice.
 - Protects: guard (#132), polish (#128, #135).
 Done 2026-12-14 (PR #137, rebase, 87683244; builder Codex, reviewer Claude, 1 round: 0/9; BLOCKED once, ruled option D). Digest: a role claim carries its instance nonce and turn key; a dropped turn leaves the in-memory live set with no host write; role-turn, claim and claims treat a dead turn or old instance as released; the drop probe is green on rc.9 in the default gate. Closed #132 (fixed), #128 (not planned: retired C5 calls). A1.1 pre-existing stale-snapshot save: #138 (core). Polish: #139. ~1 h in flight.
+
+### S511 attitudes upkeep: a signing prompt cannot erase a claim; S507 polish (#138, #139, #135)
+Upkeep lane. Issues: #138 (core: S507 r1 A1.1, pre-existing), then #139 and what remains open of #135 (polish). Exempt from the size rule (upkeep).
+1. A claim committed while `share`, `invite` or shared-space create waits on `sign_batch` survives that call: the later save either gets `conflict` and the call reloads and retries, or it reloads before saving; a test on the real host shows the claim is still there afterwards (#138; red test first if it fails).
+2. Each item of #139 and the open items of #135 hold as stated, or the PR says which it leaves and why (`Refs`).
+- Touches: this repository only (`logic/`, `tests/`, `design/TECHNICAL.md`, `factory/tasks/`). Interfaces: none changed.
+- Protects: core (#138), polish (#139, #135).
+Done 2026-12-14 (PR #141, rebase, ff97aa1d; builder Codex, reviewer Claude, 2 rounds: 2/4, 0/2). Digest: a claim written while a person signs a share, invite or new shared space now survives the save (reload before the signed commit, pinned by a seam test); a cancelled role turn writes nothing and sends no changed event. Closed #138 #139 #135. Polish: #143. About 3 h in flight.
