@@ -33,6 +33,8 @@ const reasons: Record<string, string> = {
   too_large: 'The batch file is too large', bad_signature: 'The file is not signed by the member it names',
   stale: 'This batch is older than the one already held', equivocation: 'Conflicting batches have the same number',
   compromised: 'This member’s key is compromised',
+  member_not_followed: 'This member is no longer followed. Check whom you follow, then try again.',
+  state_conflict: 'The shared space changed while you were sharing. Review it and try again.',
 };
 const showReason = (reason?: string, own = false) => reason === 'batch_too_large' && own ? 'The batch file is too large to share' : reason ? (reasons[reason] ?? reason.replaceAll('_', ' ')) : '';
 /** S406: while watane refuses the fetch (`not_granted`, TECHNICAL 8.4, 8.5), every other member shows that reason; nothing is stored. */

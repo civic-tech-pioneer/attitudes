@@ -95,3 +95,40 @@ test('preview explains that sharing needs the watane app', async () => {
   await vi.waitFor(() => expect(host.textContent).toContain('Sharing needs the watane app with your identity'));
   dispose();
 });
+
+test.each([
+  ['member_not_followed', 'This member is no longer followed'],
+  ['state_conflict', 'The shared space changed while you were sharing'],
+])('s526_ac1_F_SHR_7_explains_%s', async (code, expected) => {
+  window.watane = { call: async name => {
+    if (name === 'owner.followed') return { ok: [{ key: 'bob', compromised: false }] };
+    if (name === 'sharing.spaces') return { ok: [] };
+    if (name === 'owner.create-shared') return { err: code };
+    return { ok: null };
+  }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <SharedSpaces />, host);
+  await vi.waitFor(() => expect(host.textContent).toContain('bob'));
+  const title = host.querySelector('#shared-title') as HTMLInputElement;
+  title.value = 'Q1'; title.dispatchEvent(new Event('input', { bubbles: true }));
+  (host.querySelector('input[type=checkbox]') as HTMLInputElement).click();
+  (Array.from(host.querySelectorAll('button')).find(button => button.textContent === 'Make and share') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(host.textContent).toContain(expected));
+  dispose();
+});
+
+test('s526_ac2_F_SHR_7_compromised_member_has_its_own_reason', async () => {
+  const space = 'shared:alice.00112233445566778899aabbccddeeff';
+  window.watane = { call: async name => {
+    if (name === 'owner.followed' || name === 'owner.access') return { ok: [] };
+    if (name === 'sharing.spaces') return { ok: [space] };
+    if (name === 'sharing.members') return { ok: { space, title: 'Q1', convener: 'alice', joined: true,
+      members: [{ key: 'bob', convener: false, 'this-home': false, state: 'excluded', reason: 'compromised' }] } };
+    return { ok: null };
+  }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <SharedSpaces />, host);
+  await vi.waitFor(() => expect(host.textContent).toContain('This member’s key is compromised'));
+  expect(host.textContent).not.toContain('This member is no longer followed');
+  dispose();
+});
