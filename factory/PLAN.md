@@ -6,6 +6,13 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
+### S514 attitudes upkeep: a member marked compromised during signing never enters the roster; S511 polish (#142, #143)
+Upkeep lane. Issues: #142 (guard: S511 r1 A1.2, pre-existing), then #143 (polish). Exempt from the size rule (upkeep; guards the signed roster). Sketched without own spec-check.
+1. `invite` and `create_shared` re-check the follow list and the compromised flag after the signing prompt, against the reloaded state: a member unfollowed or marked compromised while the person signs is refused with `state_conflict` before anything is published, as a concurrent change to another field is (TECHNICAL 8.3); the adversary's red test first (#142). Deputy ruling: fix, not a "Not protected" line.
+2. Each item of #143 holds as its issue states it, or the PR says which it leaves and why (`Refs #143`).
+- Touches: this repository only (`logic/src/`, `design/TECHNICAL.md`, `factory/tasks/`). Interfaces: none changed (one more `state_conflict` case).
+- Protects: guard (#142), polish (#143).
+
 ## Done
 
 ## Deputy decisions
