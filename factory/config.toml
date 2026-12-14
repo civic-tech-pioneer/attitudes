@@ -46,4 +46,5 @@ adversary = "adversary"
 
 [spec]
 levels = ["design/VISION.md", "design/FUNCTIONAL.md", "design/TECHNICAL.md"]
+capabilities = ["design/store", "design/aggregates", "design/sharing"]
 records = "S[0-9]{3}"

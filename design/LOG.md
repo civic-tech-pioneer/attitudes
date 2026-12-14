@@ -11,6 +11,11 @@ The human (Merlijn, project thread): "I would rather have it done consistently. 
 - TECHNICAL 9: the decided questions Q3, Q4, Q6, Q7, Q8 moved, with their ids, to a Decisions table; Q1, Q2, Q5 stay open. Who decided them and when stays in the entries below.
 - TECHNICAL 8.7: the watane version the gate uses corrected to v0.1.5-rc.9, as `check.sh` and CI pin it.
 - rule extracted: F-SAF-2 "Everything works offline in stages 2 to 4" now reads "Everything in a local space works offline" (stages 2 to 4 are the local-space steps).
+- split: attitudes into store (sections 2, 3, 5, 6, 7), aggregates (4) and sharing (8); the index keeps 1, 9 (Q5), 10 and the decision Q6. Form only: every requirement, scenario and section moved whole with its id and number; F-AGT-6 stays in the index (it spans store and sharing), F-SAF-3 moved to sharing; journeys became scenario rows.
+- split check, sharing: cohesion, "shares a space between homes" covers F-SHR-1 to F-SHR-10 and F-SAF-3; coupling, it reaches the store only through its state and grants, and section 8 cites sections 2, 3 and 7 a handful of times against dozens of citations inside 8; code, `logic/src/sharing/` and `SharedSpaces.tsx`; complexity, a sharing slice is built from section 8 and the index.
+- split check, aggregates: cohesion, "decides the aggregate contract" covers F-AGG-1 to F-AGG-4; coupling, the offer is the contract and its engine, which capabilities copy; code, the `attitudes-agg` crate; complexity, a slice on the crate reads section 4 alone.
+- split check, store: what remains is one capability: subjects, attitudes, drafts, grants, roles, claims, the pages and C1 change together.
+- split check, not taken: roles (5) alone fail coupling (claims and role turns are C1 calls and the worklist pattern of 6, changed with 7); pages (6) alone fail coupling (the owner page and C1's owner calls realise F-AGT-2, F-AGT-3, F-ATT-2 and F-SAF-1 together).
 
 ## 2026-12-13: S493 async-first role turn
 
