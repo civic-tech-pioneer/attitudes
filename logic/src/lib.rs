@@ -102,6 +102,21 @@ fn followed_list() -> Result<Vec<followed_keys::FollowedKey>, String> {
     followed_keys::list().map_err(|_| "followed_unavailable".into())
 }
 
+fn validate_proposed_members(
+    proposed: &[String],
+    followed: &[followed_keys::FollowedKey],
+) -> Result<(), String> {
+    if proposed.iter().any(|key| {
+        !followed
+            .iter()
+            .any(|entry| &entry.key == key && !entry.compromised)
+    }) {
+        Err("state_conflict".into())
+    } else {
+        Ok(())
+    }
+}
+
 fn batch_key(space: &str, author: &str) -> String {
     format!("{}:{author}", keyed("attitudes-v2-batch:", space))
 }
@@ -819,7 +834,7 @@ fn shards(data: &Data) -> Result<Vec<(String, Vec<u8>)>, String> {
 fn save_with(data: &Data, put: &StateWriter<'_>) -> Result<(), String> {
     let encoded = shards(data)?;
     // The host voids the whole call on a size refusal. A previously
-    // committed role claim then remains stored until a later role-turn claim
+    // committed role claim then remains stored until a later claim
     // write prunes it. Its dead turn stops blocking a taker at once; otherwise
     // its TTL bounds how long it blocks. Reject before staging any key.
     if encoded
@@ -842,11 +857,13 @@ fn commit_signed_batch_with(
     key: &str,
     bytes: &[u8],
     reload: &dyn Fn() -> Result<Data, String>,
+    validate: &dyn Fn(&Data) -> Result<(), String>,
     put: &StateWriter<'_>,
     commit: &dyn Fn() -> Result<(), String>,
 ) -> Result<(), String> {
     let latest = reload()?;
     let merged = rebase_signed_state(base, signed, &latest)?;
+    validate(&latest)?;
     save_with(&merged, put)?;
     put(key, bytes)?;
     commit()
@@ -879,7 +896,13 @@ fn rebase_signed_state(base: &Data, signed: &Data, latest: &Data) -> Result<Data
     Ok(merged)
 }
 
-fn commit_signed_batch(base: &Data, signed: &Data, key: &str, bytes: &[u8]) -> Result<(), String> {
+fn commit_signed_batch(
+    base: &Data,
+    signed: &Data,
+    key: &str,
+    bytes: &[u8],
+    proposed_members: &[String],
+) -> Result<(), String> {
     commit_signed_batch_with(
         base,
         signed,
@@ -890,6 +913,13 @@ fn commit_signed_batch(base: &Data, signed: &Data, key: &str, bytes: &[u8]) -> R
             // so this load sees a claim committed during the signature.
             state::commit().map_err(|_| "state_unavailable")?;
             load()
+        },
+        &|_| {
+            if proposed_members.is_empty() {
+                return Ok(());
+            }
+            let followed = followed_list()?;
+            validate_proposed_members(proposed_members, &followed)
         },
         &|key, bytes| state::put(key, bytes).map_err(|_| "state_unavailable".into()),
         &|| match state::commit() {
@@ -1146,6 +1176,22 @@ where
         return None;
     }
     Some(answer)
+}
+
+async fn with_live_role_answer<T, Continue, Future>(
+    answer: Option<T>,
+    continue_with: Continue,
+) -> Result<String, api::RoleFailure>
+where
+    Continue: FnOnce(T) -> Future,
+    Future: std::future::Future<Output = Result<String, api::RoleFailure>>,
+{
+    let Some(answer) = answer else {
+        // A cancelled task cannot write to the host. Dropping its live-turn
+        // marker makes the stored claim inactive in this instance.
+        return Err(api::RoleFailure::Failed);
+    };
+    continue_with(answer).await
 }
 
 async fn role_answer_or_cancel<Turn, Cancel>(
@@ -1455,66 +1501,64 @@ impl api::Guest for Mod {
         state::commit().map_err(|_| Failed)?;
         let _ = changes::changed().await;
         // The signal may arrive during changed or just after C5 answers.
-        let Some(answer) = role_answer_live(
+        let answer = role_answer_live(
             sessions::role_turn(key.clone(), profile, ask),
             host_caller::on_cancel(),
             host_caller::cancelled,
         )
-        .await
-        else {
-            // The cancelled task cannot write to the host. Dropping the
-            // live-turn marker makes its claim inactive in this instance.
-            return Err(Failed);
-        };
-        let result: Result<(String, Data), api::RoleFailure> = match answer {
-            Ok(answer) => (|| {
-                let mut latest = load().map_err(|_| Failed)?;
-                let observed = now_ms().map_err(|_| Failed)?;
-                let live = array(&latest, "claims")
-                    .map_err(|_| Failed)?
-                    .iter()
-                    .any(|claim| claim["key"] == key && claim_active(claim, observed));
-                if !live
-                    || roles::enabled(&latest, &identity, &space, &name).is_err()
-                    || require_role_grants(&latest, &identity, &space, &role).is_err()
-                {
-                    return Err(Refused);
-                }
-                let value = roles::parse_role_answer(&answer.answer).map_err(|_| Failed)?;
-                let id = role_attitude(
-                    &mut latest,
-                    &space,
-                    &identity,
-                    &name,
-                    &item,
-                    &role,
-                    value,
-                    &format!("session:{}", answer.session),
-                )
-                .map_err(|error| role_validation_failure(&error))?;
-                Ok((id, latest))
-            })(),
-            Err(error) => Err(error),
-        };
-        finalize_role_turn_with(
-            &key,
-            result,
-            load,
-            save,
-            || state::commit().map_err(|_| "state_unavailable".into()),
-            |key, base| async move {
-                let result = release_role_claim_with(&key, base, load, save, || {
-                    state::commit().map_err(|_| "state_unavailable".into())
-                });
-                if result.is_ok() {
+        .await;
+        with_live_role_answer(answer, |answer| async {
+            let result: Result<(String, Data), api::RoleFailure> = match answer {
+                Ok(answer) => (|| {
+                    let mut latest = load().map_err(|_| Failed)?;
+                    let observed = now_ms().map_err(|_| Failed)?;
+                    let live = array(&latest, "claims")
+                        .map_err(|_| Failed)?
+                        .iter()
+                        .any(|claim| claim["key"] == key && claim_active(claim, observed));
+                    if !live
+                        || roles::enabled(&latest, &identity, &space, &name).is_err()
+                        || require_role_grants(&latest, &identity, &space, &role).is_err()
+                    {
+                        return Err(Refused);
+                    }
+                    let value = roles::parse_role_answer(&answer.answer).map_err(|_| Failed)?;
+                    let id = role_attitude(
+                        &mut latest,
+                        &space,
+                        &identity,
+                        &name,
+                        &item,
+                        &role,
+                        value,
+                        &format!("session:{}", answer.session),
+                    )
+                    .map_err(|error| role_validation_failure(&error))?;
+                    Ok((id, latest))
+                })(),
+                Err(error) => Err(error),
+            };
+            finalize_role_turn_with(
+                &key,
+                result,
+                load,
+                save,
+                || state::commit().map_err(|_| "state_unavailable".into()),
+                |key, base| async move {
+                    let result = release_role_claim_with(&key, base, load, save, || {
+                        state::commit().map_err(|_| "state_unavailable".into())
+                    });
+                    if result.is_ok() {
+                        let _ = changes::changed().await;
+                    }
+                    result
+                },
+                || async {
                     let _ = changes::changed().await;
-                }
-                result
-            },
-            || async {
-                let _ = changes::changed().await;
-            },
-        )
+                },
+            )
+            .await
+        })
         .await
     }
 
@@ -1929,7 +1973,7 @@ impl owner::Guest for Mod {
         let bytes = sign_batch(&batch).await?;
         let asker = sharing::decode_file(&bytes).map_err(str::to_string)?.asker;
         data["shared_spaces"][&space] = json!({"title":title,"convener":own,"own_key":own,"asker":asker,"joined":true,"members":members,"last_check":{own.clone(): {"state":"shared","reason":null,"seen":seen_ms()}}});
-        commit_signed_batch(&base, &data, &batch_key(&space, &own), &bytes)?;
+        commit_signed_batch(&base, &data, &batch_key(&space, &own), &bytes, &members)?;
         let _written = publish_bytes(&space, &bytes);
         let _ = changes::changed().await;
         Ok(space)
@@ -1948,6 +1992,7 @@ impl owner::Guest for Mod {
         let (previous, _) = held_file(&space, own)?.ok_or("not_shared")?;
         let mut roster = access_list_or_empty(&meta["members"])?;
         let followed = followed_list()?;
+        let proposed_members = members.clone();
         for key in members {
             if !followed
                 .iter()
@@ -1977,7 +2022,13 @@ impl owner::Guest for Mod {
         data["shared_spaces"][&space]["members"] = json!(roster);
         data["shared_spaces"][&space]["last_check"][own] =
             json!({"state":"shared","reason":null,"seen":seen_ms()});
-        commit_signed_batch(&base, &data, &batch_key(&space, own), &bytes)?;
+        commit_signed_batch(
+            &base,
+            &data,
+            &batch_key(&space, own),
+            &bytes,
+            &proposed_members,
+        )?;
         let written = publish_bytes(&space, &bytes);
         let _ = changes::changed().await;
         Ok(owner::SharedBatch {
@@ -2495,7 +2546,7 @@ impl sharing_api::Guest for Mod {
         let file = sign_batch(&batch).await?;
         data["shared_spaces"][&space]["last_check"][&own] =
             json!({"state":"shared","reason":null,"seen":seen_ms()});
-        commit_signed_batch(&base, &data, &batch_key(&space, &own), &file)?;
+        commit_signed_batch(&base, &data, &batch_key(&space, &own), &file, &[])?;
         let written = publish_bytes(&space, &file);
         let _ = changes::changed().await;
         Ok(sharing_api::SharedBatch {
@@ -2555,6 +2606,7 @@ mod tests {
                 reloads.set(reloads.get() + 1);
                 Ok(latest.clone())
             },
+            &|_| Ok(()),
             &|key, bytes| {
                 staged.borrow_mut().insert(key.to_string(), bytes.to_vec());
                 Ok(())
@@ -2587,6 +2639,7 @@ mod tests {
             "signed-batch",
             b"signed",
             &|| Ok(data.clone()),
+            &|_| Ok(()),
             &|key, _| {
                 staged.borrow_mut().push(key.to_string());
                 Ok(())
@@ -2603,6 +2656,53 @@ mod tests {
             staged.borrow().last().map(String::as_str),
             Some("signed-batch")
         );
+    }
+
+    #[test]
+    fn s514_ac1_ac2_changed_follow_refuses_before_staging() {
+        // F-SHR-1 / F-SHR-3: both roster commands must recheck after signing.
+        let data = load_with(&|_| Ok(None)).expect("empty state");
+        let staged = RefCell::new(Vec::new());
+        let proposed = vec!["bob".to_string()];
+        for (case, followed) in [
+            ("unfollowed", vec![]),
+            (
+                "compromised",
+                vec![followed_keys::FollowedKey {
+                    key: "bob".into(),
+                    location: None,
+                    compromised: true,
+                }],
+            ),
+        ] {
+            let result = commit_signed_batch_with(
+                &data,
+                &data,
+                "signed-batch",
+                b"signed",
+                &|| Ok(data.clone()),
+                &|_| validate_proposed_members(&proposed, &followed),
+                &|key, _| {
+                    staged.borrow_mut().push(key.to_string());
+                    Ok(())
+                },
+                &|| panic!("a {case} roster must not commit"),
+            );
+            assert_eq!(result, Err("state_conflict".into()));
+            assert!(staged.borrow().is_empty());
+        }
+    }
+
+    #[test]
+    fn s514_ac3_eligible_member_passes_post_sign_check() {
+        // F-SHR-1: an unchanged, uncompromised follow permits the signed path.
+        let proposed = vec!["bob".to_string()];
+        let followed = vec![followed_keys::FollowedKey {
+            key: "bob".into(),
+            location: None,
+            compromised: false,
+        }];
+        assert_eq!(validate_proposed_members(&proposed, &followed), Ok(()));
     }
 
     #[test]
@@ -2663,6 +2763,24 @@ mod tests {
             || false,
         ));
         assert!(matches!(refusal, Some(Err(api::RoleFailure::Refused))));
+    }
+
+    #[test]
+    fn s514_ac2_cancelled_role_skips_final_write() {
+        // F-WRK-4: the role-turn branch after C5 must skip finalization.
+        let writes = Cell::new(0);
+        let cancelled = futures::executor::block_on(with_live_role_answer(None::<()>, |_| async {
+            writes.set(writes.get() + 1);
+            Ok("written".into())
+        }));
+        assert!(matches!(cancelled, Err(api::RoleFailure::Failed)));
+        assert_eq!(writes.get(), 0);
+        let completed = futures::executor::block_on(with_live_role_answer(Some(()), |_| async {
+            writes.set(writes.get() + 1);
+            Ok("written".into())
+        }));
+        assert!(matches!(completed, Ok(ref id) if id == "written"));
+        assert_eq!(writes.get(), 1);
     }
 
     #[test]
