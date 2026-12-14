@@ -94,17 +94,6 @@ def main():
         # S273: history of the consumer's own kind, in log order, each entry marked.
         assert mcp(preview, 'history-check', {'space': SPACE}) == ['superseded', 'retracted', 'pending', 'retraction']
         assert mcp(preview, 'history-foreign', {'space': SPACE}) == 'kind_not_owned'
-        # S522 AC1 / F-ATT-1: overlapping page writes preserve both entries and
-        # return C1 ids, even when the host detects a state conflict.
-        def overlapping_state(index):
-            return page(preview, 'api.state', {'space': SPACE, 'subject': subject, 'kind': SCORE,
-                'value': [index], 'basis': 'opinion', 'prov': {'source': f's522:{index}'},
-                'voice': 'self'})
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            overlap_ids = list(pool.map(overlapping_state, range(16)))
-        assert len(set(overlap_ids)) == 16, overlap_ids
-        history = page(preview, 'api.history', {'space': SPACE, 'kinds': [SCORE], 'subjects': [subject]})
-        assert set(overlap_ids) <= {entry['attitude']['id'] for entry in history}, history
         # S273: a relayed judge verdict lands in the consumer's enabled judge role voice.
         assert mcp(preview, 'role-declare') is True
         demo_space = 's278-capability-demo'
@@ -156,6 +145,17 @@ def main():
         assert mcp(preview, 'denied', {'space': SPACE}), 'withdrawal did not apply to next call'
         page(preview, 'owner.remove', {'identity': IDENTITY})
         assert mcp(preview, 'refusal-codes', {'space': SPACE, 'subject': subject}) == ['not_declared'] * 10
+        # S522 AC1 / F-ATT-1: overlapping page writes preserve both entries and
+        # return C1 ids, even when the host detects a state conflict.
+        def overlapping_state(index):
+            return page(preview, 'api.state', {'space': SPACE, 'subject': subject, 'kind': SCORE,
+                'value': [index], 'basis': 'opinion', 'prov': {'source': f's522:{index}'},
+                'voice': 'self'})
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            overlap_ids = list(pool.map(overlapping_state, range(16)))
+        assert len(set(overlap_ids)) == 16, overlap_ids
+        history = page(preview, 'api.history', {'space': SPACE, 'kinds': [SCORE], 'subjects': [subject]})
+        assert set(overlap_ids) <= {entry['attitude']['id'] for entry in history}, history
         print('conformance: live attitudes provider, subject refs, access, leak, history and relay checks passed')
     finally:
         if preview is not None:
