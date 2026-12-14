@@ -119,7 +119,7 @@ def main():
             page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
                 'identity': IDENTITY, 'name': 'rater', 'enabled': True})
             unallowed = mcp(preview, 'role-turn', {'space': SPACE, 'item': item})
-            assert unallowed == 'error:refused', unallowed
+            assert unallowed == 'error:refused', unallowed  # F-WRK-4: agent layer consent is required.
             assert all(claim['item'] != item for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
             page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
                 'identity': IDENTITY, 'name': 'rater', 'enabled': False})
@@ -284,7 +284,7 @@ def main():
                 finally:
                     page(preview, 'agent', 'script.release', {'profile': CASSETTE['profile'], 'subject': subject})
                 completed = turn.result(timeout=20)
-            assert completed and not completed.startswith('error:'), completed
+            assert completed and not completed.startswith('error:'), completed  # F-WRK-4: one awaited turn yields its attitude.
             rows = mcp(preview, 'role-current', {'space': SPACE, 'item': item})
             assert rows == [{'value': CASSETTE['answer'], 'source': 'session:mock-1',
                 'voice': f'agent:{IDENTITY}/rater/fixture-rater', 'state': 'stated',
@@ -331,12 +331,12 @@ def main():
                 'identity': IDENTITY, 'name': 'rater', 'enabled': True})
             outage_item = mcp(preview, 'role-item', {'space': SPACE})
             page(preview, 'agent', 'script.outage', {'profile': CASSETTE['profile'], 'subject': subject})
-            assert mcp(preview, 'role-turn', {'space': SPACE, 'item': outage_item}) == 'error:unavailable'
+            assert mcp(preview, 'role-turn', {'space': SPACE, 'item': outage_item}) == 'error:unavailable'  # F-WRK-4
             assert all(claim['item'] != outage_item for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
             page(preview, 'agent', 'script.install', {'profile': CASSETTE['profile'],
                  'subject': subject, 'answer': answer, 'failed': True})
             failed_item = mcp(preview, 'role-item', {'space': SPACE})
-            assert mcp(preview, 'role-turn', {'space': SPACE, 'item': failed_item}) == 'error:failed'
+            assert mcp(preview, 'role-turn', {'space': SPACE, 'item': failed_item}) == 'error:failed'  # F-WRK-4
             assert all(claim['item'] != failed_item for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
             print('role mock: recorded cassette and one-call C5 turn passed')
         finally:

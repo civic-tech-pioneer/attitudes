@@ -2930,6 +2930,39 @@ mod tests {
     use std::cell::{Cell, RefCell};
     use std::collections::BTreeMap;
 
+    fn is_closure_body(body: &str, helper: &str) -> bool {
+        let body = body.trim_start();
+        if !body.starts_with(helper) {
+            return false;
+        }
+        let mut depth = 0;
+        for (index, ch) in body.char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return body[index + 1..].trim_start().starts_with('}');
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn regress_s529_retry_scan_checks_whole_closure_body() {
+        assert!(is_closure_body(
+            " retract_write_with(a, (b)) }",
+            "retract_write_with("
+        ));
+        assert!(!is_closure_body(
+            " retract_write_with(a, (b))?; save(&load()?) }",
+            "retract_write_with("
+        ));
+    }
+
     #[test]
     fn s529_compromised_member_is_not_in_next_signed_roster() {
         // F-SHR-3 / F-SHR-5 / F-SHR-6: a previously invited compromised key
@@ -3201,8 +3234,8 @@ mod tests {
                     .expect("write closure")
                     .1;
                 assert!(
-                    retried.trim_start().starts_with(helper),
-                    "{interface}.{name} must call {helper} inside its retry closure"
+                    is_closure_body(retried, helper),
+                    "{interface}.{name} must use {helper} as the whole retry closure"
                 );
             }
         }
@@ -3216,12 +3249,13 @@ mod tests {
         assert!(
             append.contains("let write = || {")
                 && append.contains("retry_write_with(&write, &state::commit)?")
-                && append
-                    .split_once("let write = || {")
-                    .expect("append write closure")
-                    .1
-                    .trim_start()
-                    .starts_with("append_write_with("),
+                && is_closure_body(
+                    append
+                        .split_once("let write = || {")
+                        .expect("append write closure")
+                        .1,
+                    "append_write_with(",
+                ),
             "state and draft must retry their shared append operation"
         );
     }
@@ -3352,6 +3386,16 @@ mod tests {
             .0;
         assert!(ingest.contains("retry_write_with(&write, &state::commit)?"));
         assert!(!ingest.contains("save(&data)?"));
+        assert!(
+            is_closure_body(
+                ingest
+                    .split_once("let write = || {")
+                    .expect("ingest closure")
+                    .1,
+                "ingest_write_with(",
+            ),
+            "F-SHR-5 / F-SHR-6: the ingest write itself must be retried"
+        );
         let owner_offer = source
             .split_once("    async fn offer(")
             .expect("offer")
