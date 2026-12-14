@@ -355,7 +355,8 @@ retain their values, errors, grants and source guarantee. `run-role` and
 Host state refusal or conflict is returned as `state_unavailable` by calls
 that expose string errors; `role-turn` reports `failed` instead. The error
 is retained rather than ignored.
-Writing C1 `api` and `owner` calls other than signed-batch calls and `role-turn`
+Writing C1 `api` and `owner` calls other than signed-batch calls, `role-turn`,
+and the shared-ingest calls `owner.offer` and `sharing.refresh`
 commit before returning their result. On a host state conflict, they reload
 and revalidate the operation against current state up to three attempts, so
 overlapping writes do not lose either update. Watane `spec/TECHNICAL.md`'s
@@ -363,7 +364,11 @@ state-commit rule drops a conflicted transaction before the retry reads again.
 An exhausted retry returns `state_unavailable` through C1's result.
 Known verification limit S522 A1.1: watane rc.9 runs calls to this mod one at
 a time, so the real-host overlap is unverified until deliberation S463's rc.10
-repro runs after this slice merges. Known limit S522 A1.2: a refused commit or
+repro runs after this slice merges. Its two-key grant and data recheck relies
+on one host transaction snapshot and conflict checks on both keys (S522 A2.2).
+Known limit S522 A2.1: shared-ingest `owner.offer` and `sharing.refresh` retain
+the host's raw conflict result; a follow-up issue covers their retry.
+Known limit S522 A1.2: a refused commit or
 a partially staged failed save might later persist its staged state, the same
 class as the S511 A1.1 limit in section 5.
 
@@ -605,8 +610,9 @@ reloads committed state after the signature. It merges a claim and its turn
 sequence into the signed state, and commits the batch and state together
 before publishing. A concurrent change to another field refuses the stale
 signature with `state_conflict`; a conflict during the final commit
-returns `state_conflict` without publishing. Watane rc.9 can expose this
-call's staged writes after a failed commit, so that path does not retry.
+returns `state_conflict` without publishing. The signed payload and signature
+were made for the earlier state, so this path does not retry them after a
+conflict; a new attempt must ask the participant to sign the new batch.
 For `create-shared` and `invite`, the proposed members are checked again
 against the current followed keys after the signature and state reload.
 An unfollowed or compromised proposed member returns `state_conflict`

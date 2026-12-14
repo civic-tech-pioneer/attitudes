@@ -1082,6 +1082,128 @@ fn validate_voice(who: &str, identity: &str, voice: &str, draft: bool) -> Result
 
 #[expect(
     clippy::too_many_arguments,
+    reason = "C1 append fields and injected state seams"
+)]
+fn append_write_with(
+    get: &StateReader<'_>,
+    put: &StateWriter<'_>,
+    identity: &str,
+    space: &str,
+    subject: &str,
+    kind: &str,
+    value: &[u8],
+    basis: &str,
+    source: &str,
+    voice: &str,
+    state_name: &str,
+) -> Result<String, String> {
+    access::require(
+        &read_access_with(get)?,
+        identity,
+        space,
+        &[kind.into()],
+        true,
+    )?;
+    let mut data = load_with(get)?;
+    access::require(
+        &read_access_with(get)?,
+        identity,
+        space,
+        &[subject_kind(&data, space, subject)?],
+        false,
+    )?;
+    let seq = next(&mut data)?;
+    let id = format!("a:{seq}");
+    array_mut(&mut data, "logs")?.push(json!({"id": id, "space": space, "author": "self",
+        "voice": voice, "subject": subject, "kind": kind, "value": value, "basis": basis,
+        "prov": {"capability": identity, "space": space, "source": source},
+        "seq": seq, "state": state_name}));
+    save_with(&data, put)?;
+    Ok(id)
+}
+
+fn retract_write_with(
+    get: &StateReader<'_>,
+    put: &StateWriter<'_>,
+    identity: &str,
+    space: &str,
+    subject: &str,
+    kind: &str,
+    voice: &str,
+) -> Result<(), String> {
+    access::require(
+        &read_access_with(get)?,
+        identity,
+        space,
+        &[kind.into()],
+        true,
+    )?;
+    let mut data = load_with(get)?;
+    access::require(
+        &read_access_with(get)?,
+        identity,
+        space,
+        &[subject_kind(&data, space, subject)?],
+        false,
+    )?;
+    let seq = next(&mut data)?;
+    array_mut(&mut data, "logs")?.push(json!({"id": format!("a:{seq}"), "space": space,
+        "subject": subject, "kind": kind, "voice": voice, "author": "self",
+        "seq": seq, "state": "retracted", "value": [],
+        "prov": {"capability": identity, "space": space, "source": "retraction"}}));
+    save_with(&data, put)
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "C1 claim fields and injected state seams"
+)]
+fn claim_write_with(
+    get: &StateReader<'_>,
+    put: &StateWriter<'_>,
+    identity: &str,
+    space: &str,
+    worklist: &str,
+    item: &str,
+    ttl: u64,
+    now: u64,
+) -> Result<(), String> {
+    access::require(
+        &read_access_with(get)?,
+        identity,
+        space,
+        &[worklist.into()],
+        true,
+    )?;
+    let mut data = load_with(get)?;
+    let subject = array(&data, "subjects")?
+        .iter()
+        .find(|entry| entry["id"] == item)
+        .ok_or("subject_missing")?;
+    if subject["space"] != space {
+        return Err("subject_missing".into());
+    }
+    access::require(
+        &read_access_with(get)?,
+        identity,
+        space,
+        &[owned(subject, "kind")?],
+        false,
+    )?;
+    if array(&data, "claims")?
+        .iter()
+        .any(|c| c["space"] == space && c["item"] == item && claim_active(c, now))
+    {
+        return Err("already_claimed".into());
+    }
+    array_mut(&mut data, "claims")?.retain(|claim| claim_active(claim, now));
+    array_mut(&mut data, "claims")?.push(json!({"space": space, "worklist": worklist,
+        "item": item, "holder": identity, "expires": now.saturating_add(ttl)}));
+    save_with(&data, put)
+}
+
+#[expect(
+    clippy::too_many_arguments,
     reason = "C1 state fields plus internal log state"
 )]
 async fn append(
@@ -1121,18 +1243,19 @@ async fn append(
         return Err("invalid_kind".into());
     }
     let write = || {
-        authorize(&space, std::slice::from_ref(&kind), true)?;
-        let mut data = load()?;
-        authorize(&space, &[subject_kind(&data, &space, &subject)?], false)?;
-        let seq = next(&mut data)?;
-        let id = format!("a:{seq}");
-        let entry = json!({"id": id, "space": space, "author": "self", "voice": voice,
-            "subject": subject, "kind": kind, "value": value, "basis": basis,
-            "prov": {"capability": caller::identity(), "space": space, "source": prov.source},
-            "seq": seq, "state": state_name});
-        array_mut(&mut data, "logs")?.push(entry);
-        save(&data)?;
-        Ok(id)
+        append_write_with(
+            &host_get,
+            &|k, v| state::put(k, v).map_err(|_| "state_unavailable".into()),
+            &caller::identity(),
+            &space,
+            &subject,
+            &kind,
+            &value,
+            &basis,
+            &prov.source,
+            &voice,
+            state_name,
+        )
     };
     let id = retry_write_with(&write, &state::commit)?;
     let _ = changes::changed().await;
@@ -1740,16 +1863,15 @@ impl api::Guest for Mod {
         }
         authorize(&space, std::slice::from_ref(&kind), true)?;
         let write = || {
-            authorize(&space, std::slice::from_ref(&kind), true)?;
-            let mut data = load()?;
-            authorize(&space, &[subject_kind(&data, &space, &subject)?], false)?;
-            let seq = next(&mut data)?;
-            array_mut(&mut data, "logs")?.push(json!({"id": format!("a:{seq}"), "space": space,
-            "subject": subject, "kind": kind, "voice": voice, "author": "self",
-            "seq": seq, "state": "retracted", "value": [],
-            "prov": {"capability": caller::identity(), "space": space, "source": "retraction"}}));
-            save(&data)?;
-            Ok(())
+            retract_write_with(
+                &host_get,
+                &|k, v| state::put(k, v).map_err(|_| "state_unavailable".into()),
+                &caller::identity(),
+                &space,
+                &subject,
+                &kind,
+                &voice,
+            )
         };
         retry_write_with(&write, &state::commit)?;
         let _ = changes::changed().await;
@@ -1859,28 +1981,16 @@ impl api::Guest for Mod {
             return Err("invalid_ttl".into());
         }
         let write = || {
-            authorize(&space, std::slice::from_ref(&worklist), true)?;
-            let mut data = load()?;
-            let subject = array(&data, "subjects")?
-                .iter()
-                .find(|entry| entry["id"] == item)
-                .ok_or("subject_missing")?;
-            if subject["space"] != space {
-                return Err("subject_missing".into());
-            }
-            authorize(&space, &[owned(subject, "kind")?], false)?;
-            let now = now_ms()?;
-            if array(&data, "claims")?
-                .iter()
-                .any(|c| c["space"] == space && c["item"] == item && claim_active(c, now))
-            {
-                return Err("already_claimed".into());
-            }
-            array_mut(&mut data, "claims")?.retain(|claim| claim_active(claim, now));
-            array_mut(&mut data, "claims")?.push(json!({"space": space, "worklist": worklist,
-            "item": item, "holder": caller::identity(), "expires": now.saturating_add(ttl)}));
-            save(&data)?;
-            Ok(())
+            claim_write_with(
+                &host_get,
+                &|k, v| state::put(k, v).map_err(|_| "state_unavailable".into()),
+                &caller::identity(),
+                &space,
+                &worklist,
+                &item,
+                ttl,
+                now_ms()?,
+            )
         };
         retry_write_with(&write, &state::commit)?;
         let _ = changes::changed().await;
@@ -2109,12 +2219,16 @@ impl owner::Guest for Mod {
         {
             return Err("member_not_followed".into());
         }
-        let mut data = load()?;
-        if data["shared_spaces"][&invite].is_object() {
-            return Err("space_exists".into());
-        }
-        data["shared_spaces"][&invite] = json!({"title":"","convener":convener,"own_key":own,"asker":null,"joined":false,"members":[],"last_check":{}});
-        save(&data)?;
+        let write = || {
+            let mut data = load()?;
+            if data["shared_spaces"][&invite].is_object() {
+                return Err("space_exists".into());
+            }
+            data["shared_spaces"][&invite] = json!({"title":"","convener":convener,"own_key":own,"asker":null,"joined":false,"members":[],"last_check":{}});
+            save(&data)?;
+            Ok(invite.clone())
+        };
+        retry_write_with(&write, &state::commit)?;
         Ok(invite)
     }
     async fn offer(space: String, bytes: Vec<u8>) -> Result<String, String> {
@@ -2655,27 +2769,56 @@ mod tests {
         let item_kind = "pub/cap#subject.item".to_string();
         let mut initial = json!({"next": 2, "subjects": [{"id": "x:1", "space": space,
             "kind": item_kind}], "logs": [], "claims": [], "declarations": {}, "approvals": {}});
-        access::declare(&mut initial, identity, vec![item_kind.clone()],
-            vec![kind.clone(), item_kind.clone()]).unwrap();
-        access::approve(&mut initial, identity, space, vec![item_kind.clone()],
-            vec![kind.clone()]).unwrap();
+        access::declare(
+            &mut initial,
+            identity,
+            vec![item_kind.clone()],
+            vec![kind.clone(), item_kind.clone()],
+        )
+        .unwrap();
+        access::approve(
+            &mut initial,
+            identity,
+            space,
+            vec![item_kind.clone()],
+            vec![kind.clone()],
+        )
+        .unwrap();
         let store = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
-        save_with(&initial, &|k, v| { store.borrow_mut().insert(k.into(), v.to_vec()); Ok(()) }).unwrap();
+        save_with(&initial, &|k, v| {
+            store.borrow_mut().insert(k.into(), v.to_vec());
+            Ok(())
+        })
+        .unwrap();
         let committed = RefCell::new(store.borrow().clone());
         let attempts = Cell::new(0);
         let result = retry_write_with(
             &|| {
                 *store.borrow_mut() = committed.borrow().clone();
-                retract_write_with(&|k| Ok(store.borrow().get(k).cloned()),
-                    &|k, v| { store.borrow_mut().insert(k.into(), v.to_vec()); Ok(()) },
-                    identity, space, "x:1", &kind, "self")
+                retract_write_with(
+                    &|k| Ok(store.borrow().get(k).cloned()),
+                    &|k, v| {
+                        store.borrow_mut().insert(k.into(), v.to_vec());
+                        Ok(())
+                    },
+                    identity,
+                    space,
+                    "x:1",
+                    &kind,
+                    "self",
+                )
             },
             &|| {
                 attempts.set(attempts.get() + 1);
                 if attempts.get() == 1 {
                     let mut data = load_with(&|k| Ok(committed.borrow().get(k).cloned())).unwrap();
-                    access::approve(&mut data, identity, space, vec![item_kind.clone()], vec![]).unwrap();
-                    save_with(&data, &|k, v| { committed.borrow_mut().insert(k.into(), v.to_vec()); Ok(()) }).unwrap();
+                    access::approve(&mut data, identity, space, vec![item_kind.clone()], vec![])
+                        .unwrap();
+                    save_with(&data, &|k, v| {
+                        committed.borrow_mut().insert(k.into(), v.to_vec());
+                        Ok(())
+                    })
+                    .unwrap();
                     return Err(state::StateError::Conflict);
                 }
                 *committed.borrow_mut() = store.borrow().clone();
@@ -2683,6 +2826,108 @@ mod tests {
             },
         );
         assert_eq!(result, Err("not_granted".into()));
+    }
+
+    fn check_retry_rechecks_grant(
+        write: impl Fn(&StateReader<'_>, &StateWriter<'_>) -> Result<(), String>,
+    ) {
+        let identity = "pub/cap";
+        let space = "s";
+        let item_kind = "pub/cap#subject.item".to_string();
+        let score = "pub/cap#score.v".to_string();
+        let worklist = "pub/cap#work.todo".to_string();
+        let mut initial = json!({"next": 2, "subjects": [{"id": "x:1", "space": space,
+            "kind": item_kind}], "logs": [], "claims": [], "declarations": {}, "approvals": {}});
+        access::declare(
+            &mut initial,
+            identity,
+            vec![item_kind.clone()],
+            vec![score.clone(), worklist.clone()],
+        )
+        .unwrap();
+        access::approve(
+            &mut initial,
+            identity,
+            space,
+            vec![item_kind.clone()],
+            vec![score, worklist],
+        )
+        .unwrap();
+        let store = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
+        save_with(&initial, &|k, v| {
+            store.borrow_mut().insert(k.into(), v.to_vec());
+            Ok(())
+        })
+        .unwrap();
+        let committed = RefCell::new(store.borrow().clone());
+        let attempts = Cell::new(0);
+        let result = retry_write_with(
+            &|| {
+                *store.borrow_mut() = committed.borrow().clone();
+                write(&|k| Ok(store.borrow().get(k).cloned()), &|k, v| {
+                    store.borrow_mut().insert(k.into(), v.to_vec());
+                    Ok(())
+                })
+            },
+            &|| {
+                attempts.set(attempts.get() + 1);
+                if attempts.get() == 1 {
+                    let mut data = load_with(&|k| Ok(committed.borrow().get(k).cloned())).unwrap();
+                    access::approve(&mut data, identity, space, vec![item_kind.clone()], vec![])
+                        .unwrap();
+                    save_with(&data, &|k, v| {
+                        committed.borrow_mut().insert(k.into(), v.to_vec());
+                        Ok(())
+                    })
+                    .unwrap();
+                    return Err(state::StateError::Conflict);
+                }
+                *committed.borrow_mut() = store.borrow().clone();
+                Ok(())
+            },
+        );
+        assert_eq!(result, Err("not_granted".into()));
+        assert_eq!(
+            attempts.get(),
+            1,
+            "retry must refuse before a second commit"
+        );
+    }
+
+    #[test]
+    fn s522_ac3_append_retry_rechecks_write_grant() {
+        check_retry_rechecks_grant(|get, put| {
+            append_write_with(
+                get,
+                put,
+                "pub/cap",
+                "s",
+                "x:1",
+                "pub/cap#score.v",
+                b"v",
+                "opinion",
+                "test",
+                "agent:pub/cap",
+                "stated",
+            )
+            .map(|_| ())
+        });
+    }
+
+    #[test]
+    fn s522_ac3_claim_retry_rechecks_write_grant() {
+        check_retry_rechecks_grant(|get, put| {
+            claim_write_with(
+                get,
+                put,
+                "pub/cap",
+                "s",
+                "pub/cap#work.todo",
+                "x:1",
+                1000,
+                100,
+            )
+        });
     }
 
     #[test]
@@ -2706,6 +2951,7 @@ mod tests {
             ("owner", "withdraw"),
             ("owner", "remove"),
             ("owner", "confirm"),
+            ("owner", "join"),
         ];
         for (interface, name) in sites {
             let implementation = source
@@ -2744,82 +2990,8 @@ mod tests {
 
     #[test]
     fn adv_s522_retract_retry_skips_write_grant_recheck() {
-        // F-SAF-1 / S522 AC3: a grant narrowed during the first commit refuses the retry.
-        let identity = "pub/cap";
-        let space = "s";
-        let kind = "pub/cap#score.v".to_string();
-        let item_kind = "pub/cap#subject.item".to_string();
-        let mut initial = json!({"next": 2, "subjects": [{"id": "x:1", "space": space,
-            "kind": item_kind}], "logs": [], "claims": [], "declarations": {}, "approvals": {}});
-        access::declare(
-            &mut initial,
-            identity,
-            vec![item_kind.clone()],
-            vec![kind.clone(), item_kind.clone()],
-        )
-        .unwrap();
-        access::approve(
-            &mut initial,
-            identity,
-            space,
-            vec![item_kind.clone()],
-            vec![kind.clone()],
-        )
-        .unwrap();
-        let store = RefCell::new(initial);
-        let staged = RefCell::new(None::<Data>);
-        let attempts = Cell::new(0);
-        let pre = access::require(
-            &store.borrow(),
-            identity,
-            space,
-            std::slice::from_ref(&kind),
-            true,
-        );
-        assert_eq!(pre, Ok(()));
-        let result = retry_write_with(
-            &|| {
-                let mut data = store.borrow().clone();
-                access::require(&data, identity, space, std::slice::from_ref(&kind), true)?;
-                access::require(
-                    &data,
-                    identity,
-                    space,
-                    &[subject_kind(&data, space, "x:1")?],
-                    false,
-                )?;
-                let seq = next(&mut data)?;
-                array_mut(&mut data, "logs")?.push(
-                    json!({"id": format!("a:{seq}"), "space": space,
-                    "subject": "x:1", "kind": kind, "voice": "self", "author": "self",
-                    "seq": seq, "state": "retracted", "value": []}),
-                );
-                *staged.borrow_mut() = Some(data);
-                Ok(())
-            },
-            &|| {
-                attempts.set(attempts.get() + 1);
-                if attempts.get() == 1 {
-                    access::approve(
-                        &mut store.borrow_mut(),
-                        identity,
-                        space,
-                        vec![item_kind.clone()],
-                        vec![],
-                    )
-                    .unwrap();
-                    return Err(state::StateError::Conflict);
-                }
-                *store.borrow_mut() = staged.borrow().clone().unwrap();
-                Ok(())
-            },
-        );
-        assert_eq!(
-            result,
-            Err("not_granted".into()),
-            "retraction committed after write grant withdrawn"
-        );
-        assert!(array(&store.borrow(), "logs").unwrap().is_empty());
+        // F-SAF-1: the adversary's case drives the production retry operation.
+        s522_ac3_retract_retry_rechecks_write_grant();
     }
 
     #[test]
