@@ -1,7 +1,7 @@
 # attitudes sharing: vision
 
-Sharing is the one place that carries a space's attitudes between homes: each member's signed batch,
-and the checks a home runs before it counts one.
+Sharing is the one place that carries a space's attitudes between homes: who belongs to each shared
+space, each member's signed batch, and the checks a home runs before it counts one.
 
 ## Why
 
@@ -41,7 +41,7 @@ The batch form and where a batch is kept; how a home fetches it.
 ## Collaborators
 
 Relies on the store (subjects, current attitudes and grants) and on watane (signing, trusted peers,
-storage, fetching). Relied on by capabilities that read or share a shared space.
+storage, fetching). Relied on by the store (accepted batches) and by capabilities that read or share a shared space.
 
 ## Success
 

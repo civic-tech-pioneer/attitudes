@@ -1,7 +1,8 @@
 # attitudes store: vision
 
 The store is the one place that knows which attitudes each author holds on each subject of a home's
-spaces, and who may state, read and take work on them.
+spaces, which capabilities and roles may state, read and take work on them, and the look every
+capability page shares with the attitudes page.
 
 ## Why
 
@@ -13,7 +14,7 @@ beside it, so that pages that combine look like one app.
 
 ## Role
 
-Information holder; controller of who may state and read; coordinator of roles.
+Information holder; controller of who may state, read and take work.
 
 ## Goals served
 
@@ -42,14 +43,13 @@ How attitudes are stored and keyed; how a claim outlives a role's turn.
 ## Never
 
 - **VB6** Never computes an aggregate: aggregates does, in the engine each capability mod runs.
-- **VB7** Never sends a space to another home or checks one from it: sharing does.
-- **VB8** Never states in the participant's own voice on another mod's word: the participant does, by confirming the draft on the attitudes page.
-- **VB14** Never fetches or checks another member's batch: sharing does, and the store reads only batches sharing accepted.
+- **VB7** Never sends a space to another home, or fetches or checks another member's batch: sharing does, and the store reads only batches sharing accepted.
+- **VB8** Never states in the participant's own voice on another mod's word: no part does; only the participant's own confirmation on the attitudes page counts (project VB4).
 
 ## Collaborators
 
 Relied on by every capability (state and read), and through them by aggregates, by sharing (subjects, current attitudes and grants)
-and by the participant on the attitudes page. Relies on the participant's agent runtime for each role's answer.
+and by the participant on the attitudes page. Relies on the participant's agent runtime for each role's answer, and on sharing for accepted batches.
 
 ## Success
 
