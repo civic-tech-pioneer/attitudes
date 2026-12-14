@@ -6,6 +6,13 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
+### S511 attitudes upkeep: a signing prompt cannot erase a claim; S507 polish (#138, #139, #135)
+Upkeep lane. Issues: #138 (core: S507 r1 A1.1, pre-existing), then #139 and what remains open of #135 (polish). Exempt from the size rule (upkeep).
+1. A claim committed while `share`, `invite` or shared-space create waits on `sign_batch` survives that call: the later save either gets `conflict` and the call reloads and retries, or it reloads before saving; a test on the real host shows the claim is still there afterwards (#138; red test first if it fails).
+2. Each item of #139 and the open items of #135 hold as stated, or the PR says which it leaves and why (`Refs`).
+- Touches: this repository only (`logic/`, `tests/`, `design/TECHNICAL.md`, `factory/tasks/`). Interfaces: none changed.
+- Protects: core (#138), polish (#139, #135).
+
 ## Done
 
 ## Deputy decisions
