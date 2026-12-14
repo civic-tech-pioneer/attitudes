@@ -185,13 +185,18 @@ Instance memory records the dead turn; the real-host `tests/role_mock.py`
 drop probe runs in the default gate and checks immediate claims and retry.
 Older role claims without an instance marker retain their TTL backstop.
 Known limit A1.1: a host read refusal before finalization can turn a successful
-turn into `failed` and leave a stale claim record until a live write or TTL;
-its finished turn no longer blocks a taker.
+turn into `failed` and leave a stale claim record until a later role-turn
+claim write prunes it; its finished turn no longer blocks a taker.
 Known limit A1.2: if a final commit conflicts, the host keeps its per-commit
 byte count, and state exceeds about 8 MiB, a second full save may fail and
 leave a stale record; its finished turn no longer blocks a taker.
+Known limit S511 A1.1: after a failed signed-batch commit on rc.9, the
+call's staged state could conceivably commit later over a concurrent write;
+the validator's probe did not observe staged writes after that failure.
 A1.3 is resolved without a cancelled-task write: that task marks its turn
-dead in memory, and a later claim write or its TTL removes the stale record.
+dead in memory. The stale record stays stored until a later role-turn claim
+write prunes it. It stops blocking a taker at once when its turn is dead or
+its instance is gone, and at its TTL otherwise.
 A dropped turn sends no `changed` event: the cancelled task cannot call the
 host, and its in-memory release is seen by a live `claims` read or claim
 attempt. The page next refreshes on another change or a manual load.
@@ -590,7 +595,11 @@ sequence into the signed state, and commits the batch and state together
 before publishing. A concurrent change to another field refuses the stale
 signature with `state_conflict`; a conflict during the final commit
 returns `state_conflict` without publishing. Watane rc.9 can expose this
-call's staged writes after a failed commit, so that path does not retry. After the commit, attitudes writes the file through
+call's staged writes after a failed commit, so that path does not retry.
+Known verification limit S511 A1.4: a claim committed during a pending
+signature has not been tested on the real host; `serve` has no signer and
+contract fakes sign immediately. `tests/sharing_sign_claim.py` waits for a
+controllable signing provider. After the commit, attitudes writes the file through
 `watane:host/picked-folder@0.2.0` `write` at `attitudes/<convener key>.<nonce>.batch`. A failed file write
 still keeps the signed batch (`written: false`); `owner.publish` writes it
 again without asking; it is the page's alone, because the file carries

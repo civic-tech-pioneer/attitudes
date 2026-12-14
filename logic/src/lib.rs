@@ -819,8 +819,9 @@ fn shards(data: &Data) -> Result<Vec<(String, Vec<u8>)>, String> {
 fn save_with(data: &Data, put: &StateWriter<'_>) -> Result<(), String> {
     let encoded = shards(data)?;
     // The host voids the whole call on a size refusal. A previously
-    // committed role claim then remains stored until a later claim write or
-    // its TTL, so reject before staging any key.
+    // committed role claim then remains stored until a later role-turn claim
+    // write prunes it. Its dead turn stops blocking a taker at once; otherwise
+    // its TTL bounds how long it blocks. Reject before staging any key.
     if encoded
         .iter()
         .any(|(_, bytes)| bytes.len() > 4 * 1024 * 1024)
@@ -833,16 +834,20 @@ fn save_with(data: &Data, put: &StateWriter<'_>) -> Result<(), String> {
     Ok(())
 }
 
-// The signing transaction read attitudes-v1 before the prompt. Commit it
-// explicitly so a concurrent claim produces a conflict before publication.
+// End the pre-prompt snapshot and reload before staging signed state. A
+// conflict on the final commit is returned before the caller publishes.
 fn commit_signed_batch_with(
-    data: &Data,
+    base: &Data,
+    signed: &Data,
     key: &str,
     bytes: &[u8],
+    reload: &dyn Fn() -> Result<Data, String>,
     put: &StateWriter<'_>,
     commit: &dyn Fn() -> Result<(), String>,
 ) -> Result<(), String> {
-    save_with(data, put)?;
+    let latest = reload()?;
+    let merged = rebase_signed_state(base, signed, &latest)?;
+    save_with(&merged, put)?;
     put(key, bytes)?;
     commit()
 }
@@ -875,15 +880,17 @@ fn rebase_signed_state(base: &Data, signed: &Data, latest: &Data) -> Result<Data
 }
 
 fn commit_signed_batch(base: &Data, signed: &Data, key: &str, bytes: &[u8]) -> Result<(), String> {
-    // Discard the pre-prompt read snapshot, then load the current committed
-    // state. This is a read-only commit: no signed data has been staged yet.
-    state::commit().map_err(|_| "state_unavailable")?;
-    let latest = load()?;
-    let merged = rebase_signed_state(base, signed, &latest)?;
     commit_signed_batch_with(
-        &merged,
+        base,
+        signed,
         key,
         bytes,
+        &|| {
+            // No signed data is staged yet. End the pre-prompt transaction
+            // so this load sees a claim committed during the signature.
+            state::commit().map_err(|_| "state_unavailable")?;
+            load()
+        },
         &|key, bytes| state::put(key, bytes).map_err(|_| "state_unavailable".into()),
         &|| match state::commit() {
             Ok(()) => Ok(()),
@@ -1125,20 +1132,20 @@ async fn role_answer_live<Turn, Cancel, IsCancelled>(
     turn: Turn,
     cancel: Cancel,
     is_cancelled: IsCancelled,
-) -> Result<sessions::RoleAnswer, api::RoleFailure>
+) -> Option<Result<sessions::RoleAnswer, api::RoleFailure>>
 where
     Turn: std::future::Future<Output = Result<sessions::RoleAnswer, sessions::RoleError>>,
     Cancel: std::future::Future<Output = ()>,
     IsCancelled: Fn() -> bool,
 {
     if is_cancelled() {
-        return Err(api::RoleFailure::Failed);
+        return None;
     }
     let answer = role_answer_or_cancel(turn, cancel).await;
     if is_cancelled() {
-        return Err(api::RoleFailure::Failed);
+        return None;
     }
-    answer
+    Some(answer)
 }
 
 async fn role_answer_or_cancel<Turn, Cancel>(
@@ -1448,12 +1455,17 @@ impl api::Guest for Mod {
         state::commit().map_err(|_| Failed)?;
         let _ = changes::changed().await;
         // The signal may arrive during changed or just after C5 answers.
-        let answer = role_answer_live(
+        let Some(answer) = role_answer_live(
             sessions::role_turn(key.clone(), profile, ask),
             host_caller::on_cancel(),
             host_caller::cancelled,
         )
-        .await;
+        .await
+        else {
+            // The cancelled task cannot write to the host. Dropping the
+            // live-turn marker makes its claim inactive in this instance.
+            return Err(Failed);
+        };
         let result: Result<(String, Data), api::RoleFailure> = match answer {
             Ok(answer) => (|| {
                 let mut latest = load().map_err(|_| Failed)?;
@@ -2523,6 +2535,46 @@ mod tests {
     }
 
     #[test]
+    fn s511_ac1_signed_save_stages_claim_from_reload() {
+        // F-WRK-3 / F-SHR-3: the staged state carries the claim committed
+        // during the prompt, read by the reload and not from the base.
+        let base = load_with(&|_| Ok(None)).expect("empty state");
+        let mut signed = base.clone();
+        signed["shared_spaces"] = json!({"shared:test":{"joined":true}});
+        let mut latest = base.clone();
+        latest["claims"] = json!([{"key":"concurrent","space":"shared:test"}]);
+        latest["role_turn_seq"] = json!(9);
+        let staged = RefCell::new(BTreeMap::new());
+        let reloads = Cell::new(0);
+        commit_signed_batch_with(
+            &base,
+            &signed,
+            "signed-batch",
+            b"signed",
+            &|| {
+                reloads.set(reloads.get() + 1);
+                Ok(latest.clone())
+            },
+            &|key, bytes| {
+                staged.borrow_mut().insert(key.to_string(), bytes.to_vec());
+                Ok(())
+            },
+            &|| Ok(()),
+        )
+        .expect("claim-only change commits");
+        assert_eq!(reloads.get(), 1);
+        let staged = staged.borrow();
+        let saved = load_with(&|key| Ok(staged.get(key).cloned())).expect("staged state");
+        assert_eq!(saved["claims"], latest["claims"]);
+        assert_eq!(saved["role_turn_seq"], 9);
+        assert_eq!(saved["shared_spaces"], signed["shared_spaces"]);
+        assert_eq!(
+            staged.get("signed-batch").map(Vec::as_slice),
+            Some(&b"signed"[..])
+        );
+    }
+
+    #[test]
     fn s511_ac1_signed_save_reports_conflict_before_publication() {
         // F-WRK-3 / F-SHR-3: a claim committed during signing must make the
         // signed transaction fail, before the caller can publish its batch.
@@ -2531,8 +2583,10 @@ mod tests {
         let commit = Cell::new(0);
         let result = commit_signed_batch_with(
             &data,
+            &data,
             "signed-batch",
             b"signed",
+            &|| Ok(data.clone()),
             &|key, _| {
                 staged.borrow_mut().push(key.to_string());
                 Ok(())
@@ -2564,31 +2618,34 @@ mod tests {
 
     #[test]
     fn s511_ac2_prune_keeps_another_live_turn() {
-        // F-WRK-3 / F-WRK-4: a dropped turn cannot clear a sibling's claim.
+        // F-WRK-3 / F-WRK-4: dropping a must not clear b's live claim.
         let now = now_ms().expect("clock");
         let instance = role_instance().expect("instance");
-        let dead = json!({"key":"s511-dead","instance":instance,"expires":now + 60_000});
-        let live = json!({"key":"s511-live","instance":instance,"expires":now + 60_000});
-        let other = LiveRoleTurn::new("s511-live".into()).expect("register");
-        let mut data = json!({"claims":[dead, live]});
-        prune_claims(&mut data, now).expect("prune");
+        let a = json!({"key":"s511-a","instance":instance,"expires":now + 60_000});
+        let b = json!({"key":"s511-b","instance":instance,"expires":now + 60_000});
+        let turn_a = LiveRoleTurn::new("s511-a".into()).expect("register a");
+        let turn_b = LiveRoleTurn::new("s511-b".into()).expect("register b");
+        let mut data = json!({"claims":[a, b]});
+        drop(turn_a);
+        prune_claims(&mut data, now).expect("prune a");
         assert_eq!(data["claims"].as_array().expect("claims").len(), 1);
-        assert_eq!(data["claims"][0]["key"], "s511-live");
-        drop(other);
-        prune_claims(&mut data, now).expect("prune after drop");
+        assert_eq!(data["claims"][0]["key"], "s511-b");
+        assert!(claim_active(&data["claims"][0], now));
+        drop(turn_b);
+        prune_claims(&mut data, now).expect("prune b");
         assert!(data["claims"].as_array().expect("claims").is_empty());
     }
 
     #[test]
     fn s511_ac2_cancel_before_and_after_wait() {
-        // F-WRK-4: both cancellation windows refuse without finalizing.
-        let cancelled = Cell::new(true);
+        // F-WRK-4: cancellation skips finalization in either window, while a
+        // normal refusal still goes through the non-cancelled finalization.
         let first = futures::executor::block_on(role_answer_live(
             std::future::pending::<Result<sessions::RoleAnswer, sessions::RoleError>>(),
             std::future::pending(),
-            || cancelled.get(),
+            || true,
         ));
-        assert!(matches!(first, Err(api::RoleFailure::Failed)));
+        assert!(first.is_none());
         let checks = Cell::new(0);
         let second = futures::executor::block_on(role_answer_live(
             async { Err(sessions::RoleError::Refused("no".into())) },
@@ -2599,7 +2656,13 @@ mod tests {
             },
         ));
         assert_eq!(checks.get(), 2);
-        assert!(matches!(second, Err(api::RoleFailure::Failed)));
+        assert!(second.is_none());
+        let refusal = futures::executor::block_on(role_answer_live(
+            async { Err(sessions::RoleError::Refused("no".into())) },
+            std::future::pending(),
+            || false,
+        ));
+        assert!(matches!(refusal, Some(Err(api::RoleFailure::Refused))));
     }
 
     #[test]
