@@ -118,20 +118,42 @@ fn validate_proposed_members(
     Ok(())
 }
 
+/// Keeps only members whose followed key is not marked compromised (TECHNICAL 8.3).
+fn safe_roster(members: &[String], followed: &[followed_keys::FollowedKey]) -> Vec<String> {
+    members
+        .iter()
+        .filter(|key| {
+            !followed
+                .iter()
+                .any(|entry| &entry.key == *key && entry.compromised)
+        })
+        .cloned()
+        .collect()
+}
+
 fn signed_reload_with(
     proposed: &[String],
+    retained: &[String],
     load: &dyn Fn() -> Result<Data, String>,
     followed: &dyn Fn() -> Result<Vec<followed_keys::FollowedKey>, String>,
 ) -> Result<Data, String> {
     let latest = load()?;
-    if !proposed.is_empty() {
-        validate_proposed_members(proposed, &followed()?).map_err(|error| {
+    if !proposed.is_empty() || !retained.is_empty() {
+        let current = followed()?;
+        validate_proposed_members(proposed, &current).map_err(|error| {
             if matches!(error.as_str(), "member_not_followed" | "compromised") {
                 "state_conflict".into()
             } else {
                 error
             }
         })?;
+        if retained.iter().any(|key| {
+            current
+                .iter()
+                .any(|entry| &entry.key == key && entry.compromised)
+        }) {
+            return Err("state_conflict".into());
+        }
     }
     Ok(latest)
 }
@@ -952,12 +974,13 @@ fn commit_signed_batch_with(
     key: &str,
     bytes: &[u8],
     proposed_members: &[String],
+    retained_members: &[String],
     reload: &dyn Fn() -> Result<Data, String>,
     followed: &dyn Fn() -> Result<Vec<followed_keys::FollowedKey>, String>,
     put: &StateWriter<'_>,
     commit: &dyn Fn() -> Result<(), String>,
 ) -> Result<(), String> {
-    let latest = signed_reload_with(proposed_members, reload, followed)?;
+    let latest = signed_reload_with(proposed_members, retained_members, reload, followed)?;
     let merged = rebase_signed_state(base, signed, &latest)?;
     save_with(&merged, put)?;
     put(key, bytes)?;
@@ -997,6 +1020,7 @@ fn commit_signed_batch(
     key: &str,
     bytes: &[u8],
     proposed_members: &[String],
+    retained_members: &[String],
 ) -> Result<(), String> {
     commit_signed_batch_with(
         base,
@@ -1004,6 +1028,7 @@ fn commit_signed_batch(
         key,
         bytes,
         proposed_members,
+        retained_members,
         &|| {
             // No signed data is staged yet. End the pre-prompt transaction
             // so this load sees a claim committed during the signature.
@@ -2256,7 +2281,14 @@ impl owner::Guest for Mod {
         let bytes = sign_batch(&batch).await?;
         let asker = sharing::decode_file(&bytes).map_err(str::to_string)?.asker;
         data["shared_spaces"][&space] = json!({"title":title,"convener":own,"own_key":own,"asker":asker,"joined":true,"members":members,"last_check":{own.clone(): {"state":"shared","reason":null,"seen":seen_ms()}}});
-        commit_signed_batch(&base, &data, &batch_key(&space, &own), &bytes, &members)?;
+        commit_signed_batch(
+            &base,
+            &data,
+            &batch_key(&space, &own),
+            &bytes,
+            &members,
+            &members,
+        )?;
         let _written = publish_bytes(&space, &bytes);
         let _ = changes::changed().await;
         Ok(space)
@@ -2282,6 +2314,7 @@ impl owner::Guest for Mod {
         }
         roster.sort();
         roster.dedup();
+        roster = safe_roster(&roster, &followed);
         if roster.len() > 15 || roster.contains(&own.to_string()) {
             return Err("too_many_members".into());
         }
@@ -2306,6 +2339,7 @@ impl owner::Guest for Mod {
             &batch_key(&space, own),
             &bytes,
             &proposed_members,
+            &roster,
         )?;
         let written = publish_bytes(&space, &bytes);
         let _ = changes::changed().await;
@@ -2846,18 +2880,38 @@ impl sharing_api::Guest for Mod {
         let next_seq = previous
             .as_ref()
             .map_or(Ok(1), |batch| batch.seq.checked_add(1).ok_or("form"))?;
+        let roster = if meta["convener"] == own {
+            let followed = followed_list()?;
+            previous
+                .as_ref()
+                .and_then(|batch| batch.roster.as_ref())
+                .map(|(title, keys)| (title.clone(), safe_roster(keys, &followed)))
+        } else {
+            None
+        };
         let batch = sharing::Batch {
             space: space.clone(),
             author: own.clone(),
             seq: next_seq,
-            roster: previous.as_ref().and_then(|batch| batch.roster.clone()),
+            roster: roster.clone(),
             subjects,
             attitudes,
         };
         let file = sign_batch(&batch).await?;
         data["shared_spaces"][&space]["last_check"][&own] =
             json!({"state":"shared","reason":null,"seen":seen_ms()});
-        commit_signed_batch(&base, &data, &batch_key(&space, &own), &file, &[])?;
+        if let Some((_, keys)) = &roster {
+            data["shared_spaces"][&space]["members"] = json!(keys);
+        }
+        let checked_members = roster.as_ref().map_or(&[][..], |(_, keys)| keys.as_slice());
+        commit_signed_batch(
+            &base,
+            &data,
+            &batch_key(&space, &own),
+            &file,
+            &[],
+            checked_members,
+        )?;
         let written = publish_bytes(&space, &file);
         let _ = changes::changed().await;
         Ok(sharing_api::SharedBatch {
@@ -2875,6 +2929,26 @@ mod tests {
     use super::*;
     use std::cell::{Cell, RefCell};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn s529_compromised_member_is_not_in_next_signed_roster() {
+        // F-SHR-3 / F-SHR-5 / F-SHR-6: a previously invited compromised key
+        // receives no later signed batch as a roster member.
+        let members = vec!["bob".to_string(), "cleo".to_string()];
+        let followed = vec![
+            followed_keys::FollowedKey {
+                key: "bob".into(),
+                location: None,
+                compromised: true,
+            },
+            followed_keys::FollowedKey {
+                key: "cleo".into(),
+                location: None,
+                compromised: false,
+            },
+        ];
+        assert_eq!(safe_roster(&members, &followed), vec!["cleo"]);
+    }
 
     #[test]
     fn s522_ac3_retract_retry_rechecks_write_grant() {
@@ -3337,8 +3411,9 @@ mod tests {
                 .split_whitespace()
                 .collect::<String>()
         };
-        assert!(body("create_shared").ends_with(",&members"));
-        assert!(body("invite").ends_with(",&proposed_members,"));
+        assert!(body("create_shared").ends_with(",&members,&members,"));
+        assert!(body("invite").ends_with(",&proposed_members,&roster,"));
+        assert!(body("share").ends_with(",&[],checked_members,"));
         let pass_on = source
             .split_once("fn commit_signed_batch(")
             .expect("host wrapper")
@@ -3351,7 +3426,7 @@ mod tests {
             .1
             .split_whitespace()
             .collect::<String>();
-        assert!(pass_on.contains("bytes,proposed_members,"));
+        assert!(pass_on.contains("bytes,proposed_members,retained_members,"));
     }
 
     #[test]
@@ -3698,6 +3773,7 @@ mod tests {
             "signed-batch",
             b"signed",
             &[],
+            &[],
             &|| {
                 reloads.set(reloads.get() + 1);
                 Ok(latest.clone())
@@ -3734,6 +3810,7 @@ mod tests {
             &data,
             "signed-batch",
             b"signed",
+            &[],
             &[],
             &|| Ok(data.clone()),
             &|| panic!("no proposed members"),
@@ -3778,6 +3855,7 @@ mod tests {
                 "signed-batch",
                 b"signed",
                 &proposed,
+                &proposed,
                 &|| Ok(data.clone()),
                 &|| Ok(followed.clone()),
                 &|key, _| {
@@ -3809,6 +3887,7 @@ mod tests {
             "signed-batch",
             b"signed",
             &proposed,
+            &proposed,
             &|| Ok(data.clone()),
             &|| Ok(followed.clone()),
             &|key, _| {
@@ -3835,7 +3914,7 @@ mod tests {
             Err("member_not_followed".into())
         );
         assert_eq!(
-            signed_reload_with(&bob, &|| Ok(data.clone()), &|| Ok(vec![])),
+            signed_reload_with(&bob, &bob, &|| Ok(data.clone()), &|| Ok(vec![])),
             Err("state_conflict".into())
         );
         let compromised = vec![followed_keys::FollowedKey {
@@ -3848,16 +3927,29 @@ mod tests {
             Err("compromised".into())
         );
         assert_eq!(
-            signed_reload_with(&bob, &|| Ok(data.clone()), &|| Ok(compromised.clone())),
+            signed_reload_with(
+                &bob,
+                &bob,
+                &|| Ok(data.clone()),
+                &|| Ok(compromised.clone())
+            ),
             Err("state_conflict".into())
         );
         let reads = Cell::new(0);
-        signed_reload_with(&[], &|| Ok(data.clone()), &|| {
+        signed_reload_with(&[], &[], &|| Ok(data.clone()), &|| {
             reads.set(reads.get() + 1);
             Ok(vec![])
         })
         .expect("empty proposal does not read follows");
         assert_eq!(reads.get(), 0);
+        // F-SHR-3: an old member may be unfollowed; a compromised old
+        // member may not appear in the next signed roster.
+        signed_reload_with(&[], &bob, &|| Ok(data.clone()), &|| Ok(vec![]))
+            .expect("unfollowed old member is retained");
+        assert_eq!(
+            signed_reload_with(&[], &bob, &|| Ok(data.clone()), &|| Ok(compromised.clone())),
+            Err("state_conflict".into())
+        );
     }
 
     #[test]
