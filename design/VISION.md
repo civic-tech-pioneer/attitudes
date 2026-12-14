@@ -6,8 +6,8 @@ one anyone can check; unlike apps that each keep their own store of votes, score
 
 ## Why
 
-watane serves the implicit route to collective rationality; the explicit route "arrives later as
-mods on this substrate". The explicit route is people, and now agents, each giving their own
+watane serves the implicit route to collective rationality; the explicit route arrives later, as
+mods on it. The explicit route is people, and now agents, each giving their own
 perspective on something, and a group reading an aggregate over those perspectives that nobody
 could compute alone.
 
@@ -67,23 +67,23 @@ people or agents. That is a lens over the same attitudes: people only, agents on
 - **VB4** No agent that signs for a person.
 - **VB5** No dependency between the basic capabilities; composing them belongs to a higher level.
 
+## Trade-offs
+
+- V4 beats V6 when a faster way to compute would change a number a person has seen.
+
 ## Priorities
 
-Each leaves something usable and the base of the next.
+Ranked.
 
-1. The contract: the attitude model, subject references, the aggregate contract, the worklist and
-   role pattern (V1, V2, V4, V5, V6).
-2. Rating and ranking, one person and their agents, each with its page. Local attitudes in one
-   home. Several agent perspectives plus the person's own are already "many perspectives, one
-   aggregate" (V3, V5, V7).
-3. Triage: a real backlog rated and ranked by agents and the person. The first app, and the proof
-   that capabilities combine (V2, V7).
-4. Deliberation, with its page: the live map. Triage then puts its top three items to it (V5, V7).
-5. Several people: spaces shared across homes, signed, verified, published beside the channel.
-   Signing, publishing and verifying are done by a mod on watane's general capabilities (files,
-   network, grants) (V3, V4).
-6. The incremental engine, when an app needs it: live views, large graphs, or deliberation's
-   value-of-information replays (V6).
+1. A capability states and reads attitudes, and anyone can check an aggregate over them (V1, V2,
+   V4, V5, V6).
+2. One person and their agents rate and rank, each capability with its page. Several agent
+   perspectives plus the person's own are already "many perspectives, one aggregate" (V3, V5, V7).
+3. A real backlog is rated and ranked by agents and the person, through capabilities combined in
+   one app (V2, V7).
+4. A group sees where it disagrees, on the items that matter most, in a live argument map (V5, V7).
+5. Several people, each on their own home, share one aggregate, each signing what they share (V3,
+   V4).
 
 ## Success
 
@@ -94,3 +94,8 @@ Each leaves something usable and the base of the next.
 - Two homes that hold the same attitudes show the same numbers, to the last digit.
 - People and agent roles take work from one worklist, and no two take the same item at once.
 - One click starts each capability's demo with agents only.
+
+## Later
+
+- Aggregates that stay live over large graphs, when an app needs them; the numbers stay the ones the
+  first engine gives (V6).

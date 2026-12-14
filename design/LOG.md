@@ -17,7 +17,8 @@ The human (Merlijn, project thread): "I would rather have it done consistently. 
 - split check, store: what remains is one capability: subjects, attitudes, drafts, grants, roles, claims, the pages and C1 change together.
 - split check, not taken: roles (5) alone fail coupling (claims and role turns are C1 calls and the worklist pattern of 6, changed with 7); pages (6) alone fail coupling (the owner page and C1's owner calls realise F-AGT-2, F-AGT-3, F-ATT-2 and F-SAF-1 together).
 - proposed for VISION (answer: pending): the project VISION rewritten on the template (statement, Why, Goals, Non-goals, Priorities, Success): a new statement; the layers table as a list without its paths; "Order of work" as Priorities without step names, status or links; a new Success section; links, paths and requirement ids removed.
-- proposed for VISION (answer: pending): charters for store (VB6 to VB8), aggregates (VB9, VB10) and sharing (VB11 to VB13).
+- proposed for VISION (answer: pending): a trade-off "V4 beats V6 when a faster way to compute would change a number a person has seen"; a Later line for live aggregates over large graphs.
+- proposed for VISION (answer: pending): charters for store (VB6 to VB8, VB14), aggregates (VB9, VB10) and sharing (VB11 to VB13).
 
 ## 2026-12-13: S493 async-first role turn
 

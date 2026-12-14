@@ -26,8 +26,8 @@ Service provider: the contract and its engine.
 
 - decides the aggregate contract: what an aggregate reads, and that it is pure and deterministic;
 - does the recompute engine, the oracle every other engine must match;
-- knows a lens as a parameter of a read, never as stored state;
-- decides that a worklist is an aggregate, under the same contract and tests.
+- decides what a lens may change about a read: whose attitudes count, and how much;
+- decides that a worklist is an aggregate, under the same contract.
 
 ## Secrets
 
@@ -36,14 +36,14 @@ How an engine computes: whether it recomputes or updates.
 ## Never
 
 - **VB9** Never stores an attitude: the store does.
-- **VB10** Never reads another capability's kinds or aggregates: an app or a higher-level capability carries a value across as an attitude it states.
+- **VB10** Never reads another capability's kinds or aggregates: a higher-level capability or app does, and states the value as an attitude (project VB5).
 
 ## Collaborators
 
-Relied on by every capability, which computes its own aggregates under the contract. Relies on no
-other capability.
+Relied on by every capability mod, which runs its engine over that mod's own aggregates. Relies on
+the store through those mods, which read the current attitudes an aggregate sees.
 
 ## Success
 
 - Two homes that hold the same attitudes compute the same value, to the last digit.
-- A candidate engine matches the recompute engine at every prefix of a seeded log.
+- A faster engine shows the same numbers as the recompute engine on the same attitudes.

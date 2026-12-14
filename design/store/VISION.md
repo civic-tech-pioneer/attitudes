@@ -1,17 +1,19 @@
 # attitudes store: vision
 
-The store is the one place that knows which attitudes each author holds on each subject of a space,
-and which capability may read and write them.
+The store is the one place that knows which attitudes each author holds on each subject of a home's
+spaces, and who may state, read and take work on them.
 
 ## Why
 
 Every capability states and reads attitudes, and each reader must find one answer to what an author
 holds. Subjects, attitudes and drafts, the participant's grants, and the roles and claims that share
-the work change together, so they live in one place under the attitudes vision.
+the work change together, so they live in one place under the attitudes vision. The attitudes page
+is where the participant governs all of it, and the look it shares with every capability page lives
+beside it, so that pages that combine look like one app.
 
 ## Role
 
-Information holder; controller of who may state and read.
+Information holder; controller of who may state and read; coordinator of roles.
 
 ## Goals served
 
@@ -28,8 +30,9 @@ Information holder; controller of who may state and read.
 - knows the subjects of each space, and the capability that made each one;
 - knows each author's attitudes and drafts, with voice, basis and provenance;
 - decides whether a capability may read or write a kind in a space, from the participant's approvals;
-- does a role's turn on a worklist item, and keeps the claims that stop two takers doing one item;
-- does what the participant does on the attitudes page: approve, confirm drafts, retract, enable roles;
+- knows the claims that stop two takers doing one worklist item;
+- does the run of an enabled role on a claimed item;
+- knows the participant's approvals, confirmed drafts and enabled roles, which only the attitudes page changes;
 - knows the look and the parts every capability page shares.
 
 ## Secrets
@@ -38,14 +41,15 @@ How attitudes are stored and keyed; how a claim outlives a role's turn.
 
 ## Never
 
-- **VB6** Never computes an aggregate: the aggregates capability does.
+- **VB6** Never computes an aggregate: aggregates does, in the engine each capability mod runs.
 - **VB7** Never sends a space to another home or checks one from it: sharing does.
-- **VB8** Never states in the participant's own voice on another mod's word: the participant does, on the attitudes page or by signing a share.
+- **VB8** Never states in the participant's own voice on another mod's word: the participant does, by confirming the draft on the attitudes page.
+- **VB14** Never fetches or checks another member's batch: sharing does, and the store reads only batches sharing accepted.
 
 ## Collaborators
 
-Relied on by every capability (state and read), by sharing (subjects, current attitudes and grants)
-and by the participant on the attitudes page. Relies on the agent layer for role turns.
+Relied on by every capability (state and read), and through them by aggregates, by sharing (subjects, current attitudes and grants)
+and by the participant on the attitudes page. Relies on the participant's agent runtime for each role's answer.
 
 ## Success
 

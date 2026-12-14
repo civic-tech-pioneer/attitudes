@@ -17,31 +17,31 @@ Interfacer between homes; controller of which batches count.
 
 | Goal | How sharing serves it |
 |---|---|
-| V3 People and agents | The person signs each batch, so the source a shared attitude names is the person. |
+| V3 People and agents | The person approves each batch before it is signed, so the source a shared attitude names is the person. |
 | V4 Aggregates anyone can check | Every home that holds the same batches shows the same aggregates. |
 
 ## Responsibilities
 
 - knows the shared spaces of this home, their convener, members and rosters;
-- does a share: the member's current attitudes as one batch, signed after the person's yes;
+- does a share: assembles the member's current attitudes as one batch and has it signed after the person's yes;
 - does the fetch of each member's newest batch from where the person follows that member;
 - decides whether a batch counts: its form, author, signature, space and order;
 - knows each member's state, and the reason for it.
 
 ## Secrets
 
-The batch form and where its file lives; how a home fetches it.
+The batch form and where a batch is kept; how a home fetches it.
 
 ## Never
 
 - **VB11** Never signs a batch: the watane app does, after the person's yes.
-- **VB12** Never shares an attitude the participant did not state or confirm: the store keeps drafts until the participant confirms them.
-- **VB13** Never changes another member's batch: each member alone shares their own.
+- **VB12** Never holds an unconfirmed draft for sharing: the store does, until the participant confirms it.
+- **VB13** Never changes another member's batch: that member's own home does, when the member shares (project VB2).
 
 ## Collaborators
 
-Relies on the store (subjects, current attitudes and grants) and on watane (signing, followed keys,
-the folder, fetching). Relied on by capabilities that read or share a shared space.
+Relies on the store (subjects, current attitudes and grants) and on watane (signing, trusted peers,
+storage, fetching). Relied on by capabilities that read or share a shared space.
 
 ## Success
 
