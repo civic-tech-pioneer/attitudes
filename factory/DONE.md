@@ -331,3 +331,11 @@ Upkeep lane. Issues: #138 (core: S507 r1 A1.1, pre-existing), then #139 and what
 - Touches: this repository only (`logic/`, `tests/`, `design/TECHNICAL.md`, `factory/tasks/`). Interfaces: none changed.
 - Protects: core (#138), polish (#139, #135).
 Done 2026-12-14 (PR #141, rebase, ff97aa1d; builder Codex, reviewer Claude, 2 rounds: 2/4, 0/2). Digest: a claim written while a person signs a share, invite or new shared space now survives the save (reload before the signed commit, pinned by a seam test); a cancelled role turn writes nothing and sends no changed event. Closed #138 #139 #135. Polish: #143. About 3 h in flight.
+
+### S514 attitudes upkeep: a member marked compromised during signing never enters the roster; S511 polish (#142, #143)
+Upkeep lane. Issues: #142 (guard: S511 r1 A1.2, pre-existing), then #143 (polish). Exempt from the size rule (upkeep; guards the signed roster). Sketched without own spec-check.
+1. `invite` and `create_shared` re-check the follow list and the compromised flag after the signing prompt, against the reloaded state: a member unfollowed or marked compromised while the person signs is refused with `state_conflict` before anything is published, as a concurrent change to another field is (TECHNICAL 8.3); the adversary's red test first (#142). Deputy ruling: fix, not a "Not protected" line.
+2. Each item of #143 holds as its issue states it, or the PR says which it leaves and why (`Refs #143`).
+- Touches: this repository only (`logic/src/`, `design/TECHNICAL.md`, `factory/tasks/`). Interfaces: none changed (one more `state_conflict` case).
+- Protects: guard (#142), polish (#143).
+- Done 2026-12-14: a member who turns compromised or unfollowed while the signing prompt is open never enters a shared space; #142 #143 closed, polish in #147. Builder Codex, reviewer Claude, 2 rounds (r1 1/2, r2 0/5), A2.1 accepted; in flight ~3 h.
