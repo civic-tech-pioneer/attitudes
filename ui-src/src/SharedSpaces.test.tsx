@@ -98,6 +98,7 @@ test('preview explains that sharing needs the watane app', async () => {
 
 test.each([
   ['member_not_followed', 'This member is no longer followed'],
+  ['compromised', 'This member’s key is compromised'],
   ['state_conflict', 'The shared space changed while you were sharing'],
 ])('s526_ac1_F_SHR_7_explains_%s', async (code, expected) => {
   window.watane = { call: async name => {

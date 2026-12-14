@@ -106,15 +106,16 @@ fn validate_proposed_members(
     proposed: &[String],
     followed: &[followed_keys::FollowedKey],
 ) -> Result<(), String> {
-    if proposed.iter().any(|key| {
-        !followed
+    for key in proposed {
+        let entry = followed
             .iter()
-            .any(|entry| &entry.key == key && !entry.compromised)
-    }) {
-        Err("state_conflict".into())
-    } else {
-        Ok(())
+            .find(|entry| &entry.key == key)
+            .ok_or("member_not_followed")?;
+        if entry.compromised {
+            return Err("compromised".into());
+        }
     }
+    Ok(())
 }
 
 fn signed_reload_with(
@@ -124,7 +125,13 @@ fn signed_reload_with(
 ) -> Result<Data, String> {
     let latest = load()?;
     if !proposed.is_empty() {
-        validate_proposed_members(proposed, &followed()?)?;
+        validate_proposed_members(proposed, &followed()?).map_err(|error| {
+            if matches!(error.as_str(), "member_not_followed" | "compromised") {
+                "state_conflict".into()
+            } else {
+                error
+            }
+        })?;
     }
     Ok(latest)
 }
@@ -2164,13 +2171,7 @@ impl owner::Guest for Mod {
             return Err("too_many_members".into());
         }
         let followed = followed_list()?;
-        validate_proposed_members(&members, &followed).map_err(|error| {
-            if error == "state_conflict" {
-                "member_not_followed".into()
-            } else {
-                error
-            }
-        })?;
+        validate_proposed_members(&members, &followed)?;
         let batch = sharing::Batch {
             space: space.clone(),
             author: own.clone(),
@@ -2202,13 +2203,7 @@ impl owner::Guest for Mod {
         let mut roster = access_list_or_empty(&meta["members"])?;
         let followed = followed_list()?;
         let proposed_members = members.clone();
-        validate_proposed_members(&proposed_members, &followed).map_err(|error| {
-            if error == "state_conflict" {
-                "member_not_followed".into()
-            } else {
-                error
-            }
-        })?;
+        validate_proposed_members(&proposed_members, &followed)?;
         for key in members {
             roster.push(key);
         }
@@ -3420,6 +3415,11 @@ mod tests {
     fn s514_signed_reload_rechecks_proposed_members() {
         let data = load_with(&|_| Ok(None)).expect("empty state");
         let bob = vec!["bob".to_string()];
+        // F-SHR-1: before signing, the caller sees the distinct follow reason.
+        assert_eq!(
+            validate_proposed_members(&bob, &[]),
+            Err("member_not_followed".into())
+        );
         assert_eq!(
             signed_reload_with(&bob, &|| Ok(data.clone()), &|| Ok(vec![])),
             Err("state_conflict".into())
@@ -3429,6 +3429,10 @@ mod tests {
             location: None,
             compromised: true,
         }];
+        assert_eq!(
+            validate_proposed_members(&bob, &compromised),
+            Err("compromised".into())
+        );
         assert_eq!(
             signed_reload_with(&bob, &|| Ok(data.clone()), &|| Ok(compromised.clone())),
             Err("state_conflict".into())
