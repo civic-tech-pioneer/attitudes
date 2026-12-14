@@ -3416,29 +3416,36 @@ mod tests {
     fn s526_r1_p1_1_offer_and_refresh_keep_both_writes_after_conflict() {
         // F-SHR-5 / F-SHR-6: a real signed offer is rechecked against the
         // refresh state committed by the competing writer.
-        let fixture: Data = serde_json::from_str(include_str!("../../tests/sharing_offer.json"))
-            .expect("offer fixture");
-        let space = fixture["steps"][1]["args"]["space"]
-            .as_str()
-            .expect("space");
-        let bytes = fixture["steps"][1]["args"]["bytes"]
-            .as_array()
-            .expect("bytes")
-            .iter()
-            .map(|value| u8::try_from(value.as_u64().expect("byte")).expect("u8"))
-            .collect::<Vec<_>>();
-        let convener = space
-            .strip_prefix("shared:")
-            .expect("shared")
-            .split_once('.')
-            .expect("nonce")
-            .0;
-        let own = fixture["fakes"]["watane:host/identity-sign"]["own-public-key"]["ok"]
-            .as_str()
-            .expect("own");
-        let bob = fixture["fakes"]["watane:host/followed-keys"]["list"]["ok"][1]["key"]
-            .as_str()
-            .expect("bob");
+        let seed = [
+            0x9d, 0x61, 0xb1, 0x9d, 0xef, 0xfd, 0x5a, 0x60, 0xba, 0x84, 0x4a, 0xf4, 0x92, 0xec,
+            0x2c, 0xc4, 0x44, 0x49, 0xc5, 0x69, 0x7b, 0x32, 0x69, 0x19, 0x70, 0x3b, 0xac, 0x03,
+            0x1c, 0xae, 0x7f, 0x60,
+        ];
+        let pair = ed25519_compact::KeyPair::from_seed(ed25519_compact::Seed::new(seed));
+        let convener = "47pjoycnsrfmxikm95jh13y88e8qnhzu5kungjpxyepgt7a8krpy";
+        let own = "8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy";
+        let bob = "9teh5dundno48dprx5eyrc8omyrbp5euze3o8mn77qetk1rooy1o";
+        let space = format!("shared:{convener}.00112233445566778899aabbccddeeff");
+        let batch = sharing::Batch {
+            space: space.clone(),
+            author: convener.into(),
+            seq: 1,
+            roster: Some(("Q1".into(), vec![own.into(), bob.into()])),
+            subjects: vec![],
+            attitudes: vec![],
+        };
+        let payload = sharing::encode_payload(&batch).expect("payload");
+        let signature = pair.sk.sign(
+            sharing::signed_message("local/attitudes", &payload).expect("message"),
+            None,
+        );
+        let bytes = sharing::encode_file(&sharing::File {
+            asker: "local/attitudes".into(),
+            signature: signature.as_ref().to_vec(),
+            payload,
+        })
+        .expect("signed file");
+        let space = space.as_str();
         let trust = vec![(convener.to_string(), false), (bob.to_string(), false)];
         let mut initial = load_with(&|_| Ok(None)).expect("state");
         initial["shared_spaces"][space] = json!({"title":"","convener":convener,"own_key":own,"asker":null,"joined":false,"members":[],"last_check":{}});
