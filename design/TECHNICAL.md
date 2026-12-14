@@ -355,6 +355,10 @@ retain their values, errors, grants and source guarantee. `run-role` and
 Host state refusal or conflict is returned as `state_unavailable` by calls
 that expose string errors; `role-turn` reports `failed` instead. The error
 is retained rather than ignored.
+Writing `api` calls other than `role-turn` commit before returning their result. On a host state
+conflict, they reload and revalidate the operation against current state up
+to three attempts, so overlapping writes do not lose either update. An
+exhausted retry returns `state_unavailable` through C1's result.
 
 `attitudes.wit` is the C1 interface. A capability calls `api`; the participant uses
 `owner` from the attitudes page.

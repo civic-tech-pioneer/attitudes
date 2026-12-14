@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -90,6 +91,17 @@ def main():
         # retraction, and provenance including the supplied source.
         assert mcp(preview, 'run'), 'real provider round trip failed'
         assert mcp(preview, 'changed-count') > before, 'changed event did not reach subscriber'
+        # S522 AC1 / F-ATT-1: overlapping page writes preserve both entries and
+        # return C1 ids, even when the host detects a state conflict.
+        def overlapping_state(index):
+            return page(preview, 'api.state', {'space': SPACE, 'subject': subject, 'kind': SCORE,
+                'value': [index], 'basis': 'opinion', 'prov': {'source': f's522:{index}'},
+                'voice': 'self'})
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            overlap_ids = list(pool.map(overlapping_state, range(16)))
+        assert len(set(overlap_ids)) == 16, overlap_ids
+        history = page(preview, 'api.history', {'space': SPACE, 'kinds': [SCORE], 'subjects': [subject]})
+        assert set(overlap_ids) <= {entry['attitude']['id'] for entry in history}, history
         # S273: history of the consumer's own kind, in log order, each entry marked.
         assert mcp(preview, 'history-check', {'space': SPACE}) == ['superseded', 'retracted', 'pending', 'retraction']
         assert mcp(preview, 'history-foreign', {'space': SPACE}) == 'kind_not_owned'
