@@ -6,6 +6,15 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
+### S526: attitudes upkeep: shared-ingest writes retry a conflict; owner.join rechecks the convener (#153 #151, then #152 #147)
+Upkeep lane (exempt from the size rule). Builder Codex, reviewer Claude. Sketched 2026-12-14 by Deputy Paper, without its own spec-check (upkeep: it closes S522's accepted limits as TECHNICAL 7 names them). #146 is left out: it needs a ruling (remove or refuse to re-sign on compromise) first.
+1. `owner.join` rechecks that the convener is followed and not compromised inside its retry closure: a convener unfollowed or marked compromised between attempts gets no `joined:false` placeholder committed; the adversary's red test first (#153, guard).
+2. `owner.offer` and `sharing.refresh` commit through the conflict retry, like every other writing C1 call: two overlapping ones both land, and a repeated conflict ends in a typed failure, never a raw state conflict. The user-sim's `regress_s522_join_offer_refresh_commit_through_retry` passes, and TECHNICAL 7 drops the A2.1 exception (#151, core).
+3. Each item of #152 and #147 holds as its issue states it, or the PR says which it leaves and why (`Refs`).
+- Touches: `logic/src/lib.rs` (ingest, owner.join) and its tests, `design/TECHNICAL.md` 7 and 8.3, page copy for #147. No WIT change.
+- Constraints: the host's conflict check is not weakened; the signed path keeps its no-retry rule (TECHNICAL 5). PR body: `Fixes` for each issue fully done.
+- Protects: guard (#153), core (#151), polish (#152 #147).
+
 ## Done
 
 ## Deputy decisions
