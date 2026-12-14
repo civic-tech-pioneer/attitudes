@@ -3158,6 +3158,16 @@ mod tests {
     }
 
     #[test]
+    fn adv_s526_refresh_retry_skips_read_grant_recheck() {
+        let source = include_str!("lib.rs");
+        let write = source.split_once("    async fn refresh(").expect("refresh").1
+            .split_once("let write = || {").expect("write closure").1
+            .split_once("retry_write_with(&write").expect("closure end").0;
+        assert!(write.contains("shared_readable(&data, &space)"),
+            "refresh retry does not recheck shared_readable on the reloaded state");
+    }
+
+    #[test]
     fn adv_s522_retract_retry_skips_write_grant_recheck() {
         // F-SAF-1: the adversary's case drives the production retry operation.
         s522_ac3_retract_retry_rechecks_write_grant();
