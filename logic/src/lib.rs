@@ -117,6 +117,18 @@ fn validate_proposed_members(
     }
 }
 
+fn signed_reload_with(
+    proposed: &[String],
+    load: &dyn Fn() -> Result<Data, String>,
+    followed: &dyn Fn() -> Result<Vec<followed_keys::FollowedKey>, String>,
+) -> Result<Data, String> {
+    let latest = load()?;
+    if !proposed.is_empty() {
+        validate_proposed_members(proposed, &followed()?)?;
+    }
+    Ok(latest)
+}
+
 fn batch_key(space: &str, author: &str) -> String {
     format!("{}:{author}", keyed("attitudes-v2-batch:", space))
 }
@@ -910,12 +922,7 @@ fn commit_signed_batch(
             // No signed data is staged yet. End the pre-prompt transaction
             // so this load sees a claim committed during the signature.
             state::commit().map_err(|_| "state_unavailable")?;
-            let latest = load()?;
-            if !proposed_members.is_empty() {
-                let followed = followed_list()?;
-                validate_proposed_members(proposed_members, &followed)?;
-            }
-            Ok(latest)
+            signed_reload_with(proposed_members, &load, &followed_list)
         },
         &|key, bytes| state::put(key, bytes).map_err(|_| "state_unavailable".into()),
         &|| match state::commit() {
@@ -1183,8 +1190,8 @@ where
     Future: std::future::Future<Output = Result<String, api::RoleFailure>>,
 {
     let Some(answer) = answer else {
-        // A cancelled task cannot write to the host. Dropping its live-turn
-        // marker makes the stored claim inactive in this instance.
+        // A cancelled task cannot write to the host. The caller's live-turn
+        // guard drops on return, making its stored claim inactive.
         return Err(api::RoleFailure::Failed);
     };
     continue_with(answer).await
@@ -1951,13 +1958,7 @@ impl owner::Guest for Mod {
             return Err("too_many_members".into());
         }
         let followed = followed_list()?;
-        if members.iter().any(|key| {
-            !followed
-                .iter()
-                .any(|entry| &entry.key == key && !entry.compromised)
-        }) {
-            return Err("member_not_followed".into());
-        }
+        validate_proposed_members(&members, &followed).map_err(|_| "member_not_followed")?;
         let batch = sharing::Batch {
             space: space.clone(),
             author: own.clone(),
@@ -1989,13 +1990,9 @@ impl owner::Guest for Mod {
         let mut roster = access_list_or_empty(&meta["members"])?;
         let followed = followed_list()?;
         let proposed_members = members.clone();
+        validate_proposed_members(&proposed_members, &followed)
+            .map_err(|_| "member_not_followed")?;
         for key in members {
-            if !followed
-                .iter()
-                .any(|entry| entry.key == key && !entry.compromised)
-            {
-                return Err("member_not_followed".into());
-            }
             roster.push(key);
         }
         roster.sort();
@@ -2674,10 +2671,7 @@ mod tests {
                 &data,
                 "signed-batch",
                 b"signed",
-                &|| {
-                    validate_proposed_members(&proposed, &followed)?;
-                    Ok(data.clone())
-                },
+                &|| signed_reload_with(&proposed, &|| Ok(data.clone()), &|| Ok(followed.clone())),
                 &|key, _| {
                     staged.borrow_mut().push(key.to_string());
                     Ok(())
@@ -2692,24 +2686,58 @@ mod tests {
     #[test]
     fn s514_ac3_eligible_member_passes_post_sign_check() {
         // F-SHR-1: an unchanged, uncompromised follow permits the signed path.
+        let data = load_with(&|_| Ok(None)).expect("empty state");
         let proposed = vec!["bob".to_string()];
         let followed = vec![followed_keys::FollowedKey {
             key: "bob".into(),
             location: None,
             compromised: false,
         }];
-        assert_eq!(validate_proposed_members(&proposed, &followed), Ok(()));
+        let staged = RefCell::new(Vec::new());
+        let commits = Cell::new(0);
+        commit_signed_batch_with(
+            &data,
+            &data,
+            "signed-batch",
+            b"signed",
+            &|| signed_reload_with(&proposed, &|| Ok(data.clone()), &|| Ok(followed.clone())),
+            &|key, _| {
+                staged.borrow_mut().push(key.to_string());
+                Ok(())
+            },
+            &|| {
+                commits.set(commits.get() + 1);
+                Ok(())
+            },
+        )
+        .expect("eligible member commits");
+        assert!(staged.borrow().contains(&"signed-batch".to_string()));
+        assert_eq!(commits.get(), 1);
     }
 
     #[test]
     fn s514_signed_reload_rechecks_proposed_members() {
         let data = load_with(&|_| Ok(None)).expect("empty state");
         let bob = vec!["bob".to_string()];
-        assert_eq!(signed_reload_with(&bob, &|| Ok(data.clone()), &|| Ok(vec![])), Err("state_conflict".into()));
-        let compromised = vec![followed_keys::FollowedKey { key: "bob".into(), location: None, compromised: true }];
-        assert_eq!(signed_reload_with(&bob, &|| Ok(data.clone()), &|| Ok(compromised.clone())), Err("state_conflict".into()));
+        assert_eq!(
+            signed_reload_with(&bob, &|| Ok(data.clone()), &|| Ok(vec![])),
+            Err("state_conflict".into())
+        );
+        let compromised = vec![followed_keys::FollowedKey {
+            key: "bob".into(),
+            location: None,
+            compromised: true,
+        }];
+        assert_eq!(
+            signed_reload_with(&bob, &|| Ok(data.clone()), &|| Ok(compromised.clone())),
+            Err("state_conflict".into())
+        );
         let reads = Cell::new(0);
-        assert!(signed_reload_with(&[], &|| Ok(data.clone()), &|| { reads.set(reads.get() + 1); Ok(vec![]) }).is_ok());
+        signed_reload_with(&[], &|| Ok(data.clone()), &|| {
+            reads.set(reads.get() + 1);
+            Ok(vec![])
+        })
+        .expect("empty proposal does not read follows");
         assert_eq!(reads.get(), 0);
     }
 
