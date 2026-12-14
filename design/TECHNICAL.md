@@ -622,9 +622,12 @@ contract fakes sign immediately. `tests/sharing_sign_claim.py` waits for a
 controllable signing provider.
 Known limit S514 A1.1: a follow can change between the post-signing recheck and
 the final state commit or publication; that short synchronous window remains.
-The signed commit seam checks proposed members after reload and before staging;
-its host call sites pass the proposed roster. A follow that changes after this
-check remains subject to the known S514 A1.1 limit above.
+Verification limit S514 F1.1: unit tests reach the signed reload seam and a
+source scan pins the proposed-member argument at both host call sites; no
+real-host test changes followed keys during a pending signature.
+Before signing, an unfollowed proposed member returns `member_not_followed`
+and a compromised one returns `compromised`. After signing, either change
+returns `state_conflict` before state or batch bytes are staged.
 After the commit, attitudes writes the file through
 `watane:host/picked-folder@0.2.0` `write` at `attitudes/<convener key>.<nonce>.batch`. A failed file write
 still keeps the signed batch (`written: false`); `owner.publish` writes it
@@ -696,6 +699,13 @@ the person removes the space; the reasons stay visible. Removal is after ST5.
 Offer and refresh commit these writes through the bounded C1 conflict retry,
 including their last-check updates. A repeated conflict returns
 `state_unavailable`; the signed path in 8.3 does not retry.
+Known limit S526 A1.1: an offer or refresh uses its call's followed-key
+snapshot through all retry attempts. A follow change between that snapshot
+and a later attempt can leave a newly untrusted batch accepted; a conflict
+from another state writer must also occur. This is the S514 A1.1 class.
+Known limit S526 A1.2: if `followed-keys.list` repeats a key, proposed-member
+validation uses its first entry. The provider's duplicate-key behavior is
+not specified here.
 
 ### 8.5 Reads
 
