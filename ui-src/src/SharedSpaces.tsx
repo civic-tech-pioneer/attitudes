@@ -24,7 +24,7 @@ const reasons: Record<string, string> = {
   batch_too_large: 'The batch file is too large to accept',
   refused: 'Your watane app refused to share this batch; check its permissions and try again',
   unchanged: 'This batch file was already checked; there is no new batch',
-  not_followed: 'This member is no longer followed', no_location: 'This member has no web address',
+  not_followed: 'This member is no longer followed', no_location: 'This member has no web address. Ask them for a batch file and use Check file.',
   not_eligible: 'You follow this member, but not through an explicit follow of their channel; follow their channel link, or give a batch file instead',
   invalid_location: 'This member’s followed web address is not a valid HTTPS address',
   unavailable: 'Your watane app could not say whom you follow; try again',
@@ -105,7 +105,7 @@ export default function SharedSpaces(props: { changed?: number }) {
     try { await fetchMembers(space); }
     catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      setMessage(`Joined ${space}, but fetching its convener’s batch failed: ${showReason(reason)}`);
+      setMessage(`Joined ${space}, but fetching its convener’s batch failed: ${showReason(reason)} Use Fetch now to try again.`);
     }
   });
   const share = (space: string) => run(async () => { const batch = await call<{ seq: number; written: boolean }>('sharing.share', { space, changes: [] }); setMessage(`Shared batch ${batch.seq}${batch.written ? ' to the picked folder' : '; use Write file again to write the signed batch'}.`); }, true);

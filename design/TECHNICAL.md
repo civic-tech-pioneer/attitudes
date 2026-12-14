@@ -703,6 +703,9 @@ the person removes the space; the reasons stay visible. Removal is after ST5.
 Offer and refresh commit these writes through the bounded C1 conflict retry,
 including their last-check updates. A repeated conflict returns
 `state_unavailable`; the signed path in 8.3 does not retry.
+If one member's ingest exhausts its retries during refresh, refresh still
+commits the other members' check reasons, then returns `state_unavailable`.
+The failed member receives no new check reason.
 Known limit S526 A1.1: an offer or refresh uses its call's followed-key
 snapshot through all retry attempts. A follow change between that snapshot
 and a later attempt can leave a newly untrusted batch accepted; a conflict
@@ -976,6 +979,7 @@ in the space, and it can never be `self`.
   Not protected F-AGT-1: `enable-role` binds identity and name, not the declaration shown; a redeclaration between render and click is not protected.
 - **Role claim lifecycle (F-WRK-3, F-WRK-4, F-AGT-1).** `logic/src/lib.rs`, `tests/role_mock.py`, and `tests/fixtures/aggregate/` hold the claim before C5, its release after completion or observed failure, and the default dropped-import probe. A cancelled call marks its turn dead in memory; live calls ignore its claim (section 5).
 - **Shared batches (F-SHR-3, F-SHR-5, F-SHR-6).** `logic/src/sharing/`, `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `mod.toml`, `wit/deps/watane-host/host.wit`, `tests/sharing*.json`, and `tests/fixtures/sharing/` hold the batch form, the share and its one confirmation, its share scope and staging (8.3), and the checks of 8.4: strict form, asker, own space, expected author, followed and not compromised, signature under the followed key, roster, and order by `seq`. A fetch asks watane's `followed-read` only for a followed, uncompromised member with a location, by that member's key and the fixed batch path; watane chooses the base (S406). A change to these files must keep every check, in that order, before a batch is stored or read, and keep every C10 read and share within the caller's approved kinds.
+  A convener's next signed roster leaves out each member whose followed key is marked compromised. A reader accepts the removal only when its own followed keys also mark that member compromised; it never counts that member's held batch after accepting the new roster.
   Not protected S1: a member's static host, or the member, can withhold newer batches; a home then counts the newest it holds and shows its `seq` and `seen`. Homes agree only when they hold identical accepted batch bytes for each author and exclude the same authors.
   Not protected S2: the app shows the asker, purpose, length and digest, not the attitudes; a granted capability can put values of the kinds it may write into the person's batch that its page did not show. The person's yes covers them; the attitudes page lists each own batch after it is signed.
   Not protected S3: a key in the roster names no person; the convener and the members check keys outside watane. An invite names its convener's key; a person who follows a different key under the same name joins that space.

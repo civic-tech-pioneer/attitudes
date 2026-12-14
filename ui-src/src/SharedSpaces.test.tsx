@@ -172,5 +172,28 @@ test('s526_r1_p1_5_F_SHR_7_join_stays_visible_when_local_refresh_fails', async (
   (Array.from(host.querySelectorAll('button')).find(button => button.textContent === 'Join') as HTMLButtonElement).click();
   await vi.waitFor(() => expect(host.textContent).toContain(`Joined ${space}, but fetching`));
   expect(host.textContent).toContain('This home could not save the latest shared state');
+  expect(host.textContent).toContain('Use Fetch now to try again');
+  dispose();
+});
+
+test('s529_join_without_convener_address_explains_file_fallback', async () => {
+  const space = 'shared:convener.00112233445566778899aabbccddeeff';
+  let joined = false;
+  window.watane = { call: async name => {
+    if (name === 'owner.followed' || name === 'owner.access') return { ok: [] };
+    if (name === 'sharing.spaces') return { ok: joined ? [space] : [] };
+    if (name === 'owner.join') { joined = true; return { ok: space }; }
+    if (name === 'sharing.refresh') return { err: 'no_location' };
+    if (name === 'sharing.members') return { ok: { space, title: '', convener: 'convener', joined: false, members: [] } };
+    return { ok: null };
+  }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <SharedSpaces />, host);
+  await vi.waitFor(() => expect(host.querySelector('#shared-invite')).toBeTruthy());
+  const invite = host.querySelector('#shared-invite') as HTMLInputElement;
+  invite.value = space; invite.dispatchEvent(new Event('input', { bubbles: true }));
+  (Array.from(host.querySelectorAll('button')).find(button => button.textContent === 'Join') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(host.textContent).toContain('Ask them for a batch file'));
+  expect(host.textContent).toContain('Check file');
   dispose();
 });
