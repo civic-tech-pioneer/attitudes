@@ -6,16 +6,10 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
-### S522: attitudes retries a conflicted async write (#148)
-Fix slice: it unblocks deliberation S463 (deliberation#151), so it does not wait for the upkeep lane. Builder Codex, reviewer Claude. Sketched 2026-12-14 by Deputy Rock, without its own spec-check (it makes the code keep C1's typed outcomes and watane's conflict rule as written).
-1. Two overlapping writing C1 calls (a durable timer's task and a page call, as in deliberation's `scripts/s463_timer_c1_repro.py`, or two async callers) both succeed, and both writes are in attitudes' state: no lost update, no raw `conflict`/409 at the caller (attitudes#148).
-2. A conflict that repeats past a small bound ends in C1's typed failure (`unavailable` or `failed`, as the call's result allows), never a raw state conflict; a test forces it.
-- Touches: `logic/src/lib.rs` (the load/commit path of writing exports) and its tests; the C1 conformance suite gains the overlap case. No WIT change.
-- Constraints: retry happens in attitudes with `state.commit`; the host's conflict check is not weakened. PR body: `Fixes #148`.
-
 ## Done
 
 ## Deputy decisions
+- 2026-12-14 (Deputy Paper) S522 merged on r3 approve. Accepted A1.1 A1.2 (Rock), A2.1 (shared-ingest offer/refresh keep the raw conflict, #151), A2.2 (two keys read per attempt; same class as A1.1), A3.1 (owner.join convener check once before the retry; pre-existing, same class as S511 A1.2, #153). Undo: the follow-up issues.
 - 2026-12-14 (Deputy Paper) S511 merged on r2 approve (r1 2/4, r2 0/2; adversary HELD, user-sim ACCEPTED). Accepted A1.1 (staged state committed after a failed final commit; same class as A2.2), A1.3 (TECHNICAL 8.3 promises it), A1.4 (real-host signing overlap unverified until a controllable signing provider exists). A1.2 (invite/create_shared do not re-check follows or compromised after the prompt; pre-existing) -> #142. Sketched without own spec-check.
 - 2026-12-14 (Deputy Rock, rung 1) S507 BLOCKED e2966e4f (timer world change to release a dropped turn's claim): option D, no WIT/world/C1 change. A claim carries its instance nonce and turn; the cancel branch marks the turn dead in memory; a live call treats a claim of a dead turn or an old instance as released. Clause: watane spec TECHNICAL C2 (one instance per mod), host 6.6 step 7 (b). Undo: cheap (attitudes logic only).
 - 2026-12-13 (Deputy Paper, rung 1) S500 BLOCKED c4f9e96 (dropped role-turn keeps its claim): watane already promises `caller.on-cancel()` resolves (host 6.6 step 7 (b)); rc.9 breaks it: watane#755. S500 delivers #131/#128 work with Refs #132 and a TECHNICAL 5 known limit; probe opt-in. Undo: cheap (rerun the probe on the fixed rc, drop the limit line).
