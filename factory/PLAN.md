@@ -6,6 +6,13 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
+### S522: attitudes retries a conflicted async write (#148)
+Fix slice: it unblocks deliberation S463 (deliberation#151), so it does not wait for the upkeep lane. Builder Codex, reviewer Claude. Sketched 2026-12-14 by Deputy Rock, without its own spec-check (it makes the code keep C1's typed outcomes and watane's conflict rule as written).
+1. Two overlapping writing C1 calls (a durable timer's task and a page call, as in deliberation's `scripts/s463_timer_c1_repro.py`, or two async callers) both succeed, and both writes are in attitudes' state: no lost update, no raw `conflict`/409 at the caller (attitudes#148).
+2. A conflict that repeats past a small bound ends in C1's typed failure (`unavailable` or `failed`, as the call's result allows), never a raw state conflict; a test forces it.
+- Touches: `logic/src/lib.rs` (the load/commit path of writing exports) and its tests; the C1 conformance suite gains the overlap case. No WIT change.
+- Constraints: retry happens in attitudes with `state.commit`; the host's conflict check is not weakened. PR body: `Fixes #148`.
+
 ## Done
 
 ## Deputy decisions
