@@ -99,6 +99,15 @@
       "args": {
         "title": "Q1 backlog",
         "nonce": "00112233445566778899aabbccddeeff",
+        "members": ["not-followed"]
+      },
+      "returns": { "err": "member_not_followed" }
+    },
+    {
+      "call": "owner.create-shared",
+      "args": {
+        "title": "Q1 backlog",
+        "nonce": "00112233445566778899aabbccddeeff",
         "members": [
           "47pjoycnsrfmxikm95jh13y88e8qnhzu5kungjpxyepgt7a8krpy",
           "9teh5dundno48dprx5eyrc8omyrbp5euze3o8mn77qetk1rooy1o"
