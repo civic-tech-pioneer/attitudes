@@ -355,10 +355,17 @@ retain their values, errors, grants and source guarantee. `run-role` and
 Host state refusal or conflict is returned as `state_unavailable` by calls
 that expose string errors; `role-turn` reports `failed` instead. The error
 is retained rather than ignored.
-Writing `api` calls other than `role-turn` commit before returning their result. On a host state
-conflict, they reload and revalidate the operation against current state up
-to three attempts, so overlapping writes do not lose either update. An
-exhausted retry returns `state_unavailable` through C1's result.
+Writing C1 `api` and `owner` calls other than signed-batch calls and `role-turn`
+commit before returning their result. On a host state conflict, they reload
+and revalidate the operation against current state up to three attempts, so
+overlapping writes do not lose either update. Watane `spec/TECHNICAL.md`'s
+state-commit rule drops a conflicted transaction before the retry reads again.
+An exhausted retry returns `state_unavailable` through C1's result.
+Known verification limit S522 A1.1: watane rc.9 runs calls to this mod one at
+a time, so the real-host overlap is unverified until deliberation S463's rc.10
+repro runs after this slice merges. Known limit S522 A1.2: a refused commit or
+a partially staged failed save might later persist its staged state, the same
+class as the S511 A1.1 limit in section 5.
 
 `attitudes.wit` is the C1 interface. A capability calls `api`; the participant uses
 `owner` from the attitudes page.
