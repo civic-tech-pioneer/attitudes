@@ -939,6 +939,27 @@ fn save(data: &Data) -> Result<(), String> {
     })
 }
 
+// Watane drops a conflicted transaction. Re-run the entire operation against
+// fresh state so its validation, generated IDs and access checks are current.
+fn retry_write_with<T>(
+    write: &dyn Fn() -> Result<T, String>,
+    commit: &dyn Fn() -> Result<(), state::StateError>,
+) -> Result<T, String> {
+    for _ in 0..3 {
+        let value = write()?;
+        match commit() {
+            Ok(()) => return Ok(value),
+            Err(state::StateError::Conflict) => continue,
+            Err(_) => return Err("state_unavailable".into()),
+        }
+    }
+    Err("state_unavailable".into())
+}
+
+fn retry_write<T>(write: &dyn Fn() -> Result<T, String>) -> Result<T, String> {
+    retry_write_with(write, &state::commit)
+}
+
 fn next(data: &mut Data) -> Result<u64, String> {
     let number = data["next"].as_u64().ok_or("corrupt_store")?;
     data["next"] = json!(number.checked_add(1).ok_or("id_exhausted")?);
@@ -1103,17 +1124,20 @@ async fn append(
     if !kind.contains('.') || (space.starts_with("shared:") && !access::valid_kind(&kind)) {
         return Err("invalid_kind".into());
     }
-    let mut data = load()?;
-    authorize(&space, &[subject_kind(&data, &space, &subject)?], false)?;
-    let seq = next(&mut data)?;
-    let id = format!("a:{seq}");
-    let author = "self";
-    let entry = json!({"id": id, "space": space, "author": author, "voice": voice,
-        "subject": subject, "kind": kind, "value": value, "basis": basis,
-        "prov": {"capability": caller::identity(), "space": space, "source": prov.source},
-        "seq": seq, "state": state_name});
-    array_mut(&mut data, "logs")?.push(entry);
-    save(&data)?;
+    let id = retry_write(&|| {
+        authorize(&space, std::slice::from_ref(&kind), true)?;
+        let mut data = load()?;
+        authorize(&space, &[subject_kind(&data, &space, &subject)?], false)?;
+        let seq = next(&mut data)?;
+        let id = format!("a:{seq}");
+        let entry = json!({"id": id, "space": space, "author": "self", "voice": voice,
+            "subject": subject, "kind": kind, "value": value, "basis": basis,
+            "prov": {"capability": caller::identity(), "space": space, "source": prov.source},
+            "seq": seq, "state": state_name});
+        array_mut(&mut data, "logs")?.push(entry);
+        save(&data)?;
+        Ok(id)
+    })?;
     let _ = changes::changed().await;
     Ok(id)
 }
@@ -1394,9 +1418,12 @@ impl api::Guest for Mod {
         if identity == "page" {
             return Err("caller_not_mod".into());
         }
-        let mut data = load()?;
-        let id = capability_replay(&mut data, &identity, &space, &name, &item, value)?;
-        save(&data)?;
+        let id = retry_write(&|| {
+            let mut data = load()?;
+            let id = capability_replay(&mut data, &identity, &space, &name, &item, value.clone())?;
+            save(&data)?;
+            Ok(id)
+        })?;
         let _ = changes::changed().await;
         Ok(id)
     }
@@ -1410,19 +1437,22 @@ impl api::Guest for Mod {
         mode: String,
     ) -> Result<(), String> {
         let identity = caller::identity();
-        let mut data = load()?;
-        roles::declare(
-            &mut data,
-            &identity,
-            &name,
-            &profile,
-            &worklist,
-            &item_kind,
-            &output_kind,
-            &basis,
-            &mode,
-        )?;
-        save(&data)?;
+        retry_write(&|| {
+            let mut data = load()?;
+            roles::declare(
+                &mut data,
+                &identity,
+                &name,
+                &profile,
+                &worklist,
+                &item_kind,
+                &output_kind,
+                &basis,
+                &mode,
+            )?;
+            save(&data)?;
+            Ok(())
+        })?;
         // Lists attitudes as a client of the agent layer, so the participant can allow this
         // profile before the role first runs; refusals are for `role-turn` (TECHNICAL 5).
         let _ = sessions::check(profile, "{}".to_string()).await;
@@ -1572,25 +1602,35 @@ impl api::Guest for Mod {
         value: Vec<u8>,
         request: String,
     ) -> Result<String, String> {
-        let mut data = load()?;
-        let id = relay(
-            &mut data,
-            &caller::identity(),
-            &space,
-            &name,
-            &item,
-            value,
-            &request,
-        )?;
-        save(&data)?;
+        let id = retry_write(&|| {
+            let mut data = load()?;
+            let id = relay(
+                &mut data,
+                &caller::identity(),
+                &space,
+                &name,
+                &item,
+                value.clone(),
+                &request,
+            )?;
+            save(&data)?;
+            Ok(id)
+        })?;
         let _ = changes::changed().await;
         Ok(id)
     }
 
     async fn declare(reads: Vec<String>, writes: Vec<String>) -> Result<(), String> {
-        let mut data = load()?;
-        access::declare(&mut data, &caller::identity(), reads, writes)?;
-        save(&data)?;
+        retry_write(&|| {
+            let mut data = load()?;
+            access::declare(
+                &mut data,
+                &caller::identity(),
+                reads.clone(),
+                writes.clone(),
+            )?;
+            save(&data)
+        })?;
         let _ = changes::changed().await;
         Ok(())
     }
@@ -1602,55 +1642,58 @@ impl api::Guest for Mod {
         body: String,
         refs: Vec<String>,
     ) -> Result<String, String> {
-        let shared_key = if space.starts_with("shared:") {
-            let data = load()?;
-            let meta = shared_meta(&data, &space)?;
-            if meta["joined"] != true {
-                return Err("not_invited".into());
-            }
-            Some(owned(&meta, "own_key")?)
-        } else {
-            None
-        };
-        authorize(&space, std::slice::from_ref(&kind), true)?;
-        if title.len() > 1024 || body.len() > 8192 {
-            return Err("text_too_large".into());
-        }
-        // S420: a shared space's subjects travel in batches, whose kinds pass the C1 rule (8.2).
-        if kind.is_empty()
-            || kind.contains(':')
-            || (shared_key.is_some() && !access::valid_kind(&kind))
-        {
-            return Err("invalid_type".into());
-        }
-        let mut data = load()?;
-        for reference in &refs {
-            if let Some(item) = array(&data, "subjects")?
-                .iter()
-                .find(|s| s["id"] == *reference)
-            {
-                if item["space"] != space {
-                    return Err("reference_missing".into());
+        let id = retry_write(&|| {
+            let shared_key = if space.starts_with("shared:") {
+                let data = load()?;
+                let meta = shared_meta(&data, &space)?;
+                if meta["joined"] != true {
+                    return Err("not_invited".into());
                 }
-                authorize(&space, &[owned(item, "kind")?], false)?;
-            } else if space.starts_with("shared:") {
-                let item = get_subject(reference.clone())?.ok_or("reference_missing")?;
-                if item.space != space {
-                    return Err("reference_missing".into());
-                }
-                authorize(&space, &[item.kind], false)?;
+                Some(owned(&meta, "own_key")?)
             } else {
-                return Err("reference_missing".into());
+                None
+            };
+            authorize(&space, std::slice::from_ref(&kind), true)?;
+            if title.len() > 1024 || body.len() > 8192 {
+                return Err("text_too_large".into());
             }
-        }
-        let id = if let Some(key) = shared_key {
-            format!("{kind}:{key}.{}", next(&mut data)?)
-        } else {
-            format!("{kind}:{}", next(&mut data)?)
-        };
-        array_mut(&mut data, "subjects")?.push(json!({"id": id, "space": space, "kind": kind,
+            // S420: a shared space's subjects travel in batches, whose kinds pass the C1 rule (8.2).
+            if kind.is_empty()
+                || kind.contains(':')
+                || (shared_key.is_some() && !access::valid_kind(&kind))
+            {
+                return Err("invalid_type".into());
+            }
+            let mut data = load()?;
+            for reference in &refs {
+                if let Some(item) = array(&data, "subjects")?
+                    .iter()
+                    .find(|s| s["id"] == *reference)
+                {
+                    if item["space"] != space {
+                        return Err("reference_missing".into());
+                    }
+                    authorize(&space, &[owned(item, "kind")?], false)?;
+                } else if space.starts_with("shared:") {
+                    let item = get_subject(reference.clone())?.ok_or("reference_missing")?;
+                    if item.space != space {
+                        return Err("reference_missing".into());
+                    }
+                    authorize(&space, &[item.kind], false)?;
+                } else {
+                    return Err("reference_missing".into());
+                }
+            }
+            let id = if let Some(key) = shared_key {
+                format!("{kind}:{key}.{}", next(&mut data)?)
+            } else {
+                format!("{kind}:{}", next(&mut data)?)
+            };
+            array_mut(&mut data, "subjects")?.push(json!({"id": id, "space": space, "kind": kind,
             "title": title, "body": body, "refs": refs, "origin": {"capability": caller::identity(), "space": space}}));
-        save(&data)?;
+            save(&data)?;
+            Ok(id)
+        })?;
         let _ = changes::changed().await;
         Ok(id)
     }
@@ -1694,14 +1737,17 @@ impl api::Guest for Mod {
             return Err("agent_voice_not_shared".into());
         }
         authorize(&space, std::slice::from_ref(&kind), true)?;
-        let mut data = load()?;
-        authorize(&space, &[subject_kind(&data, &space, &subject)?], false)?;
-        let seq = next(&mut data)?;
-        array_mut(&mut data, "logs")?.push(json!({"id": format!("a:{seq}"), "space": space,
+        retry_write(&|| {
+            let mut data = load()?;
+            authorize(&space, &[subject_kind(&data, &space, &subject)?], false)?;
+            let seq = next(&mut data)?;
+            array_mut(&mut data, "logs")?.push(json!({"id": format!("a:{seq}"), "space": space,
             "subject": subject, "kind": kind, "voice": voice, "author": "self",
             "seq": seq, "state": "retracted", "value": [],
             "prov": {"capability": caller::identity(), "space": space, "source": "retraction"}}));
-        save(&data)?;
+            save(&data)?;
+            Ok(())
+        })?;
         let _ = changes::changed().await;
         Ok(())
     }
@@ -1804,30 +1850,33 @@ impl api::Guest for Mod {
     }
 
     async fn claim(space: String, worklist: String, item: String, ttl: u64) -> Result<(), String> {
-        authorize(&space, std::slice::from_ref(&worklist), true)?;
         if !valid_claim_ttl(ttl) {
             return Err("invalid_ttl".into());
         }
-        let mut data = load()?;
-        let subject = array(&data, "subjects")?
-            .iter()
-            .find(|entry| entry["id"] == item)
-            .ok_or("subject_missing")?;
-        if subject["space"] != space {
-            return Err("subject_missing".into());
-        }
-        authorize(&space, &[owned(subject, "kind")?], false)?;
-        let now = now_ms()?;
-        if array(&data, "claims")?
-            .iter()
-            .any(|c| c["space"] == space && c["item"] == item && claim_active(c, now))
-        {
-            return Err("already_claimed".into());
-        }
-        array_mut(&mut data, "claims")?.retain(|claim| claim_active(claim, now));
-        array_mut(&mut data, "claims")?.push(json!({"space": space, "worklist": worklist,
+        retry_write(&|| {
+            authorize(&space, std::slice::from_ref(&worklist), true)?;
+            let mut data = load()?;
+            let subject = array(&data, "subjects")?
+                .iter()
+                .find(|entry| entry["id"] == item)
+                .ok_or("subject_missing")?;
+            if subject["space"] != space {
+                return Err("subject_missing".into());
+            }
+            authorize(&space, &[owned(subject, "kind")?], false)?;
+            let now = now_ms()?;
+            if array(&data, "claims")?
+                .iter()
+                .any(|c| c["space"] == space && c["item"] == item && claim_active(c, now))
+            {
+                return Err("already_claimed".into());
+            }
+            array_mut(&mut data, "claims")?.retain(|claim| claim_active(claim, now));
+            array_mut(&mut data, "claims")?.push(json!({"space": space, "worklist": worklist,
             "item": item, "holder": caller::identity(), "expires": now.saturating_add(ttl)}));
-        save(&data)?;
+            save(&data)?;
+            Ok(())
+        })?;
         let _ = changes::changed().await;
         Ok(())
     }
@@ -2557,6 +2606,71 @@ mod tests {
     use super::*;
     use std::cell::{Cell, RefCell};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn s522_ac1_retries_on_latest_state_without_losing_either_write() {
+        // F-ATT-1: the first commit loses to another task, then replays on its state.
+        let committed = RefCell::new(vec!["first"]);
+        let staged = RefCell::new(Vec::new());
+        let attempts = Cell::new(0);
+        let result = retry_write_with(
+            &|| {
+                let mut next = committed.borrow().clone();
+                next.push("second");
+                *staged.borrow_mut() = next;
+                Ok("a:2")
+            },
+            &|| {
+                attempts.set(attempts.get() + 1);
+                if attempts.get() == 1 {
+                    committed.borrow_mut().push("overlap");
+                    return Err(state::StateError::Conflict);
+                }
+                *committed.borrow_mut() = staged.borrow().clone();
+                Ok(())
+            },
+        );
+        assert_eq!(result, Ok("a:2"));
+        assert_eq!(*committed.borrow(), ["first", "overlap", "second"]);
+        assert_eq!(attempts.get(), 2);
+    }
+
+    #[test]
+    fn s522_ac2_conflict_bound_returns_typed_failure() {
+        // F-ATT-1: a host conflict must never escape as a raw 409.
+        let attempts = Cell::new(0);
+        let result = retry_write_with(
+            &|| {
+                attempts.set(attempts.get() + 1);
+                Ok(())
+            },
+            &|| Err(state::StateError::Conflict),
+        );
+        assert_eq!(result, Err("state_unavailable".into()));
+        assert_eq!(attempts.get(), 3);
+    }
+
+    #[test]
+    fn s522_ac3_retry_revalidates_current_state() {
+        // F-SAF-1: a grant withdrawn by the competing write refuses the retry.
+        let granted = Cell::new(true);
+        let attempts = Cell::new(0);
+        let result = retry_write_with(
+            &|| {
+                attempts.set(attempts.get() + 1);
+                if !granted.get() {
+                    return Err("not_granted".into());
+                }
+                Ok(())
+            },
+            &|| {
+                granted.set(false);
+                Err(state::StateError::Conflict)
+            },
+        );
+        assert_eq!(result, Err("not_granted".into()));
+        assert_eq!(attempts.get(), 2);
+    }
 
     #[test]
     fn s511_ac1_reload_preserves_claim_committed_during_signing() {
