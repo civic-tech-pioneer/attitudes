@@ -8,7 +8,7 @@ Paths such as `spec/…` are watane's.
 ## Why
 
 watane serves the implicit route to collective rationality; the explicit
-route "arrives later as mods on this substrate" (`spec/VISION.md` V7). The
+route "arrives later as mods on this substrate" (watane `V7`). The
 explicit route is people, and now agents, each giving their own perspective
 on something, and a group reading an aggregate over those perspectives that
 nobody could compute alone.
@@ -80,7 +80,7 @@ is built in vertical slices: interface, aggregate and page together.
 2. **Rating and ranking, one person and their agents,** each with its page.
    Local attitudes in one home. Several agent perspectives plus the
    person's own are already "many perspectives, one aggregate". No sharing,
-   so no V7 question blocks it.
+   so no watane `V7` question blocks it.
 3. **Triage v0.** A real backlog (a factory `PLAN.md`, GitHub issues) rated
    and ranked by agents and the person. The first app, and the proof that
    capabilities combine.
@@ -89,16 +89,16 @@ is built in vertical slices: interface, aggregate and page together.
 5. **Several people.** Spaces shared across homes: signed, verified,
    published beside the channel (`TECHNICAL.md` section 8). Signing,
    publishing and verifying are done by a mod on watane's general
-   capabilities (files, network, grants); watane's V7 stays as written.
+   capabilities (files, network, grants); watane's `V7` stays as written.
 6. **The incremental engine,** when an app needs it: live views, large
    graphs, or deliberation's value-of-information replays.
 
 ## Non-goals
 
-- No votes that bind anyone, no tokens, no money (`spec/VISION.md`).
-- No moderation for everyone: a reader's lens can drop an author for
+- **VB1** No votes that bind anyone, no tokens, no money (`spec/VISION.md`).
+- **VB2** No moderation for everyone: a reader's lens can drop an author for
   themself, nobody removes anyone's attitudes.
-- No chat: attitudes have a kind and a subject, not a thread.
-- No agent that signs for a person (`spec/FUNCTIONAL.md` F-AGENT-4).
-- No dependency between the basic capabilities; composing them belongs to a
+- **VB3** No chat: attitudes have a kind and a subject, not a thread.
+- **VB4** No agent that signs for a person (watane `F-AGENT-4`).
+- **VB5** No dependency between the basic capabilities; composing them belongs to a
   higher level.

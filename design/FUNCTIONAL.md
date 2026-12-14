@@ -30,13 +30,13 @@ What the attitude layer does, without technology. `VISION.md` says why,
 
 ## 2. Requirements
 
-### 2.1 Subjects
+### 2.1 Subjects (serves A1, A2)
 
 - **F-SUB-1** A capability creates a subject in a space, with a type and a title.
 - **F-SUB-2** Any capability can refer to a subject that another one made, and both see the same subject.
 - **F-SUB-3** A subject can name other subjects (a comparison names two, an edge names its ends).
 
-### 2.2 Attitudes
+### 2.2 Attitudes (serves A1, A3)
 
 - **F-ATT-1** An author states an attitude of a kind on a subject. It replaces that author's earlier attitude of the kind on the subject.
 - **F-ATT-2** An author can retract an attitude.
@@ -44,7 +44,7 @@ What the attitude layer does, without technology. `VISION.md` says why,
 - **F-ATT-4** The participant sees every attitude in the space with its author, and can sort it by author.
 - **F-ATT-5** Each attitude has a basis: opinion or assessment. A person's attitudes are opinions unless they say otherwise; an agent role states the basis its capability gives it.
 
-### 2.3 People and agents
+### 2.3 People and agents (serves A3)
 
 - **F-AGT-1** An agent states attitudes in its own voice, always labelled as an agent.
 - **F-AGT-2** An agent can instead draft an attitude in its participant's name. It counts as the participant's only after the participant confirms it, and stays marked "agent-assisted". While a participant edits a draft value, live updates preserve the value shown in the edit box. Confirm stores those shown bytes. If that draft changes or is handled elsewhere, the page says so beside the edit and prevents a silent confirmation.
@@ -53,27 +53,27 @@ What the attitude layer does, without technology. `VISION.md` says why,
 - **F-AGT-5** An agent outside the space's roles (the person's coding agent, a judge service) uses a capability through its interface, as tools, in its own voice or as drafts, with the participant's consent.
 - **F-AGT-6** A mod states an attitude in the participant's own voice only when the source it names is guaranteed to be the participant (TECHNICAL Q6: the interaction signature from where the participant acts). In a shared space, that is the participant's signature on the batch, given in the watane app (F-SHR-3). Elsewhere, other mods state in their own agent voice or draft for the participant.
 
-### 2.4 Aggregates and lenses
+### 2.4 Aggregates and lenses (serves A2, A3, A4)
 
 - **F-AGG-1** An aggregate gives the same value on every home that holds the same attitudes.
 - **F-AGG-2** Every aggregate can be read through a lens, and shows which lens it used.
 - **F-AGG-3** Every aggregate can show the attitudes it came from.
 - **F-AGG-4** An aggregate reads only its own capability's kinds and aggregates. A value from another capability enters only as an attitude that an app states, with the source named in its provenance.
 
-### 2.5 Worklists
+### 2.5 Worklists (serves A5)
 
 - **F-WRK-1** Each capability gives a worklist per space: the item, what is needed, why, and how much it matters.
 - **F-WRK-2** People and roles read the same worklist.
 - **F-WRK-3** A taker can claim an item so others skip it; a claim lapses after a time.
 - **F-WRK-4** A role only takes items the participant allowed it, within the agent layer's limits. One awaited role turn returns the attitude it stated or a distinct refused, unavailable or failed result.
 
-### 2.6 Safety
+### 2.6 Safety (serves A2, A3)
 
 - **F-SAF-1** A capability reads and writes only the kinds it declared, in spaces the participant granted it. A declaration gives no access; the participant sees the exact capability identity, space, and read and write kinds when approving access on the attitudes page, and can withdraw that approval. A grant applies to the immediate calling capability.
 - **F-SAF-2** Everything works offline in stages 2 to 4.
 - **F-SAF-3** A shared space is public until watane has private channels: anyone who knows a member's location and the space reads that member's batches. The participant is told so before their first share.
 
-### 2.8 Sharing (stage 5)
+### 2.8 Sharing (serves A3, A4)
 
 - **F-SHR-1** A convener makes a shared space with a title and invites people they follow; the invite is a short text the convener hands over. The convener can invite more people later.
 - **F-SHR-2** A person joins with an invite from a convener they follow, if the convener invited them; joining signs nothing.
@@ -88,7 +88,7 @@ What the attitude layer does, without technology. `VISION.md` says why,
 
 Removal of a shared space, including clearing a sticky exclusion, comes after stage 5.
 
-### 2.7 Pages
+### 2.7 Pages (serves A7)
 
 Every capability's page meets these; each capability adds its own in its
 `FUNCTIONAL.md`.

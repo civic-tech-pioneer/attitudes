@@ -5,6 +5,8 @@ proposals until the mod is adopted; section 9 holds the open questions.
 
 ## 1. Two parts
 
+Realises: – (the parts every requirement is built from; A6 engine behind a contract)
+
 - **The mod** `attitudes`: the store of subjects and attitudes per space,
   drafts, lenses, worklist claims, `changed` events, and later sharing. One
   instance per home; capabilities call it.
@@ -30,6 +32,8 @@ capability mods ── draft/state/read ──► attitudes (store, lenses, even
 
 ## 2. Subjects
 
+Realises: F-SUB-1, F-SUB-2, F-SUB-3
+
 | Field | Meaning |
 |---|---|
 | `id` | `<type>:<key>`; the key is a content hash where two authors must meet on one subject (a claim's canonical text), else random |
@@ -48,6 +52,8 @@ Known limit: a space read (`current`, `history`, `drafts`, `claims`) costs the w
 R1.2 accepted risk: the v1 JSON write source remains limited to 4 MiB and JSON number arrays expand byte values about 3–4 times. A write refreshes one key per subject, one per space, and the v1 and access keys, so its work still grows with the whole store. The v1 and v2 copies roughly double stored bytes (0.80 MB versus 1.72 MB for a 20-space measured home). A later storage slice must remove this write limit.
 
 ## 3. Attitudes
+
+Realises: F-ATT-1, F-ATT-2, F-ATT-3, F-ATT-5, F-AGT-1
 
 | Field | Meaning |
 |---|---|
@@ -68,6 +74,8 @@ Each author's log is totally ordered, so there is no merge rule and no
 conflict: disagreement between authors is the data.
 
 ## 4. The aggregate contract (L2)
+
+Realises: F-AGG-1, F-AGG-2, F-AGG-3, F-AGG-4, F-WRK-1
 
 ```
 Aggregate<In, Out>:
@@ -99,6 +107,8 @@ with time and frontiers, cells, regions). These aggregates become its
 stacked application: its acceptance scenarios are this contract's.
 
 ## 5. Roles
+
+Realises: F-WRK-3, F-WRK-4, F-AGT-1
 
 A role is a profile on the agent layer (`../agentic-harness`) plus:
 which worklist it takes from, which kinds it may write, and whether it
@@ -206,6 +216,8 @@ can refuse a save near that limit.
 
 ## 6. Pages
 
+Realises: F-APP-1, F-APP-2, F-APP-3, F-APP-4, F-APP-5, F-SHW-1, F-SHW-2, F-SHW-3, F-SHW-4, F-SHW-5, F-SHW-6, F-SHW-7, F-SHW-8, F-WRK-2, F-ATT-4, F-AGT-2, F-AGT-3, F-AGT-4
+
 ### Worklist pattern
 
 Each capability owns its worklist aggregate; attitudes owns the claim store,
@@ -252,7 +264,7 @@ the rating and ranking worklist wiring slices when each copies the current kit.
   and voices, lens switch, worklist, provenance popover, the inside view)
   lives in this repository and is copied into each capability's `ui/` at
   build, the way `wit/deps` is. A watane page calls only its own mod's
-  logic and cannot embed another mod's page (`spec/FUNCTIONAL.md` F-RUN-4),
+  logic and cannot embed another mod's page (watane `F-RUN-4`),
   so an app such as triage combines capabilities by rendering the kit's
   components over data it reads through their interfaces.
   The kit's parts for numbers and marks (S311): `AggregateValue` shows a
@@ -287,8 +299,8 @@ the rating and ranking worklist wiring slices when each copies the current kit.
   The canvas: ["Collective capabilities"](https://claude.ai/artifact/C4BjPjTToba2GCiY6XLvBm),
   with the kit and the rating, ranking and deliberation pages (2026-11-30).
 - **Look: Drift.** The kit and every page use Drift, the house style of
-  watane and its mods (watane `spec/FUNCTIONAL.md` 2.12, F-LOOK-1 to
-  F-LOOK-4; the mod template's `ui/drift.css`). The kit's `tokens.css` holds
+  watane and its mods (watane `spec/FUNCTIONAL.md` 2.12, `F-LOOK-1` to
+  `F-LOOK-4`; the mod template's `ui/drift.css`). The kit's `tokens.css` holds
   Drift's tokens and its fonts, Geist for text and Space Mono for numbers
   and labels, bundled as same-origin `@font-face` with their OFL texts. The
   `--kit-*` names stay and take Drift's values in light and dark; the agent
@@ -304,7 +316,7 @@ the rating and ranking worklist wiring slices when each copies the current kit.
   by the human, 2026-11-30.
 - **Demo seed.** Each capability ships a seed: subjects, a short script of
   role runs, and a recorded cassette of agent answers, so the demo also
-  runs in a preview with no agent plan (`spec/FUNCTIONAL.md` F-MAKE-4).
+  runs in a preview with no agent plan (watane `F-MAKE-4`).
   A capability's page calls `api.replay` for an item it made, using its own
   enabled, declared role in a space with no live attitude. Here, a live
   attitude is a log entry that C1 did not stamp as `recorded` through role
@@ -346,6 +358,8 @@ the rating and ranking worklist wiring slices when each copies the current kit.
   Realises: F-ATT-2, F-APP-4.
 
 ## 7. The interface
+
+Realises: F-SAF-1, F-AGT-1, F-AGT-2, F-AGT-3, F-AGT-5, F-AGT-6, F-ATT-2, F-SUB-1, F-SUB-2
 
 `mods:attitudes@0.2.0` exports async functions from `api`, `owner` and
 `sharing`; the `changes.changed` outlet is async and returns the host's
@@ -407,7 +421,7 @@ class as the S511 A1.1 limit in section 5.
   request)` (section 5).
   Subject types and worklist names use canonical kind IDs too. `get(id)` resolves
   its stored space and kind before checking access. `current` and `drafts`
-  omit entries whose subject's stored space or kind the caller may not read.
+  omit entries whose subject's stored space or kind the caller has no read grant for.
   Drafts and claims expose only entries whose stored space and kind the caller
   may read. Every reference and batch item is checked against its stored
   space and kind.
@@ -826,7 +840,7 @@ Errors of the new calls: `not_shared`, `not_member`, `not_invited`,
 
 ### 8.7 What sharing uses from watane
 
-The V7 asks of stage 5 are met by P16 and P17; no W4 (mod-defined kinds on
+The watane `V7` asks of stage 5 are met by P16 and P17; no W4 (mod-defined kinds on
 the data plane) is needed, and watane carries no attitude (Q3).
 
 | Need | watane interface | State |
@@ -904,6 +918,8 @@ lists them.
   invitation-only follow) is handed in by file through `owner.offer`.
 
 ## 10. Security boundaries
+
+Realises: F-SAF-1, F-SAF-2, F-SAF-3, F-SHW-1, F-AGT-1, F-AGT-2, F-AGT-3, F-WRK-3, F-WRK-4, F-SHR-3, F-SHR-5, F-SHR-6, F-AGG-4
 
 Not protected: after a downgrade then re-upgrade, grants withdrawn under the old version count again from stale v2 keys until the next write.
 Not protected: an owner who deliberately crafts two long space names or subject ids whose digests collide can make their own home unwritable (`state_key_collision` on every save).

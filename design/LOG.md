@@ -1,5 +1,13 @@
 # Design change log
 
+## 2026-12-14: adopted by spec-adopt; capability split check; history out; vision proposals
+
+The human (Merlijn, project thread): "I would rather have it done consistently. So, It's fine to try it as a pilot, but then we immediately need to test it, and if it's successful, we should implement it across everything." And: "I want you to do the same what you just did now for the host module for all modules and all mods."
+
+- adopted: `[spec] levels` and `records` in `factory/config.toml`; non-goals given ids VB1 to VB5; each FUNCTIONAL area serves goals; each TECHNICAL section has `Realises:`.
+- goal ids A1 to A7 kept as they are (other projects cite them); spec-lint does not read A-shaped goals, so M3 reports every area's serves line until the rename question is decided.
+- citations of watane ids written as watane `<id>`.
+
 ## 2026-12-13: S493 async-first role turn
 
 The agreed async-first M3a part and C1-async contract in `factory/PLAN.md` direct this migration.
