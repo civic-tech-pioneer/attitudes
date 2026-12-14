@@ -6,18 +6,10 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
-### S526: attitudes upkeep: shared-ingest writes retry a conflict; owner.join rechecks the convener (#153 #151, then #152 #147)
-Upkeep lane (exempt from the size rule). Builder Codex, reviewer Claude. Sketched 2026-12-14 by Deputy Paper, without its own spec-check (upkeep: it closes S522's accepted limits as TECHNICAL 7 names them). #146 is left out: it needs a ruling (remove or refuse to re-sign on compromise) first.
-1. `owner.join` rechecks that the convener is followed and not compromised inside its retry closure: a convener unfollowed or marked compromised between attempts gets no `joined:false` placeholder committed; the adversary's red test first (#153, guard).
-2. `owner.offer` and `sharing.refresh` commit through the conflict retry, like every other writing C1 call: two overlapping ones both land, and a repeated conflict ends in a typed failure, never a raw state conflict. The user-sim's `regress_s522_join_offer_refresh_commit_through_retry` passes, and TECHNICAL 7 drops the A2.1 exception (#151, core).
-3. Each item of #152 and #147 holds as its issue states it, or the PR says which it leaves and why (`Refs`).
-- Touches: `logic/src/lib.rs` (ingest, owner.join) and its tests, `design/TECHNICAL.md` 7 and 8.3, page copy for #147. No WIT change.
-- Constraints: the host's conflict check is not weakened; the signed path keeps its no-retry rule (TECHNICAL 5). PR body: `Fixes` for each issue fully done.
-- Protects: guard (#153), core (#151), polish (#152 #147).
-
 ## Done
 
 ## Deputy decisions
+- 2026-12-14 (Deputy Scissors) S526 merged on r2 approve (r1 2/7, r2 0/5; adversary BREACHED once, accepted; user-sim ACCEPTED). Accepted A2.1: refresh's per-member ingest retry does not recheck the caller's read grant (nothing reaches the caller, the final write rechecks; the await window predates the slice; the class came back after one fix and the vision promises no per-member revalidation); record it beside S526 A1.1 in TECHNICAL 8.4. Polish to #156-#160.
 - 2026-12-14 (Deputy Paper) S522 merged on r3 approve. Accepted A1.1 A1.2 (Rock), A2.1 (shared-ingest offer/refresh keep the raw conflict, #151), A2.2 (two keys read per attempt; same class as A1.1), A3.1 (owner.join convener check once before the retry; pre-existing, same class as S511 A1.2, #153). Undo: the follow-up issues.
 - 2026-12-14 (Deputy Paper) S511 merged on r2 approve (r1 2/4, r2 0/2; adversary HELD, user-sim ACCEPTED). Accepted A1.1 (staged state committed after a failed final commit; same class as A2.2), A1.3 (TECHNICAL 8.3 promises it), A1.4 (real-host signing overlap unverified until a controllable signing provider exists). A1.2 (invite/create_shared do not re-check follows or compromised after the prompt; pre-existing) -> #142. Sketched without own spec-check.
 - 2026-12-14 (Deputy Rock, rung 1) S507 BLOCKED e2966e4f (timer world change to release a dropped turn's claim): option D, no WIT/world/C1 change. A claim carries its instance nonce and turn; the cancel branch marks the turn dead in memory; a live call treats a claim of a dead turn or an old instance as released. Clause: watane spec TECHNICAL C2 (one instance per mod), host 6.6 step 7 (b). Undo: cheap (attitudes logic only).
