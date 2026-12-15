@@ -137,7 +137,7 @@ accepts the message text trimmed, or the bytes of a JSON byte array used by
 scripted turns; an empty or oversized answer fails. It rechecks the live
 claim, role enablement and grants after the wait, then writes the answer in
 `agent:<identity>/<role>/<profile>` voice with the role's basis and mode and
-`session:<id>` provenance. Once C5 returns an answer, attitudes calls C5 `delete` on its session before checking cancellation again, including when later validation or the final write fails. A failed delete does not change the stated attitude or returned id. Provenance may name a session already freed; the key result remains available to a repeated key. Only turns in flight keep session slots. `role-turn-detailed` returns that attitude id, or the
+`session:<id>` provenance. Once C5 returns an answer, attitudes calls C5 `delete` on its session before checking cancellation again, including when later validation or the final write fails. A failed delete does not change the stated attitude or returned id. Provenance may name a session already freed; the key result remains available to a repeated key. If C5 later reuses an id, provenance may instead name a later session. On `session-limit`, attitudes lists its owner-scoped C5 role sessions, deletes those with an `idle` turn state, leaves `running` turns untouched, and retries the role turn once. It waits up to three seconds for a dropped turn to settle when fewer than 64 C1 turns are live. A failed list or delete can leave the cap full. `role-turn-detailed` returns that attitude id, or the
 closed `role-failure-detailed` case `claim-held`, `session-limit`, `refused`,
 `unavailable` or `failed`. An active claim held by another live role turn on
 that item returns `claim-held` before a new claim is written or C5 is called,
@@ -163,6 +163,8 @@ instance. A live `claims` read or claim attempt treats a claim as released if
 its instance is gone or its turn is dead; a claim write also prunes stale
 claim records. A successful turn or observed failure removes
 its claim after the final write. `relay-role` remains separate and unchanged in meaning.
+Not protected A1.1 (S540 r1): a C5 `delete` that never returns holds a cancelled role turn's claim live until its TTL; the delete await is not raced against `on-cancel`.
+Not protected A1.2 (S540 r1): after deletion, `session:<id>` provenance could refer to a later, different session if C5 reuses that id. Attitudes never opens a session from provenance.
 
 A capability that relays an assessment from
 another capability (a C8 judge verdict) calls `relay-role(space, name, item,

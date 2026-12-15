@@ -361,6 +361,11 @@ def main():
                 assert cap_result == 'session-limit', cap_result
             finally:
                 page(preview, 'agent', 'script.release', {'profile': CASSETTE['profile'], 'subject': subject})
+            # S540 r1 P1.2 / F-WRK-4: dropped C5 sessions no longer occupy
+            # the cap once their running turns settle.
+            after_held = mcp(preview, 'role-item', {'space': SPACE})
+            resumed = mcp(preview, 'role-turn-detailed', {'space': SPACE, 'item': after_held})
+            assert resumed and not resumed.startswith('error:'), resumed
             print('role mock: recorded cassette and one-call C5 turn passed')
         finally:
             if preview is not None:

@@ -252,9 +252,9 @@ impl Guest for Probe {
 
     async fn role_cap_held(space: String) -> String {
         // S540 AC2 / F-WRK-4: one tool call holds 64 imported turns while
-        // awaiting the 65th, beyond the MCP gateway's 32-call limit.
+        // checking detailed and legacy cap responses beyond MCP's 32-call limit.
         let mut items = Vec::new();
-        for _ in 0..65 {
+        for _ in 0..66 {
             let Ok(item) =
                 api::subject(&space, ITEM, "Fixture role item", "Rate this fixture.", &[]).await
             else {
@@ -262,28 +262,50 @@ impl Guest for Probe {
             };
             items.push(item);
         }
-        let mut turns: Vec<_> = items
+        let mut turns: Vec<_> = items[..65]
             .iter()
             .map(|item| Box::pin(api::role_turn_detailed(&space, "rater", item, 60_000)))
             .collect();
-        std::future::poll_fn(|cx| {
-            for turn in turns.iter_mut().take(64) {
+        let refused = std::future::poll_fn(|cx| {
+            for (index, turn) in turns.iter_mut().enumerate().take(64) {
                 if let std::task::Poll::Ready(done) = turn.as_mut().poll(cx) {
                     return std::task::Poll::Ready(match done {
-                        Err(host_api::RoleFailureDetailed::SessionLimit) => "session-limit".into(),
-                        other => format!("early-completion:{other:?}"),
+                        Err(host_api::RoleFailureDetailed::SessionLimit) => Ok(index),
+                        other => Err(format!("early-completion:{other:?}")),
                     });
                 }
             }
             match turns[64].as_mut().poll(cx) {
                 std::task::Poll::Ready(Err(host_api::RoleFailureDetailed::SessionLimit)) => {
-                    std::task::Poll::Ready("session-limit".into())
+                    std::task::Poll::Ready(Ok(64))
                 }
-                std::task::Poll::Ready(_) => std::task::Poll::Ready("wrong-result".into()),
+                std::task::Poll::Ready(other) => {
+                    std::task::Poll::Ready(Err(format!("wrong-result:{other:?}")))
+                }
                 std::task::Poll::Pending => std::task::Poll::Pending,
             }
         })
-        .await
+        .await;
+        let refused = match refused {
+            Ok(index) => index,
+            Err(problem) => return problem,
+        };
+        if !matches!(
+            api::role_turn(&space, "rater", &items[65], 60_000).await,
+            Err(host_api::RoleFailure::Unavailable)
+        ) {
+            return "wrong-legacy".into();
+        }
+        match host_api::claims(space.clone()).await {
+            Ok(claims)
+                if claims
+                    .iter()
+                    .all(|claim| claim.item != items[refused] && claim.item != items[65]) =>
+            {
+                "session-limit".into()
+            }
+            _ => "refused-claim-left".into(),
+        }
     }
 
     async fn turn_dropped(space: String, item: String) -> String {

@@ -1515,6 +1515,44 @@ where
     continue_with(answer).await
 }
 
+// C5 list is scoped to this mod's owner identity. This mod opens sessions
+// only with role-turn (no start/start-in-folder call), so its listed sessions
+// are exclusively its role sessions, including failed turns with no returned id.
+async fn free_idle_role_sessions() {
+    // Dropped C5 imports can still report running until their cancellation
+    // timer records the stop. Give that settlement a bounded chance to land;
+    // never delete a session while its listed turn is running.
+    let deadline = now_ms().unwrap_or(0).saturating_add(3_000);
+    loop {
+        let Ok(owned_role_sessions) = sessions::list(None, 256).await else {
+            break;
+        };
+        let mut idle = false;
+        for session in owned_role_sessions {
+            if role_session_idle(&session.turn) {
+                idle = true;
+                let _ = sessions::delete(session.id).await;
+            }
+        }
+        // A full set of live C1 turns is genuinely in flight. Preserve the
+        // cap now; do not spin until the mock's timer makes those C5 turns
+        // appear idle while their callers are still awaiting them.
+        let full_live_set = ROLE_TURNS
+            .lock()
+            .map_or(true, |turns| turns.live.len() >= 64);
+        if idle || full_live_set || now_ms().map_or(true, |now| now >= deadline) {
+            break;
+        }
+    }
+}
+
+fn role_session_idle(turn: &str) -> bool {
+    serde_json::from_str::<Data>(turn)
+        .ok()
+        .and_then(|state| state["state"].as_str().map(str::to_owned))
+        .is_some_and(|state| state == "idle")
+}
+
 async fn role_answer_or_cancel<Turn, Cancel>(
     turn: Turn,
     cancelled: Cancel,
@@ -1876,7 +1914,15 @@ impl api::Guest for Mod {
         let _ = changes::changed().await;
         // The signal may arrive during changed or just after C5 answers.
         let answer = role_answer_live(
-            sessions::role_turn(key.clone(), profile, ask),
+            async {
+                let first = sessions::role_turn(key.clone(), profile.clone(), ask.clone()).await;
+                if matches!(&first, Err(sessions::RoleError::Unavailable(cause)) if cause.starts_with("session-limit:")) {
+                    free_idle_role_sessions().await;
+                    sessions::role_turn(key.clone(), profile, ask).await
+                } else {
+                    first
+                }
+            },
             host_caller::on_cancel(),
             host_caller::cancelled,
             |session| async move {
@@ -4358,6 +4404,17 @@ mod tests {
         drop(turn_b);
         prune_claims(&mut data, now).expect("prune b");
         assert!(data["claims"].as_array().expect("claims").is_empty());
+    }
+
+    #[test]
+    fn s540_r1_f1_1_only_idle_role_sessions_are_reclaimable() {
+        // F-WRK-4: a live turn keeps its slot; malformed state is conservative.
+        assert!(role_session_idle(
+            r#"{"state":"idle","stop":{"kind":"failed"}}"#
+        ));
+        assert!(!role_session_idle(r#"{"state":"running","since":1}"#));
+        assert!(!role_session_idle(""));
+        assert!(!role_session_idle(r#"{"stop":{"kind":"failed"}}"#));
     }
 
     #[test]
