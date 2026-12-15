@@ -1518,10 +1518,6 @@ where
 // C5 list is scoped to this mod's owner identity. This mod opens sessions
 // only with role-turn (no start/start-in-folder call), so its listed sessions
 // are exclusively its role sessions, including failed turns with no returned id.
-fn full_live_role_set(live_count: usize) -> bool {
-    live_count > 64 // the caller is registered but has no C5 session yet
-}
-
 async fn free_idle_role_sessions() {
     // Dropped C5 imports can still report running until their cancellation
     // timer records the stop. Give that settlement a bounded chance to land;
@@ -1548,6 +1544,10 @@ async fn free_idle_role_sessions() {
             break;
         }
     }
+}
+
+fn full_live_role_set(live_count: usize) -> bool {
+    live_count > 64 // the caller is registered but has no C5 session yet
 }
 
 fn role_session_idle(turn: &str) -> bool {

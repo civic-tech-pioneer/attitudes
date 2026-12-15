@@ -379,6 +379,7 @@ def main():
             after_failed = mcp(preview, 'role-item', {'space': SPACE})
             result = mcp(preview, 'role-turn-detailed', {'space': SPACE, 'item': after_failed})
             assert result and not result.startswith('error:'), result
+            assert mcp(preview, 'role-current', {'space': SPACE, 'item': after_failed})[0]['source'].startswith('session:')  # S545 r1 P1.7 / F-WRK-4
             print('role mock: recorded cassette and one-call C5 turn passed')
         finally:
             if preview is not None:

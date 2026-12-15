@@ -322,7 +322,10 @@ test.each([
   await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).toContain(`Joined ${space}`));
   const status = host.querySelector('[role=status]')?.textContent ?? '';
   expect(status).not.toContain('Joining ');
-  if (denied) expect(status).toContain('Read public files from web locations you explicitly followed');
+  if (denied) {
+    expect(status).toContain('Read public files from web locations you explicitly followed');
+    expect(status).toContain('use Check file');
+  } else expect(status).toBe(`Joined ${space}. Checked the convener’s batch; see its row for the result.`);
   dispose();
 });
 
