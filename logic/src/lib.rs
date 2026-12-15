@@ -3109,10 +3109,36 @@ mod tests {
 
     #[test]
     fn s536_ac1_f_shr_6_removed_or_excluded_maker_subject_is_hidden() {
-        let meta = json!({"convener":"alice","members":["cleo"],"last_check":{"cleo":{"state":"excluded"}}});
+        let meta = json!({"convener":"alice","members":["cleo","dan"],"last_check":{"cleo":{"state":"excluded"}}});
         assert!(!shared_maker_visible(&meta, "bob"));
         assert!(!shared_maker_visible(&meta, "cleo"));
+        assert!(shared_maker_visible(&meta, "dan"));
         assert!(shared_maker_visible(&meta, "alice"));
+
+        let space = "shared:alice.00112233445566778899aabbccddeeff";
+        let kind = "local/rating#rating.item";
+        let data = json!({"shared_spaces":{space:meta}});
+        let held = |space: &str, maker: &str| {
+            let subject = sharing::Subject {
+                id: format!("{kind}:{maker}.1"), kind: kind.into(), title: maker.into(),
+                body: String::new(), refs: vec![], capability: "local/rating".into(),
+            };
+            Ok(Some(sharing::Batch {
+                space: space.into(), author: maker.into(), seq: 1, roster: None,
+                subjects: vec![subject], attitudes: vec![],
+            }))
+        };
+        for maker in ["bob", "cleo"] {
+            let id = format!("{kind}:{maker}.1");
+            assert!(shared_subject_for(&data, &id, kind, maker, &held).unwrap().is_none());
+        }
+        for maker in ["dan", "alice"] {
+            let id = format!("{kind}:{maker}.1");
+            let (found_space, subject) = shared_subject_for(&data, &id, kind, maker, &held)
+                .unwrap().expect("visible maker's subject");
+            assert_eq!(found_space, space);
+            assert_eq!(subject.id, id);
+        }
     }
 
     #[test]

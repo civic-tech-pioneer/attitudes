@@ -30,6 +30,7 @@ def main():
         wit = old / 'wit/deps/attitudes/attitudes.wit'
         old_wit = wit.read_text()
         assert old_wit.count('variant role-failure { refused, unavailable, failed }') == 1
+        assert old_wit.count('  role-turn: async func(space: string, name: string, item: string, ttl: u64) -> result<string, role-failure>;\n') == 1
         old_wit = remove_once(old_wit, '  variant role-failure-detailed { refused, unavailable, failed, claim-held, session-limit }\n')
         old_wit = remove_once(old_wit, '  role-turn-detailed: async func(space: string, name: string, item: string, ttl: u64) -> result<string, role-failure-detailed>;\n')
         wit.write_text(old_wit)
