@@ -1518,6 +1518,10 @@ where
 // C5 list is scoped to this mod's owner identity. This mod opens sessions
 // only with role-turn (no start/start-in-folder call), so its listed sessions
 // are exclusively its role sessions, including failed turns with no returned id.
+fn full_live_role_set(live_count: usize) -> bool {
+    live_count > 64 // the caller is registered but has no C5 session yet
+}
+
 async fn free_idle_role_sessions() {
     // Dropped C5 imports can still report running until their cancellation
     // timer records the stop. Give that settlement a bounded chance to land;
@@ -1539,7 +1543,7 @@ async fn free_idle_role_sessions() {
         // appear idle while their callers are still awaiting them.
         let full_live_set = ROLE_TURNS
             .lock()
-            .map_or(true, |turns| turns.live.len() >= 64);
+            .map_or(true, |turns| full_live_role_set(turns.live.len()));
         if idle || full_live_set || now_ms().map_or(true, |now| now >= deadline) {
             break;
         }
@@ -4404,6 +4408,13 @@ mod tests {
         drop(turn_b);
         prune_claims(&mut data, now).expect("prune b");
         assert!(data["claims"].as_array().expect("claims").is_empty());
+    }
+
+    #[test]
+    fn s545_ac1_f_wrk_4_cleanup_counts_other_turns() {
+        // The current caller is registered but has no C5 session yet.
+        assert!(!full_live_role_set(64)); // caller plus 63 other turns
+        assert!(full_live_role_set(65)); // caller plus 64 other turns
     }
 
     #[test]
