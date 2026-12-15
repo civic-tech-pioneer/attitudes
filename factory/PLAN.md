@@ -6,16 +6,6 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
-
-### S536: attitudes upkeep: the old-consumer guard holds, removed members stay out, one roster source (#173 #170 #168 #167 #163 #169)
-Upkeep lane (exempt from the size rule). Builder Codex, reviewer Claude. Sketched 2026-12-15 by Deputy Scissors, without its own spec-check (fixes code and tests to the spec as written). Guard first.
-1. #173: `tests/regress_S533_old_consumer.py` fails if `role-turn`'s 3-case ABI changes again (passes on main, fails at 3dd56ee as the review shows); the mock is pinned to agentic-harness main; A2.1 is recorded under TECHNICAL 10, "Caller grants"; the legacy `role-turn` result at the session cap is confirmed `unavailable` on the real host (or fixed).
-2. #170: `get` of a subject held only by a removed or excluded member no longer serves it by id; a test shows it.
-3. #168 and #167: invite and share build the next roster from one source (or a test pins that they agree); the followed-keys step of share and the signer's first-entry rule are each pinned by a test that its mutant fails.
-4. #163: a test names F-WRK-2 and F-WRK-4 each, checked against their current words; an id with no behaviour behind it is reported on the issue.
-5. #169: the shared-space polish items, where cheap.
-- Touches: `logic/src/lib.rs`, `tests/`, `design/TECHNICAL.md`. No WIT or C1 change.
-- Protects: guard (#173), core (#170 #168 #167 #163), polish (#169). PR body: `Fixes` for each issue fully done, `Refs` for each done in part.
 ## Done
 
 ## Deputy decisions
