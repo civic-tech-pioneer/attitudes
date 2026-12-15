@@ -34,12 +34,14 @@ const reasons: Record<string, string> = {
   stale: 'This batch is older than the one already held', equivocation: 'Conflicting batches have the same number',
   compromised: 'This member’s key is compromised',
   space_exists: 'You already joined this space; use Fetch now on its row.',
+  invite_invalid: 'This invite is invalid. Ask the convener for a new invite, then try again.',
   corrupt_store: 'This home’s shared data could not be read. Reload the page and try again.',
   not_shared: 'This space is unavailable here; check the invite and join again.',
   member_not_followed: 'This member is no longer followed. Check whom you follow, then try again.',
   state_conflict: 'The shared space changed while you were sharing. Review it and try again.',
   state_unavailable: 'This home could not save the latest shared state. Try again.',
 };
+const errorCode = (error: unknown) => error instanceof Error ? error.message : String(error);
 const showReason = (reason?: string, own = false) => reason === 'batch_too_large' && own ? 'The batch file is too large to share' : reason ? (reasons[reason] ?? reason.replaceAll('_', ' ')) : '';
 const joinFetchCauses: Record<string, string> = {
   state_unavailable: 'this home could not save the latest shared state',
@@ -62,11 +64,11 @@ export default function SharedSpaces(props: { changed?: number }) {
   const [refused, setRefused] = createSignal<Record<string, string>>({});
   /** Fetches a space's members; a whole-call `not_granted` from watane is kept for display (TECHNICAL 8.4). */
   const fetchMembers = async (space: string) => {
-    try { const current = await call<SpaceInfo>('sharing.refresh', { space }); setRefused(({ [space]: _, ...rest }) => rest); return current; }
+    try { const current = await call<SpaceInfo>('sharing.refresh', { space }); setRefused(({ [space]: _, ...rest }) => rest); return { current, notGranted: false as const }; }
     catch (error) {
       if (error instanceof Error && error.message === 'not_granted') setRefused(current => ({ ...current, [space]: 'not_granted' }));
       else throw error;
-      return undefined;
+      return { current: undefined, notGranted: true as const };
     }
   };
 
@@ -79,7 +81,7 @@ export default function SharedSpaces(props: { changed?: number }) {
     for (const row of rows) {
       const previous = memberCounts.get(row.space);
       memberCounts.set(row.space, row.members.length);
-      if (previous !== undefined && row.members.length > previous) void fetchMembers(row.space).then(reload).catch(error => setMessage(String(error)));
+      if (previous !== undefined && row.members.length > previous) void fetchMembers(row.space).then(reload).catch(error => setMessage(showReason(errorCode(error))));
     }
     const counts: Record<string, number> = {};
     for (const row of rows) {
@@ -90,13 +92,13 @@ export default function SharedSpaces(props: { changed?: number }) {
     setPending(counts);
   };
   onMount(() => {
-    void reload().then(() => Promise.all(spaces().map(row => fetchMembers(row.space)))).then(reload).catch(error => setMessage(showReason(error instanceof Error ? error.message : String(error))));
+    void reload().then(() => Promise.all(spaces().map(row => fetchMembers(row.space)))).then(reload).catch(error => setMessage(showReason(errorCode(error))));
   });
-  createEffect(() => { if ((props.changed ?? 0) > 0 && untrack(() => spaces().length) > 0) void reload().catch(error => setMessage(String(error))); });
+  createEffect(() => { if ((props.changed ?? 0) > 0 && untrack(() => spaces().length) > 0) void reload().catch(error => setMessage(showReason(errorCode(error)))); });
   const run = async (action: () => Promise<void>, own = false, joinedSpace?: () => string | undefined) => {
     setBusy(true); setMessage('');
     try { await action(); await reload(); } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = errorCode(error);
       const joined = joinedSpace?.();
       setMessage(joined ? `Joined ${joined}. ${showReason(reason, own)}` : reason === 'no_identity'
         ? 'Sharing needs the watane app with your identity; a preview or a home without the app cannot share.' : showReason(reason, own));
@@ -110,34 +112,41 @@ export default function SharedSpaces(props: { changed?: number }) {
     setTitle(''); setSelected([]);
   });
   const join = () => {
-    let joinedSpace: string | undefined;
+    let joinedLabel: string | undefined;
     return run(async () => {
       let space: string;
       try { space = await call<string>('owner.join', { invite: invite().trim() }); }
       catch (error) {
-        if (error instanceof Error && error.message === 'no_location') throw new Error('The convener has no web address. Ask them to add one, then join with the invite again.');
+        if (errorCode(error) === 'no_location') throw new Error('The convener has no web address. Ask them to add one, then join with the invite again.');
         throw error;
       }
-      joinedSpace = space;
+      joinedLabel = 'this space';
       setInvite('');
-      setMessage(`Joining ${space}. Fetching its convener’s batch.`);
+      setMessage('Joining this space. Fetching its convener’s batch.');
+      // A refused fetch has no space-info. Read the joined row after the fetch so
+      // the join advice can still use its title without changing the fetch order.
+      const titleFor = async (current?: SpaceInfo) => {
+        if (current?.title) { joinedLabel = current.title; return; }
+        try { joinedLabel = (await call<SpaceInfo>('sharing.members', { space })).title || 'this space'; }
+        catch { joinedLabel = 'this space'; }
+      };
       try {
-        const current = await fetchMembers(space);
-        if (refused()[space] === 'not_granted') {
-          setMessage(`Joined ${space}, but fetching its convener’s batch needs the permission “Read public files from web locations you explicitly followed”. Grant it, or ask the convener for the batch file and use Check file.`);
-        } else if (!current) {
-          setMessage(`Joined ${space}, but the convener’s batch could not be checked; use Fetch now on its row to try again.`);
-        } else if (current.members?.find(member => member.convener)?.reason === 'not_found') {
-          setMessage(`Joined ${space}, but the convener’s batch file is missing. Ask the convener to write the file, or use Check file.`);
+        const result = await fetchMembers(space);
+        await titleFor(result.current);
+        if (result.notGranted) {
+          setMessage(`Joined ${joinedLabel}, but fetching its convener’s batch needs the permission “Read public files from web locations you explicitly followed”. Grant it, or ask the convener for the batch file and use Check file.`);
+        } else if (result.current.members?.find(member => member.convener)?.reason === 'not_found') {
+          setMessage(`Joined ${joinedLabel}, but the convener’s batch file is missing. Ask the convener to write the file, or use Check file.`);
         } else {
-          setMessage(`Joined ${space}. Checked the convener’s batch; see its row for the result.`);
+          setMessage(`Joined ${joinedLabel}. Checked the convener’s batch; see its row for the result.`);
         }
       }
       catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
-        setMessage(reason === 'corrupt_store' ? `Joined ${space}. ${showReason(reason)}` : `Joined ${space}, but fetching its convener’s batch failed because ${joinFetchCauses[reason] ?? 'the file could not be checked'}; use Fetch now on its row to try again.`);
+        await titleFor();
+        const reason = errorCode(error);
+        setMessage(reason === 'corrupt_store' ? `Joined ${joinedLabel}. ${showReason(reason)}` : `Joined ${joinedLabel}, but fetching its convener’s batch failed because ${joinFetchCauses[reason] ?? 'the file could not be checked'}; use Fetch now on its row to try again.`);
       }
-    }, false, () => joinedSpace);
+    }, false, () => joinedLabel);
   };
   const share = (space: string) => run(async () => { const batch = await call<{ seq: number; written: boolean }>('sharing.share', { space, changes: [] }); setMessage(`Shared batch ${batch.seq}${batch.written ? ' to the picked folder' : '; use Write file again to write the signed batch'}.`); }, true);
   const publish = (space: string) => run(async () => {
