@@ -13,6 +13,18 @@
       }
     },
     {
+      "call": "api.role-turn-detailed",
+      "args": {
+        "space": "demo",
+        "name": "rater",
+        "item": "x:1",
+        "ttl": 0
+      },
+      "returns": {
+        "err": "refused"
+      }
+    },
+    {
       "call": "api.role-turn",
       "args": {
         "space": "demo",
