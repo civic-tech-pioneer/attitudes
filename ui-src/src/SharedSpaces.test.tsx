@@ -240,6 +240,7 @@ test('s536_r1_F_SHR_7_join_refresh_corrupt_store_has_a_next_step', async () => {
   invite.value = space; invite.dispatchEvent(new Event('input', { bubbles: true }));
   (Array.from(host.querySelectorAll('button')).find(b => b.textContent === 'Join') as HTMLButtonElement).click();
   await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).toContain('Reload the page and try again.'));
+  expect(host.querySelector('[role=status]')?.textContent).toContain(`Joined ${space}`);
   expect(host.querySelector('[role=status]')?.textContent).not.toContain('use Fetch now');
   dispose();
 });
@@ -282,11 +283,13 @@ test('s536_ac3_F_SHR_7_fetch_not_shared_has_a_next_step', async () => {
 test('s536_ac2_F_SHR_7_missing_convener_batch_has_file_next_step', async () => {
   const space = 'shared:convener.00112233445566778899aabbccddeeff';
   let joined = false;
+  let refreshed = false;
   window.watane = { call: async name => {
     if (name === 'owner.followed' || name === 'owner.access') return { ok: [] };
     if (name === 'sharing.spaces') return { ok: joined ? [space] : [] };
     if (name === 'owner.join') { joined = true; return { ok: space }; }
-    if (name === 'sharing.refresh' || name === 'sharing.members') return { ok: { space, title: '', convener: 'convener', joined: false, members: [{ key: 'convener', convener: true, 'this-home': false, state: 'missing', reason: 'not_found' }] } };
+    if (name === 'sharing.refresh') { refreshed = true; return { ok: { space, title: '', convener: 'convener', joined: false, members: [{ key: 'convener', convener: true, 'this-home': false, state: 'missing', reason: 'not_found' }] } }; }
+    if (name === 'sharing.members') return refreshed ? { ok: { space, title: '', convener: 'convener', joined: false, members: [] } } : { ok: null };
     return { ok: null };
   }, on: () => {} };
   const host = document.createElement('div'); document.body.append(host);
@@ -295,6 +298,31 @@ test('s536_ac2_F_SHR_7_missing_convener_batch_has_file_next_step', async () => {
   invite.value = space; invite.dispatchEvent(new Event('input', { bubbles: true }));
   (Array.from(host.querySelectorAll('button')).find(b => b.textContent === 'Join') as HTMLButtonElement).click();
   await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).toContain('Ask the convener to write the file, or use Check file'));
+  dispose();
+});
+
+test.each([
+  ['ok', false], ['not_granted', true],
+])('s545_ac1_ac3_F_SHR_7_join_%s_reports_completion', async (outcome, denied) => {
+  const space = 'shared:convener.00112233445566778899aabbccddeeff';
+  let joined = false;
+  window.watane = { call: async name => {
+    if (name === 'owner.followed' || name === 'owner.access') return { ok: [] };
+    if (name === 'sharing.spaces') return { ok: joined ? [space] : [] };
+    if (name === 'owner.join') { joined = true; return { ok: space }; }
+    if (name === 'sharing.refresh') return denied ? { err: 'not_granted' } : { ok: { space, title: 'Q1', convener: 'convener', joined: true, members: [] } };
+    if (name === 'sharing.members') return { ok: { space, title: 'Q1', convener: 'convener', joined: true, members: [] } };
+    return { ok: null };
+  }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <SharedSpaces />, host);
+  const invite = host.querySelector('#shared-invite') as HTMLInputElement;
+  invite.value = space; invite.dispatchEvent(new Event('input', { bubbles: true }));
+  (Array.from(host.querySelectorAll('button')).find(b => b.textContent === 'Join') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).toContain(`Joined ${space}`));
+  const status = host.querySelector('[role=status]')?.textContent ?? '';
+  expect(status).not.toContain('Joining ');
+  if (denied) expect(status).toContain('Read public files from web locations you explicitly followed');
   dispose();
 });
 

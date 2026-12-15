@@ -118,13 +118,17 @@ export default function SharedSpaces(props: { changed?: number }) {
     setMessage(`Joining ${space}. Fetching its convener’s batch.`);
     try {
       const current = await fetchMembers(space);
-      if (current?.members?.find(member => member.convener)?.reason === 'not_found') {
+      if (!current) {
+        setMessage(`Joined ${space}, but ${showReason('not_granted')}.`);
+      } else if (current.members?.find(member => member.convener)?.reason === 'not_found') {
         setMessage(`Joined ${space}, but the convener’s batch file is missing. Ask the convener to write the file, or use Check file.`);
+      } else {
+        setMessage(`Joined ${space}. Checked the convener’s batch; see its row for the result.`);
       }
     }
     catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      setMessage(reason === 'corrupt_store' ? showReason(reason) : `Joined ${space}, but fetching its convener’s batch failed because ${joinFetchCauses[reason] ?? 'the file could not be checked'}; use Fetch now on its row to try again.`);
+      setMessage(reason === 'corrupt_store' ? `Joined ${space}. ${showReason(reason)}` : `Joined ${space}, but fetching its convener’s batch failed because ${joinFetchCauses[reason] ?? 'the file could not be checked'}; use Fetch now on its row to try again.`);
     }
   });
   const share = (space: string) => run(async () => { const batch = await call<{ seq: number; written: boolean }>('sharing.share', { space, changes: [] }); setMessage(`Shared batch ${batch.seq}${batch.written ? ' to the picked folder' : '; use Write file again to write the signed batch'}.`); }, true);
