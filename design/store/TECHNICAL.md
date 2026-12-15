@@ -116,7 +116,8 @@ its claim after the final write. `relay-role` remains separate and unchanged in 
 Not protected A1.1 (S540 r1): a C5 `delete` that never returns holds a cancelled role turn's claim live until its TTL; the delete await is not raced against `on-cancel`.
 Not protected A1.2 (S540 r1): after deletion, `session:<id>` provenance could refer to a later, different session if C5 reuses that id. Attitudes never opens a session from provenance.
 Not protected A2.1 (S540 r2): after dropped turns, a burst of more than 64 concurrent role turns can be refused with `session-limit` below the cap, because the over-cap turns clean up the same idle set at once and their deletes race.
-Not protected A2.2 (S540 r2): while running sessions keep the cap full with fewer than 64 live C1 turns, each over-cap call polls C5 `list` without pause for up to 3 s.
+Not protected A2.2 (S540 r2): while running sessions keep the cap full with fewer than 64 other live C1 turns, each over-cap call polls C5 `list` without pause for up to 3 s.
+Test limit A1.1 (S545 r1, S540 r2 P2.4): the held-cap mock probe can conflict or hang when rerun after dropped turns in the same preview; the gate runs it before dropped turns, and this fragility predates S545.
 Not protected A2.3 (S540 r2): cleanup deletes only `idle` sessions and assumes C5 reports a role turn `idle` only once its answer is ready; a C5 that reported `idle` between steps of one turn would let a call at the cap delete another capability's session in flight.
 
 A capability that relays an assessment from
@@ -188,7 +189,7 @@ claims its item through C1 in place; it does not navigate away. The row stays
 visible to others, marked taken, and becomes available again after the claim
 lapses. A failed claim leaves the row visible and reports the error beside it.
 Roles skip active claims and still require participant enablement and grants.
-This realizes F-WRK-2, F-WRK-3, F-WRK-4 and F-SHW-5.
+This pattern targets F-SHW-5; F-WRK-2 remains planned until a capability provides the shared worklist read. The claim and role paths realize F-WRK-3 and F-WRK-4.
 
 The attitudes owner page calls C1 `api.claim` directly for a demo item from
 an enabled role in the loaded space; `role-turn` holds a role's claim

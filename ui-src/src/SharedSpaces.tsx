@@ -90,14 +90,16 @@ export default function SharedSpaces(props: { changed?: number }) {
     setPending(counts);
   };
   onMount(() => {
-    void reload().then(() => Promise.all(spaces().map(row => fetchMembers(row.space)))).then(reload).catch(error => setMessage(String(error)));
+    void reload().then(() => Promise.all(spaces().map(row => fetchMembers(row.space)))).then(reload).catch(error => setMessage(showReason(error instanceof Error ? error.message : String(error))));
   });
   createEffect(() => { if ((props.changed ?? 0) > 0 && untrack(() => spaces().length) > 0) void reload().catch(error => setMessage(String(error))); });
-  const run = async (action: () => Promise<void>, own = false) => {
+  const run = async (action: () => Promise<void>, own = false, joinedSpace?: () => string | undefined) => {
     setBusy(true); setMessage('');
     try { await action(); await reload(); } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      setMessage(reason === 'no_identity' ? 'Sharing needs the watane app with your identity; a preview or a home without the app cannot share.' : showReason(reason, own));
+      const joined = joinedSpace?.();
+      setMessage(joined ? `Joined ${joined}. ${showReason(reason, own)}` : reason === 'no_identity'
+        ? 'Sharing needs the watane app with your identity; a preview or a home without the app cannot share.' : showReason(reason, own));
     }
     finally { setBusy(false); }
   };
@@ -107,30 +109,36 @@ export default function SharedSpaces(props: { changed?: number }) {
     setMessage(`Made and shared ${space}. Give this invite to the people you chose.`);
     setTitle(''); setSelected([]);
   });
-  const join = () => run(async () => {
-    let space: string;
-    try { space = await call<string>('owner.join', { invite: invite().trim() }); }
-    catch (error) {
-      if (error instanceof Error && error.message === 'no_location') throw new Error('The convener has no web address. Ask them to add one, then join with the invite again.');
-      throw error;
-    }
-    setInvite('');
-    setMessage(`Joining ${space}. Fetching its convener’s batch.`);
-    try {
-      const current = await fetchMembers(space);
-      if (!current) {
-        setMessage(`Joined ${space}, but ${showReason('not_granted')}.`);
-      } else if (current.members?.find(member => member.convener)?.reason === 'not_found') {
-        setMessage(`Joined ${space}, but the convener’s batch file is missing. Ask the convener to write the file, or use Check file.`);
-      } else {
-        setMessage(`Joined ${space}. Checked the convener’s batch; see its row for the result.`);
+  const join = () => {
+    let joinedSpace: string | undefined;
+    return run(async () => {
+      let space: string;
+      try { space = await call<string>('owner.join', { invite: invite().trim() }); }
+      catch (error) {
+        if (error instanceof Error && error.message === 'no_location') throw new Error('The convener has no web address. Ask them to add one, then join with the invite again.');
+        throw error;
       }
-    }
-    catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      setMessage(reason === 'corrupt_store' ? `Joined ${space}. ${showReason(reason)}` : `Joined ${space}, but fetching its convener’s batch failed because ${joinFetchCauses[reason] ?? 'the file could not be checked'}; use Fetch now on its row to try again.`);
-    }
-  });
+      joinedSpace = space;
+      setInvite('');
+      setMessage(`Joining ${space}. Fetching its convener’s batch.`);
+      try {
+        const current = await fetchMembers(space);
+        if (refused()[space] === 'not_granted') {
+          setMessage(`Joined ${space}, but fetching its convener’s batch needs the permission “Read public files from web locations you explicitly followed”. Grant it, or ask the convener for the batch file and use Check file.`);
+        } else if (!current) {
+          setMessage(`Joined ${space}, but the convener’s batch could not be checked; use Fetch now on its row to try again.`);
+        } else if (current.members?.find(member => member.convener)?.reason === 'not_found') {
+          setMessage(`Joined ${space}, but the convener’s batch file is missing. Ask the convener to write the file, or use Check file.`);
+        } else {
+          setMessage(`Joined ${space}. Checked the convener’s batch; see its row for the result.`);
+        }
+      }
+      catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        setMessage(reason === 'corrupt_store' ? `Joined ${space}. ${showReason(reason)}` : `Joined ${space}, but fetching its convener’s batch failed because ${joinFetchCauses[reason] ?? 'the file could not be checked'}; use Fetch now on its row to try again.`);
+      }
+    }, false, () => joinedSpace);
+  };
   const share = (space: string) => run(async () => { const batch = await call<{ seq: number; written: boolean }>('sharing.share', { space, changes: [] }); setMessage(`Shared batch ${batch.seq}${batch.written ? ' to the picked folder' : '; use Write file again to write the signed batch'}.`); }, true);
   const publish = (space: string) => run(async () => {
     let batch: { seq: number; written: boolean };
