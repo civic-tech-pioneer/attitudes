@@ -731,7 +731,7 @@ snapshot through all retry attempts. A follow change between that snapshot
 and a later attempt can leave a newly untrusted batch accepted; a conflict
 from another state writer must also occur. This is the S514 A1.1 class.
 Known limit S526 A1.2: if `followed-keys.list` repeats a key, author,
-proposed-member and roster-removal checks use its first entry. The provider's
+proposed-member, signer roster filter and roster-removal checks use its first entry. The provider's
 duplicate-key behavior is not specified here.
 Known limit S526 A2.1: refresh's per-member ingest retry does not recheck the
 caller's read grant. The final refresh write rechecks it, and no batch reaches
@@ -748,8 +748,9 @@ the caller during ingest.
   accepted batch bytes for every author and exclude the same authors return
   the same list (F-AGG-1); `sharing.members` names each author's `seq`, and
   two batches with one `seq` but other bytes are S7.
-- `api.get(id)` resolves a shared subject from the held batch of its maker;
-  a subject whose maker has no held batch reads as `none`.
+- `api.get(id)` resolves a shared subject from the held batch of its maker
+  only while that maker is in the current roster and not excluded; otherwise
+  it reads as `none`.
 - `api.history` on a shared space returns the held batches' entries, each
   `current`: older batches are not kept.
 - **Member states.** `shared`: a held batch, confirmed by the last check.
@@ -989,6 +990,7 @@ answers for both; the voice is in that capability's own namespace
 in the space, and it can never be `self`.
 
 - **Caller grants (F-SAF-1).** `logic/src/access.rs`, `logic/src/history.rs`, `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/App.tsx`, and `ui/` hold the declaration, approval, read and write restrictions. A change to these files must retain per identity and per space enforcement.
+  Known limit S533 A2.1: a caller who can read a worklist learns whether its active claim belongs to a live role turn.
 - **Demo replay gate (F-SHW-1).** `logic/src/lib.rs`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, and `tests/fixtures/consumer/` hold the capability's own-item, own-role, enabled-role, no-live-attitude checks and the `recorded` stamp. Owner replay is a separate page-only path.
   The role and both grants are checked before C1 reads the space's log or subjects.
   Not protected R4.5: capability replay needs no demo mark; recorded attitudes remain in aggregates.
@@ -1010,5 +1012,4 @@ in the space, and it can never be `self`.
   Not protected R1.3 (accepted): a person can offer a batch signed by this home's own key before that key appears in the roster (8.4 step 7); the person must hand in their own file.
   Not protected S6: a member's own batches restart at `seq` 1 when its home loses the space's state and its folder; others then hold its older, higher batch as newer. The member offers their last file to recover.
   Not protected S7: an equivocation is found only by a home that saw both batches; homes that saw one count it.
-  Not protected S8 (S397 Q2.1, ST5): an excluded maker's held subjects remain resolvable by `api.get` and subject references; exclusion governs counting of that maker's attitudes only.
 - **Aggregate ownership (F-AGG-4).** `logic/src/access.rs` and `wit/attitudes.wit` hold C1 declaration and per-space approval; `attitudes-agg/`, `scripts/copy-agg.py`, and `tests/fixtures/aggregate/logic/src/attitudes_agg/` hold deterministic evaluation and copy integrity. A capability may use only its approved C1 reads.
