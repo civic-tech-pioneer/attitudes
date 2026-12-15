@@ -4,6 +4,14 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## In flight
 
+### S554: attitudes upkeep (#188, #189, #190)
+Upkeep lane. Sketched 2026-12-15 by Deputy Rock, without a spec-check (upkeep: each item is its issue's own check). Builder Codex, reviewer Claude.
+1. Core first: #189. A bad invite tells the person in plain words what went wrong and what to do next (not the raw `invite invalid`), and join messages name the space by its title instead of repeating the whole invite.
+2. Then #188 (P2.1 a test for the P1.8 fix, P2.2 the two `String(error)` catch handlers through `showReason`, the rest where cheap) and #190: fix the race between a background `reload()` and a join's own member fetch if it is cheap, else record it as a Not protected line in `design/` TECHNICAL (accepted on S545).
+- Touches: attitudes `ui-src/` (SharedSpaces and its tests), `design/` TECHNICAL if #190 is recorded. Interfaces: none changed.
+- Protects: core (#189), else polish.
+- PR body: `Fixes #<n>` for each issue fixed, `Refs #<n>` for one fixed in part.
+
 ## Sketched
 
 ## Done
