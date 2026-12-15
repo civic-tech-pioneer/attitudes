@@ -344,15 +344,6 @@ def main():
             failed_item = mcp(preview, 'role-item', {'space': SPACE})
             assert mcp(preview, 'role-turn', {'space': SPACE, 'item': failed_item}) == 'error:failed'  # F-WRK-4
             assert all(claim['item'] != failed_item for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
-            # S540 AC1 / F-WRK-4: completed turns free their sessions.
-            page(preview, 'agent', 'script.install', {'profile': CASSETTE['profile'],
-                 'subject': subject, 'answer': answer, 'failed': False})
-            for attempt in range(70):
-                cap_item = mcp(preview, 'role-item', {'space': SPACE})
-                call = 'role-turn-detailed' if attempt % 2 else 'role-turn'
-                result = mcp(preview, call, {'space': SPACE, 'item': cap_item})
-                assert result and not result.startswith('error:'), (attempt, result)
-                assert mcp(preview, 'role-current', {'space': SPACE, 'item': cap_item})[0]['source'].startswith('session:')
             # S540 AC2 / F-WRK-4: the fixture polls 64 held role turns
             # inside one call, then checks the 65th against the live cap.
             page(preview, 'agent', 'script.hold', {'profile': CASSETTE['profile'], 'subject': subject})
@@ -366,6 +357,15 @@ def main():
             after_held = mcp(preview, 'role-item', {'space': SPACE})
             resumed = mcp(preview, 'role-turn-detailed', {'space': SPACE, 'item': after_held})
             assert resumed and not resumed.startswith('error:'), resumed
+            # S540 AC1 / F-WRK-4: completed turns free their sessions.
+            page(preview, 'agent', 'script.install', {'profile': CASSETTE['profile'],
+                 'subject': subject, 'answer': answer, 'failed': False})
+            for attempt in range(70):
+                cap_item = mcp(preview, 'role-item', {'space': SPACE})
+                call = 'role-turn-detailed' if attempt % 2 else 'role-turn'
+                result = mcp(preview, call, {'space': SPACE, 'item': cap_item})
+                assert result and not result.startswith('error:'), (attempt, result)
+                assert mcp(preview, 'role-current', {'space': SPACE, 'item': cap_item})[0]['source'].startswith('session:')
             # S545 AC1 / F-WRK-4: failed C5 turns return no session id to
             # attitudes, yet an ordinary turn after 64 failures still fits.
             page(preview, 'agent', 'script.install', {'profile': CASSETTE['profile'],
