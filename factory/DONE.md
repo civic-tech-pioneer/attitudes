@@ -413,3 +413,14 @@ Outcomes:
 - Touches: `logic/src/` (role turn path), `tests/` (role_mock.py and the S533 AC2 test), `design/TECHNICAL.md` sections 5, 8.4, 8.5 (if the spec-structure draft #162 merges first, edit each section where it then lives; #162 is a draft waiting on the human and rebases on this slice).
 - Protects: *core*. PR body: `Fixes #179`, `Fixes #176`, `Refs` the ledger part. #163 (F-WRK-2) stays open: no capability worklist read exists (S529).
 - Done 2026-12-15 (PR #181, squash-merged by hand by Deputy Rock; builder Codex, reviewer Claude, 2 rounds: r1 1/2, r2 0/4; adversary HELD, user-sim REJECTED once on A2.1 (accepted); ~4 h in flight). A capability runs any number of agent role turns in sequence: attitudes frees each finished role session, so only turns in flight hold slots of the session cap.
+
+### S545: attitudes upkeep: session cleanup at the cap, the join messages, and F-WRK pins (#183, #182, #178, #177, #163)
+Upkeep lane for attitudes. Sketched 2026-12-15 by Deputy Rock, without a spec-check (upkeep). Builder Codex, reviewer Claude; the adversary runs only if the diff touches a boundary file in `factory/config.toml`.
+
+1. #183: the full-live-set check before session cleanup counts only the other live turns (`> 64`), and design/store/TECHNICAL.md says "fewer than 64 other C1 turns"; a test pins the edge.
+2. #182: the failed-turns regression test runs inside `role_mock.py`'s preview; the separate file and its `check.sh` line are gone, and the gate is about 76 s shorter.
+3. #178, #177: the join's status messages and its refresh read behave and are tested as the issues say.
+4. #163: a test names F-WRK-4 and checks it against its current words; F-WRK-2 is reported on the issue as not built (no capability worklist read exists, S529), so the issue stays open with `Refs`.
+- Touches: `logic/src/lib.rs` (the cap check), `tests/` (role_mock.py, the join tests), `check.sh`, the page's join code, `design/store/TECHNICAL.md`. Interfaces: none changed.
+- Protects: *core* (#163), *polish* (#183 #182 #178 #177). PR body: `Fixes` for each issue fully done, `Refs #163`.
+- Done 2026-12-15 (PR #186, eb6d8d64, merged by Deputy Paper; builder Codex, reviewer Claude, 2 rounds: r1 1/8, r2 0/5; adversary HELD, user-sim ACCEPTED). A join that meets a corrupt store still says it joined; Fixes #177 #178 #182 #183, Refs #163. Polish #188 #189; accepted A2.1 -> #190.
