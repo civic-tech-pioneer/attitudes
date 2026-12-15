@@ -203,6 +203,7 @@ same checks from step 1. Each candidate, in this order:
    (`not_followed`), not marked `compromised` there (`compromised`); its
    key for step 6 is that followed key. A member someone unfollowed is
    refused here, fetched or offered, and its held batch stays as it was.
+   A compromised author is refused before signature verification, so even an unsigned offered file naming that already compromised author returns `compromised`; the exclusion comes from the followed-key flag, not from the offered file. (#176)
 6. The signature verifies, strictly, over the log 4.4 message built from
    the envelope's asker, the purpose `attitudes/space-batch/1` and the
    payload, under the author's key (`bad_signature`). Attitudes verifies in
@@ -238,6 +239,8 @@ caller's read grant. The final refresh write rechecks it, and no batch reaches
 the caller during ingest.
 
 ### 8.5 Reads
+
+Not protected A1.1 (#176): if this home's own key leaves the roster or becomes excluded, `api.get` no longer reads its own shared subjects by id. This follows the current-roster rule below.
 
 - `api.current(space, kinds, subjects?)` on a shared space returns the
   attitudes of every counted member's held batch, its own included, and

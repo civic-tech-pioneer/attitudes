@@ -7,6 +7,7 @@ interface probe {
   role-item: async func(space: string) -> string;
   role-turn: async func(space: string, item: string) -> string;
   role-turn-detailed: async func(space: string, item: string) -> string;
+  role-cap-held: async func(space: string) -> string;
   // S500 probe: first observes the claim, then drops the pending imported call.
   turn-dropped: async func(space: string, item: string) -> string;
   role-current: async func(space: string, item: string) -> string;
