@@ -344,21 +344,23 @@ def main():
             failed_item = mcp(preview, 'role-item', {'space': SPACE})
             assert mcp(preview, 'role-turn', {'space': SPACE, 'item': failed_item}) == 'error:failed'  # F-WRK-4
             assert all(claim['item'] != failed_item for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
-            # S533 AC2 / F-WRK-4: only C5's owner session cap becomes the
-            # distinct C1 case. Earlier ordinary turns filled the same owner.
+            # S540 AC1 / F-WRK-4: completed turns free their sessions.
             page(preview, 'agent', 'script.install', {'profile': CASSETTE['profile'],
                  'subject': subject, 'answer': answer, 'failed': False})
-            for attempt in range(64):
+            for attempt in range(70):
                 cap_item = mcp(preview, 'role-item', {'space': SPACE})
-                result = mcp(preview, 'role-turn-detailed', {'space': SPACE, 'item': cap_item})
-                if result == 'error:session-limit':
-                    assert attempt > 0, 'cap arrived before filling sessions'
-                    assert all(claim['item'] != cap_item for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
-                    assert mcp(preview, 'role-turn', {'space': SPACE, 'item': cap_item}) == 'error:unavailable'
-                    break
+                call = 'role-turn-detailed' if attempt % 2 else 'role-turn'
+                result = mcp(preview, call, {'space': SPACE, 'item': cap_item})
                 assert result and not result.startswith('error:'), (attempt, result)
-            else:
-                raise AssertionError('C5 did not report the owner session cap')
+                assert mcp(preview, 'role-current', {'space': SPACE, 'item': cap_item})[0]['source'].startswith('session:')
+            # S540 AC2 / F-WRK-4: the fixture polls 64 held role turns
+            # inside one call, then checks the 65th against the live cap.
+            page(preview, 'agent', 'script.hold', {'profile': CASSETTE['profile'], 'subject': subject})
+            try:
+                cap_result = mcp(preview, 'role-cap-held', {'space': SPACE})
+                assert cap_result == 'session-limit', cap_result
+            finally:
+                page(preview, 'agent', 'script.release', {'profile': CASSETTE['profile'], 'subject': subject})
             print('role mock: recorded cassette and one-call C5 turn passed')
         finally:
             if preview is not None:

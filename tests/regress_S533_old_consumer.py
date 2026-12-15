@@ -35,12 +35,14 @@ def main():
         old_wit = remove_once(old_wit, '  role-turn-detailed: async func(space: string, name: string, item: string, ttl: u64) -> result<string, role-failure-detailed>;\n')
         wit.write_text(old_wit)
         world = old / 'wit/world.wit'
-        world.write_text(remove_once(world.read_text(), '  role-turn-detailed: async func(space: string, item: string) -> string;\n'))
+        old_world = remove_once(world.read_text(), '  role-turn-detailed: async func(space: string, item: string) -> string;\n')
+        world.write_text(remove_once(old_world, '  role-cap-held: async func(space: string) -> string;\n'))
         lib = old / 'logic/src/lib.rs'
         old_lib = lib.read_text()
         assert old_lib.count('host_api::RoleFailureDetailed::Failed => "failed",') == 1
         old_lib = remove_function(old_lib, '    pub async fn role_turn_detailed(')
         old_lib = remove_function(old_lib, '    async fn role_turn_detailed(')
+        old_lib = remove_function(old_lib, '    async fn role_cap_held(')
         assert 'role_turn_detailed' not in old_lib and 'RoleFailureDetailed' not in old_lib
         lib.write_text(old_lib)
         rm.ROLE = old

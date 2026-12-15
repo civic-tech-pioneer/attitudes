@@ -250,6 +250,42 @@ impl Guest for Probe {
             })
     }
 
+    async fn role_cap_held(space: String) -> String {
+        // S540 AC2 / F-WRK-4: one tool call holds 64 imported turns while
+        // awaiting the 65th, beyond the MCP gateway's 32-call limit.
+        let mut items = Vec::new();
+        for _ in 0..65 {
+            let Ok(item) =
+                api::subject(&space, ITEM, "Fixture role item", "Rate this fixture.", &[]).await
+            else {
+                return "item-failed".into();
+            };
+            items.push(item);
+        }
+        let mut turns: Vec<_> = items
+            .iter()
+            .map(|item| Box::pin(api::role_turn_detailed(&space, "rater", item, 60_000)))
+            .collect();
+        std::future::poll_fn(|cx| {
+            for turn in turns.iter_mut().take(64) {
+                if let std::task::Poll::Ready(done) = turn.as_mut().poll(cx) {
+                    return std::task::Poll::Ready(match done {
+                        Err(host_api::RoleFailureDetailed::SessionLimit) => "session-limit".into(),
+                        other => format!("early-completion:{other:?}"),
+                    });
+                }
+            }
+            match turns[64].as_mut().poll(cx) {
+                std::task::Poll::Ready(Err(host_api::RoleFailureDetailed::SessionLimit)) => {
+                    std::task::Poll::Ready("session-limit".into())
+                }
+                std::task::Poll::Ready(_) => std::task::Poll::Ready("wrong-result".into()),
+                std::task::Poll::Pending => std::task::Poll::Pending,
+            }
+        })
+        .await
+    }
+
     async fn turn_dropped(space: String, item: String) -> String {
         // S500 AC1 / F-AGT-1: the consumer drops a pending imported call.
         let mut turn = Box::pin(api::role_turn(&space, "rater", &item, 60_000));

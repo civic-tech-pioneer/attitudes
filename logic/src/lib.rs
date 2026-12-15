@@ -1875,6 +1875,11 @@ impl api::Guest for Mod {
             host_caller::cancelled,
         )
         .await;
+        // C5 keeps answered sessions until their owner deletes them. Cleanup is
+        // best effort: the answer and any attitude id must keep their meaning.
+        if let Some(Ok(ref completed)) = answer {
+            let _ = sessions::delete(completed.session.clone()).await;
+        }
         with_live_role_answer(answer, |answer| async {
             let result: Result<(String, Data), RoleFailure> = match answer {
                 Ok(answer) => (|| {
