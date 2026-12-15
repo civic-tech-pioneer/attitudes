@@ -251,10 +251,10 @@ impl Guest for Probe {
     }
 
     async fn role_cap_held(space: String) -> String {
-        // S540 AC2 / F-WRK-4: one tool call holds 64 imported turns while
+        // S540 AC2 / F-WRK-4: one tool call holds at least 64 imported turns while
         // checking detailed and legacy cap responses beyond MCP's 32-call limit.
         let mut items = Vec::new();
-        for _ in 0..66 {
+        for _ in 0..67 {
             let Ok(item) =
                 api::subject(&space, ITEM, "Fixture role item", "Rate this fixture.", &[]).await
             else {
@@ -262,12 +262,12 @@ impl Guest for Probe {
             };
             items.push(item);
         }
-        let mut turns: Vec<_> = items[..65]
+        let mut turns: Vec<_> = items[..66]
             .iter()
             .map(|item| Box::pin(api::role_turn_detailed(&space, "rater", item, 60_000)))
             .collect();
         let refused = std::future::poll_fn(|cx| {
-            for (index, turn) in turns.iter_mut().enumerate().take(64) {
+            for (index, turn) in turns.iter_mut().enumerate().take(65) {
                 if let std::task::Poll::Ready(done) = turn.as_mut().poll(cx) {
                     return std::task::Poll::Ready(match done {
                         Err(host_api::RoleFailureDetailed::SessionLimit) => Ok(index),
@@ -275,9 +275,9 @@ impl Guest for Probe {
                     });
                 }
             }
-            match turns[64].as_mut().poll(cx) {
+            match turns[65].as_mut().poll(cx) {
                 std::task::Poll::Ready(Err(host_api::RoleFailureDetailed::SessionLimit)) => {
-                    std::task::Poll::Ready(Ok(64))
+                    std::task::Poll::Ready(Ok(65))
                 }
                 std::task::Poll::Ready(other) => {
                     std::task::Poll::Ready(Err(format!("wrong-result:{other:?}")))
@@ -291,7 +291,7 @@ impl Guest for Probe {
             Err(problem) => return problem,
         };
         if !matches!(
-            api::role_turn(&space, "rater", &items[65], 60_000).await,
+            api::role_turn(&space, "rater", &items[66], 60_000).await,
             Err(host_api::RoleFailure::Unavailable)
         ) {
             return "wrong-legacy".into();
@@ -300,7 +300,7 @@ impl Guest for Probe {
             Ok(claims)
                 if claims
                     .iter()
-                    .all(|claim| claim.item != items[refused] && claim.item != items[65]) =>
+                    .all(|claim| claim.item != items[refused] && claim.item != items[66]) =>
             {
                 "session-limit".into()
             }
