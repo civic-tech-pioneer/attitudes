@@ -1640,37 +1640,56 @@ fn visible(data: &Data, identity: &str, space: &str, entry: &Data) -> bool {
         })
 }
 
+/// Finds a subject only in a held batch whose maker still counts in this space (8.5).
+fn shared_subject_for(
+    data: &Data,
+    id: &str,
+    kind: &str,
+    maker: &str,
+    held: &dyn Fn(&str, &str) -> Result<Option<sharing::Batch>, String>,
+) -> Result<Option<(String, sharing::Subject)>, String> {
+    let Some(spaces) = data["shared_spaces"].as_object() else {
+        return Ok(None);
+    };
+    for space in spaces.keys() {
+        if !shared_maker_visible(&data["shared_spaces"][space], maker) {
+            continue;
+        }
+        if let Some(batch) = held(space, maker)?
+            && let Some(subject) = batch
+                .subjects
+                .into_iter()
+                .find(|subject| subject.id == id && subject.kind == kind)
+        {
+            return Ok(Some((space.clone(), subject)));
+        }
+    }
+    Ok(None)
+}
+
 fn get_subject(id: String) -> Result<Option<api::SubjectRecord>, String> {
     if let Some((kind, suffix)) = id.rsplit_once(':')
         && let Some((maker, _)) = suffix.split_once('.')
     {
         let data = load()?;
-        if let Some(spaces) = data["shared_spaces"].as_object() {
-            for space in spaces.keys() {
-                if !shared_maker_visible(&data["shared_spaces"][space], maker) {
-                    continue;
-                }
-                if let Some((batch, _)) = held_file(space, maker)?
-                    && let Some(subject) = batch
-                        .subjects
-                        .iter()
-                        .find(|subject| subject.id == id && subject.kind == kind)
-                {
-                    authorize(space, std::slice::from_ref(&subject.kind), false)?;
-                    return Ok(Some(api::SubjectRecord {
-                        id: subject.id.clone(),
-                        space: space.clone(),
-                        kind: subject.kind.clone(),
-                        title: subject.title.clone(),
-                        body: subject.body.clone(),
-                        refs: subject.refs.clone(),
-                        origin: api::Origin {
-                            capability: subject.capability.clone(),
-                            space: space.clone(),
-                        },
-                    }));
-                }
-            }
+        if let Some((space, subject)) =
+            shared_subject_for(&data, &id, kind, maker, &|space, key| {
+                Ok(held_file(space, key)?.map(|(batch, _)| batch))
+            })?
+        {
+            authorize(&space, std::slice::from_ref(&subject.kind), false)?;
+            return Ok(Some(api::SubjectRecord {
+                id: subject.id,
+                space: space.clone(),
+                kind: subject.kind,
+                title: subject.title,
+                body: subject.body,
+                refs: subject.refs,
+                origin: api::Origin {
+                    capability: subject.capability,
+                    space,
+                },
+            }));
         }
         if sharing::decode_key(maker).is_ok() {
             return Ok(None);
@@ -3120,22 +3139,35 @@ mod tests {
         let data = json!({"shared_spaces":{space:meta}});
         let held = |space: &str, maker: &str| {
             let subject = sharing::Subject {
-                id: format!("{kind}:{maker}.1"), kind: kind.into(), title: maker.into(),
-                body: String::new(), refs: vec![], capability: "local/rating".into(),
+                id: format!("{kind}:{maker}.1"),
+                kind: kind.into(),
+                title: maker.into(),
+                body: String::new(),
+                refs: vec![],
+                capability: "local/rating".into(),
             };
             Ok(Some(sharing::Batch {
-                space: space.into(), author: maker.into(), seq: 1, roster: None,
-                subjects: vec![subject], attitudes: vec![],
+                space: space.into(),
+                author: maker.into(),
+                seq: 1,
+                roster: None,
+                subjects: vec![subject],
+                attitudes: vec![],
             }))
         };
         for maker in ["bob", "cleo"] {
             let id = format!("{kind}:{maker}.1");
-            assert!(shared_subject_for(&data, &id, kind, maker, &held).unwrap().is_none());
+            assert!(
+                shared_subject_for(&data, &id, kind, maker, &held)
+                    .unwrap()
+                    .is_none()
+            );
         }
         for maker in ["dan", "alice"] {
             let id = format!("{kind}:{maker}.1");
             let (found_space, subject) = shared_subject_for(&data, &id, kind, maker, &held)
-                .unwrap().expect("visible maker's subject");
+                .unwrap()
+                .expect("visible maker's subject");
             assert_eq!(found_space, space);
             assert_eq!(subject.id, id);
         }
