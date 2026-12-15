@@ -1641,12 +1641,14 @@ fn visible(data: &Data, identity: &str, space: &str, entry: &Data) -> bool {
 }
 
 /// Finds a subject only in a held batch whose maker still counts in this space (8.5).
+type SharedBatchReader<'a> = dyn Fn(&str, &str) -> Result<Option<sharing::Batch>, String> + 'a;
+
 fn shared_subject_for(
     data: &Data,
     id: &str,
     kind: &str,
     maker: &str,
-    held: &dyn Fn(&str, &str) -> Result<Option<sharing::Batch>, String>,
+    held: &SharedBatchReader<'_>,
 ) -> Result<Option<(String, sharing::Subject)>, String> {
     let Some(spaces) = data["shared_spaces"].as_object() else {
         return Ok(None);
