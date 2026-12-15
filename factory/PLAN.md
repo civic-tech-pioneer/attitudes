@@ -4,11 +4,22 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## In flight
 
+### S545: attitudes upkeep: session cleanup at the cap, the join messages, and F-WRK pins (#183, #182, #178, #177, #163)
+Upkeep lane for attitudes. Sketched 2026-12-15 by Deputy Rock, without a spec-check (upkeep). Builder Codex, reviewer Claude; the adversary runs only if the diff touches a boundary file in `factory/config.toml`.
+
+1. #183: the full-live-set check before session cleanup counts only the other live turns (`> 64`), and design/store/TECHNICAL.md says "fewer than 64 other C1 turns"; a test pins the edge.
+2. #182: the failed-turns regression test runs inside `role_mock.py`'s preview; the separate file and its `check.sh` line are gone, and the gate is about 76 s shorter.
+3. #178, #177: the join's status messages and its refresh read behave and are tested as the issues say.
+4. #163: a test names F-WRK-4 and checks it against its current words; F-WRK-2 is reported on the issue as not built (no capability worklist read exists, S529), so the issue stays open with `Refs`.
+- Touches: `logic/src/lib.rs` (the cap check), `tests/` (role_mock.py, the join tests), `check.sh`, the page's join code, `design/store/TECHNICAL.md`. Interfaces: none changed.
+- Protects: *core* (#163), *polish* (#183 #182 #178 #177). PR body: `Fixes` for each issue fully done, `Refs #163`.
+
 ## Sketched
 
 ## Done
 
 ## Deputy decisions
+- 2026-12-15 (Deputy Rock) S545 sketched as attitudes upkeep without a spec-check. Undo: cheap.
 - 2026-12-15 (Deputy Rock) S540 merged on r2 approve (r1 1/2, r2 0/4; adversary HELD; user-sim REJECTED 1 = A2.1). Accepted A2.1 (a >64 concurrent burst after dropped turns can be refused below the cap: three unusual events, class of the recorded "failed list or delete can leave the cap full"), A2.2 (tight C5 `list` polling up to 3 s at a cap held by running sessions; a granted capability's own calls), A2.3 (cleanup assumes C5 reports a role turn `idle` only once its answer is ready; raised with agentic-harness). Lines in design/store/TECHNICAL.md.
 - 2026-12-15 (Deputy Scissors) attitudes#179 settled by decompose (ledger D-AF5s): the caller frees role sessions through C5's existing `delete` rather than the kernel freeing them (that would break agentic-harness AGT-F-13). S540 carries it; handed out ahead of the spec-structure draft #162.
 - 2026-12-14 (Deputy Rock) #146 ruled a fix (S529 outcome 1): no vision or spec line accepts a compromised member receiving later batches, and the spec already refuses compromised members at proposal and excludes them on read. S529 sketched without its own spec-check (upkeep).
