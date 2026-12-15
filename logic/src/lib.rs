@@ -1473,20 +1473,26 @@ fn release_role_claim_with(
     Err("state_conflict".into())
 }
 
-async fn role_answer_live<Turn, Cancel, IsCancelled>(
+async fn role_answer_live<Turn, Cancel, IsCancelled, Delete, DeleteFuture>(
     turn: Turn,
     cancel: Cancel,
     is_cancelled: IsCancelled,
+    delete: Delete,
 ) -> Option<Result<sessions::RoleAnswer, RoleFailure>>
 where
     Turn: std::future::Future<Output = Result<sessions::RoleAnswer, sessions::RoleError>>,
     Cancel: std::future::Future<Output = ()>,
     IsCancelled: Fn() -> bool,
+    Delete: FnOnce(String) -> DeleteFuture,
+    DeleteFuture: std::future::Future<Output = ()>,
 {
     if is_cancelled() {
         return None;
     }
     let answer = role_answer_or_cancel(turn, cancel).await;
+    if let Ok(ref completed) = answer {
+        delete(completed.session.clone()).await;
+    }
     if is_cancelled() {
         return None;
     }
@@ -1873,13 +1879,13 @@ impl api::Guest for Mod {
             sessions::role_turn(key.clone(), profile, ask),
             host_caller::on_cancel(),
             host_caller::cancelled,
+            |session| async move {
+                // C5 keeps answered sessions until their owner deletes them.
+                // Failure cannot change the answer or the attitude id.
+                let _ = sessions::delete(session).await;
+            },
         )
         .await;
-        // C5 keeps answered sessions until their owner deletes them. Cleanup is
-        // best effort: the answer and any attitude id must keep their meaning.
-        if let Some(Ok(ref completed)) = answer {
-            let _ = sessions::delete(completed.session.clone()).await;
-        }
         with_live_role_answer(answer, |answer| async {
             let result: Result<(String, Data), RoleFailure> = match answer {
                 Ok(answer) => (|| {
@@ -4362,6 +4368,7 @@ mod tests {
             std::future::pending::<Result<sessions::RoleAnswer, sessions::RoleError>>(),
             std::future::pending(),
             || true,
+            |_| async {},
         ));
         assert!(first.is_none());
         let checks = Cell::new(0);
@@ -4372,6 +4379,7 @@ mod tests {
                 checks.set(checks.get() + 1);
                 checks.get() == 2
             },
+            |_| async {},
         ));
         assert_eq!(checks.get(), 2);
         assert!(second.is_none());
@@ -4379,8 +4387,34 @@ mod tests {
             async { Err(sessions::RoleError::Refused("no".into())) },
             std::future::pending(),
             || false,
+            |_| async {},
         ));
         assert!(matches!(refusal, Some(Err(RoleFailure::Refused))));
+        // S540 AC3 / F-WRK-4: even cancellation in the post-answer
+        // window frees the returned C5 session before finalization is skipped.
+        let deleted = Cell::new(false);
+        let deleted_ref = &deleted;
+        let checks = Cell::new(0);
+        let completed = futures::executor::block_on(role_answer_live(
+            async {
+                Ok(sessions::RoleAnswer {
+                    session: "mock-answered".into(),
+                    turn: 1,
+                    answer: "ready".into(),
+                })
+            },
+            std::future::pending(),
+            || {
+                checks.set(checks.get() + 1);
+                checks.get() == 2
+            },
+            |session| async move {
+                assert_eq!(session, "mock-answered");
+                deleted_ref.set(true);
+            },
+        ));
+        assert!(completed.is_none());
+        assert!(deleted.get());
     }
 
     #[test]
