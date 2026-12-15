@@ -38,7 +38,7 @@ def main():
         world.write_text(remove_once(world.read_text(), '  role-turn-detailed: async func(space: string, item: string) -> string;\n'))
         lib = old / 'logic/src/lib.rs'
         old_lib = lib.read_text()
-        assert old_lib.count('_ => "failed",') == 1
+        assert old_lib.count('host_api::RoleFailureDetailed::Failed => "failed",') == 1
         old_lib = remove_function(old_lib, '    pub async fn role_turn_detailed(')
         old_lib = remove_function(old_lib, '    async fn role_turn_detailed(')
         assert 'role_turn_detailed' not in old_lib and 'RoleFailureDetailed' not in old_lib

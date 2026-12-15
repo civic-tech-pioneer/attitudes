@@ -244,7 +244,7 @@ impl Guest for Probe {
                         host_api::RoleFailureDetailed::Unavailable => "unavailable",
                         host_api::RoleFailureDetailed::ClaimHeld => "claim-held",
                         host_api::RoleFailureDetailed::SessionLimit => "session-limit",
-                        _ => "failed",
+                        host_api::RoleFailureDetailed::Failed => "failed",
                     }
                 )
             })

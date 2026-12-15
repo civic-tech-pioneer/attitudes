@@ -268,8 +268,8 @@ def main():
             person_item = mcp(preview, 'role-item', {'space': SPACE})
             page(preview, 'attitudes', 'api.claim', {'space': SPACE, 'worklist': WORK,
                  'item': person_item, 'ttl': 60_000})
-            # S536 AC1 / F-WRK-2 / F-WRK-3: a person and role take the same
-            # worklist item through C1; the person's claim blocks the role.
+            # S536 AC1 / F-WRK-3; F-WRK-2 partial (claim store only): a person
+            # and role use the same C1 worklist kind; the person's claim blocks the role.
             assert mcp(preview, 'role-turn', {'space': SPACE, 'item': person_item}) == 'error:refused'
             page(preview, 'agent', 'script.hold', {'profile': CASSETTE['profile'], 'subject': subject})
             with ThreadPoolExecutor(max_workers=1) as pool:
@@ -281,7 +281,7 @@ def main():
                             break
                         time.sleep(0.05)
                     assert any(claim['item'] == item for claim in claims), claims
-                    assert next(claim for claim in claims if claim['item'] == item)['worklist'] == WORK  # S536 AC1 / F-WRK-2
+                    assert next(claim for claim in claims if claim['item'] == item)['worklist'] == WORK  # S536 AC1 / F-WRK-2 partial: claim store only
                     assert page(preview, 'attitudes', 'api.claim', {'space': SPACE, 'worklist': WORK,
                         'item': item, 'ttl': 60_000}, expect_error=True) == 'already_claimed'
                     assert mcp(preview, 'role-turn-detailed', {'space': SPACE, 'item': item}) == 'error:claim-held'  # S533 AC1 / F-WRK-3 / F-WRK-4

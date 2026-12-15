@@ -43,7 +43,7 @@ const reasons: Record<string, string> = {
 const showReason = (reason?: string, own = false) => reason === 'batch_too_large' && own ? 'The batch file is too large to share' : reason ? (reasons[reason] ?? reason.replaceAll('_', ' ')) : '';
 const joinFetchCauses: Record<string, string> = {
   state_unavailable: 'this home could not save the latest shared state',
-  unavailable: 'your watane app could not say whom you follow',
+  followed_unavailable: 'your watane app could not say whom you follow',
 };
 /** S406: while watane refuses the fetch (`not_granted`, TECHNICAL 8.4, 8.5), every other member shows that reason; nothing is stored. */
 const shown = (member: Member, refused?: string): Member => !refused || member['this-home'] || member.state === 'excluded' ? member
@@ -62,10 +62,11 @@ export default function SharedSpaces(props: { changed?: number }) {
   const [refused, setRefused] = createSignal<Record<string, string>>({});
   /** Fetches a space's members; a whole-call `not_granted` from watane is kept for display (TECHNICAL 8.4). */
   const fetchMembers = async (space: string) => {
-    try { await call('sharing.refresh', { space }); setRefused(({ [space]: _, ...rest }) => rest); }
+    try { const current = await call<SpaceInfo>('sharing.refresh', { space }); setRefused(({ [space]: _, ...rest }) => rest); return current; }
     catch (error) {
       if (error instanceof Error && error.message === 'not_granted') setRefused(current => ({ ...current, [space]: 'not_granted' }));
       else throw error;
+      return undefined;
     }
   };
 
@@ -116,9 +117,8 @@ export default function SharedSpaces(props: { changed?: number }) {
     setInvite('');
     setMessage(`Joining ${space}. Fetching its convener’s batch.`);
     try {
-      await fetchMembers(space);
-      const current = await call<SpaceInfo>('sharing.members', { space });
-      if (current.members.find(member => member.convener)?.reason === 'not_found') {
+      const current = await fetchMembers(space);
+      if (current?.members?.find(member => member.convener)?.reason === 'not_found') {
         setMessage(`Joined ${space}, but the convener’s batch file is missing. Ask the convener to write the file, or use Check file.`);
       }
     }
