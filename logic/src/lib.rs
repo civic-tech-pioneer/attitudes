@@ -245,6 +245,15 @@ fn shared_readable_for(data: &Data, space: &str, identity: &str) -> Result<(), S
     Ok(())
 }
 
+/// A held batch may supply subjects only while its maker still counts in the space (8.5).
+fn shared_maker_visible(meta: &Data, maker: &str) -> bool {
+    (meta["convener"] == maker
+        || meta["members"]
+            .as_array()
+            .is_some_and(|members| members.iter().any(|key| key == maker)))
+        && meta["last_check"][maker]["state"] != "excluded"
+}
+
 fn seen_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1631,34 +1640,58 @@ fn visible(data: &Data, identity: &str, space: &str, entry: &Data) -> bool {
         })
 }
 
+/// Finds a subject only in a held batch whose maker still counts in this space (8.5).
+type SharedBatchReader<'a> = dyn Fn(&str, &str) -> Result<Option<sharing::Batch>, String> + 'a;
+
+fn shared_subject_for(
+    data: &Data,
+    id: &str,
+    kind: &str,
+    maker: &str,
+    held: &SharedBatchReader<'_>,
+) -> Result<Option<(String, sharing::Subject)>, String> {
+    let Some(spaces) = data["shared_spaces"].as_object() else {
+        return Ok(None);
+    };
+    for space in spaces.keys() {
+        if !shared_maker_visible(&data["shared_spaces"][space], maker) {
+            continue;
+        }
+        if let Some(batch) = held(space, maker)?
+            && let Some(subject) = batch
+                .subjects
+                .into_iter()
+                .find(|subject| subject.id == id && subject.kind == kind)
+        {
+            return Ok(Some((space.clone(), subject)));
+        }
+    }
+    Ok(None)
+}
+
 fn get_subject(id: String) -> Result<Option<api::SubjectRecord>, String> {
     if let Some((kind, suffix)) = id.rsplit_once(':')
         && let Some((maker, _)) = suffix.split_once('.')
     {
         let data = load()?;
-        if let Some(spaces) = data["shared_spaces"].as_object() {
-            for space in spaces.keys() {
-                if let Some((batch, _)) = held_file(space, maker)?
-                    && let Some(subject) = batch
-                        .subjects
-                        .iter()
-                        .find(|subject| subject.id == id && subject.kind == kind)
-                {
-                    authorize(space, std::slice::from_ref(&subject.kind), false)?;
-                    return Ok(Some(api::SubjectRecord {
-                        id: subject.id.clone(),
-                        space: space.clone(),
-                        kind: subject.kind.clone(),
-                        title: subject.title.clone(),
-                        body: subject.body.clone(),
-                        refs: subject.refs.clone(),
-                        origin: api::Origin {
-                            capability: subject.capability.clone(),
-                            space: space.clone(),
-                        },
-                    }));
-                }
-            }
+        if let Some((space, subject)) =
+            shared_subject_for(&data, &id, kind, maker, &|space, key| {
+                Ok(held_file(space, key)?.map(|(batch, _)| batch))
+            })?
+        {
+            authorize(&space, std::slice::from_ref(&subject.kind), false)?;
+            return Ok(Some(api::SubjectRecord {
+                id: subject.id,
+                space: space.clone(),
+                kind: subject.kind,
+                title: subject.title,
+                body: subject.body,
+                refs: subject.refs,
+                origin: api::Origin {
+                    capability: subject.capability,
+                    space,
+                },
+            }));
         }
         if sharing::decode_key(maker).is_ok() {
             return Ok(None);
@@ -2373,7 +2406,8 @@ impl owner::Guest for Mod {
             return Err("not_convener".into());
         }
         let (previous, _) = held_file(&space, own)?.ok_or("not_shared")?;
-        let mut roster = access_list_or_empty(&meta["members"])?;
+        let (title, earlier) = previous.roster.as_ref().ok_or("corrupt_store")?;
+        let mut roster = earlier.clone();
         let followed = followed_list()?;
         let proposed_members = members.clone();
         validate_proposed_members(&proposed_members, &followed)?;
@@ -2390,10 +2424,7 @@ impl owner::Guest for Mod {
             space: space.clone(),
             author: own.into(),
             seq: previous.seq.checked_add(1).ok_or("form")?,
-            roster: Some((
-                meta["title"].as_str().ok_or("corrupt_store")?.into(),
-                roster.clone(),
-            )),
+            roster: Some((title.clone(), roster.clone())),
             subjects: previous.subjects,
             attitudes: previous.attitudes,
         };
@@ -2773,10 +2804,12 @@ fn retained_outside_scope(
 
 fn share_roster(
     previous: Option<&sharing::Batch>,
-    followed: Option<&[followed_keys::FollowedKey]>,
-) -> Option<(String, Vec<String>)> {
-    let (title, members) = previous?.roster.as_ref()?;
-    Some((title.clone(), safe_roster(members, followed?)))
+    followed: &dyn Fn() -> Result<Vec<followed_keys::FollowedKey>, String>,
+) -> Result<Option<(String, Vec<String>)>, String> {
+    let Some((title, members)) = previous.and_then(|batch| batch.roster.as_ref()) else {
+        return Ok(None);
+    };
+    Ok(Some((title.clone(), safe_roster(members, &followed()?))))
 }
 
 impl sharing_api::Guest for Mod {
@@ -2959,15 +2992,7 @@ impl sharing_api::Guest for Mod {
         let next_seq = previous
             .as_ref()
             .map_or(Ok(1), |batch| batch.seq.checked_add(1).ok_or("form"))?;
-        let followed = if previous
-            .as_ref()
-            .is_some_and(|batch| batch.roster.is_some())
-        {
-            Some(followed_list()?)
-        } else {
-            None
-        };
-        let roster = share_roster(previous.as_ref(), followed.as_deref());
+        let roster = share_roster(previous.as_ref(), &followed_list)?;
         let batch = sharing::Batch {
             space: space.clone(),
             author: own.clone(),
@@ -3069,14 +3094,19 @@ mod tests {
             attitudes: vec![],
         };
         assert_eq!(
-            share_roster(Some(&previous), Some(&followed)),
-            Some(("Q1".into(), vec!["cleo".into()])),
+            share_roster(Some(&previous), &|| Ok(followed.clone())),
+            Ok(Some(("Q1".into(), vec!["cleo".into()]))),
         );
         let member = sharing::Batch {
             roster: None,
             ..previous
         };
-        assert_eq!(share_roster(Some(&member), None), None);
+        assert_eq!(
+            share_roster(Some(&member), &|| panic!(
+                "member should not read followed keys"
+            )),
+            Ok(None)
+        );
         let source = include_str!("lib.rs");
         let invite = source
             .split_once("    async fn invite(")
@@ -3092,9 +3122,75 @@ mod tests {
             .split_once("export!(Mod)")
             .expect("share end")
             .0;
+        assert!(invite.contains("let mut roster = earlier.clone()"));
         assert!(invite.contains("safe_roster(&roster, &followed)"));
-        assert!(share.contains("share_roster(previous.as_ref(), followed.as_deref())"));
+        assert!(share.contains("share_roster(previous.as_ref(), &followed_list)?"));
         assert!(share.contains("data[\"shared_spaces\"][&space][\"members\"] = json!(keys)"));
+    }
+
+    #[test]
+    fn s536_ac1_f_shr_6_removed_or_excluded_maker_subject_is_hidden() {
+        let meta = json!({"convener":"alice","members":["cleo","dan"],"last_check":{"cleo":{"state":"excluded"}}});
+        assert!(!shared_maker_visible(&meta, "bob"));
+        assert!(!shared_maker_visible(&meta, "cleo"));
+        assert!(shared_maker_visible(&meta, "dan"));
+        assert!(shared_maker_visible(&meta, "alice"));
+
+        let space = "shared:alice.00112233445566778899aabbccddeeff";
+        let kind = "local/rating#rating.item";
+        let data = json!({"shared_spaces":{space:meta}});
+        let held = |space: &str, maker: &str| {
+            let subject = sharing::Subject {
+                id: format!("{kind}:{maker}.1"),
+                kind: kind.into(),
+                title: maker.into(),
+                body: String::new(),
+                refs: vec![],
+                capability: "local/rating".into(),
+            };
+            Ok(Some(sharing::Batch {
+                space: space.into(),
+                author: maker.into(),
+                seq: 1,
+                roster: None,
+                subjects: vec![subject],
+                attitudes: vec![],
+            }))
+        };
+        for maker in ["bob", "cleo"] {
+            let id = format!("{kind}:{maker}.1");
+            assert!(
+                shared_subject_for(&data, &id, kind, maker, &held)
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        for maker in ["dan", "alice"] {
+            let id = format!("{kind}:{maker}.1");
+            let (found_space, subject) = shared_subject_for(&data, &id, kind, maker, &held)
+                .unwrap()
+                .expect("visible maker's subject");
+            assert_eq!(found_space, space);
+            assert_eq!(subject.id, id);
+        }
+    }
+
+    #[test]
+    fn s536_ac3_f_shr_3_signer_uses_first_followed_entry() {
+        let key = "bob".to_string();
+        let followed = vec![
+            followed_keys::FollowedKey {
+                key: key.clone(),
+                location: None,
+                compromised: false,
+            },
+            followed_keys::FollowedKey {
+                key: key.clone(),
+                location: None,
+                compromised: true,
+            },
+        ];
+        assert_eq!(safe_roster(&[key], &followed), vec!["bob"]);
     }
 
     #[test]

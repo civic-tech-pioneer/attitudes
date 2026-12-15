@@ -20,7 +20,7 @@ ITEM = IDENTITY + '#subject.item'
 WORK = IDENTITY + '#rating.todo'
 SCORE = IDENTITY + '#rating.score'
 MOCK_REPO = 'https://github.com/civic-tech-pioneer/agentic-harness.git'
-MOCK_COMMIT = '77f10ab29e2001f303dcec62f67a51f0578b854b'  # agentic-harness S530 r1
+MOCK_COMMIT = '0caea4fdb97d2c7f414d19f9e1d2f25f2f8bb0df'  # agentic-harness main
 
 
 def command(*args, cwd=None):
@@ -268,7 +268,8 @@ def main():
             person_item = mcp(preview, 'role-item', {'space': SPACE})
             page(preview, 'attitudes', 'api.claim', {'space': SPACE, 'worklist': WORK,
                  'item': person_item, 'ttl': 60_000})
-            # F-WRK-3: a person's claim refuses a role turn in the same item.
+            # S536 AC1 / F-WRK-3; F-WRK-2 partial (claim store only): a person
+            # and role use the same C1 worklist kind; the person's claim blocks the role.
             assert mcp(preview, 'role-turn', {'space': SPACE, 'item': person_item}) == 'error:refused'
             page(preview, 'agent', 'script.hold', {'profile': CASSETTE['profile'], 'subject': subject})
             with ThreadPoolExecutor(max_workers=1) as pool:
@@ -280,10 +281,11 @@ def main():
                             break
                         time.sleep(0.05)
                     assert any(claim['item'] == item for claim in claims), claims
+                    assert next(claim for claim in claims if claim['item'] == item)['worklist'] == WORK  # S536 AC1 / F-WRK-2 partial: claim store only
                     assert page(preview, 'attitudes', 'api.claim', {'space': SPACE, 'worklist': WORK,
                         'item': item, 'ttl': 60_000}, expect_error=True) == 'already_claimed'
-                    assert mcp(preview, 'role-turn-detailed', {'space': SPACE, 'item': item}) == 'error:claim-held'  # S533 AC1 / F-WRK-3
-                    assert mcp(preview, 'role-turn', {'space': SPACE, 'item': item}) == 'error:refused'
+                    assert mcp(preview, 'role-turn-detailed', {'space': SPACE, 'item': item}) == 'error:claim-held'  # S533 AC1 / F-WRK-3 / F-WRK-4
+                    assert mcp(preview, 'role-turn', {'space': SPACE, 'item': item}) == 'error:refused'  # F-WRK-4 legacy mapping
                     assert [c['item'] for c in page(preview, 'attitudes', 'api.claims', {'space': SPACE})].count(item) == 1
                 finally:
                     page(preview, 'agent', 'script.release', {'profile': CASSETTE['profile'], 'subject': subject})

@@ -104,6 +104,7 @@ answers for both; the voice is in that capability's own namespace
 in the space, and it can never be `self`.
 
 - **Caller grants (F-SAF-1).** `logic/src/access.rs`, `logic/src/history.rs`, `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/App.tsx`, and `ui/` hold the declaration, approval, read and write restrictions. A change to these files must retain per identity and per space enforcement.
+  Known limit R10.1: a caller who can read a worklist learns whether its active claim belongs to a live role turn.
 - **Demo replay gate (F-SHW-1).** `logic/src/lib.rs`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, and `tests/fixtures/consumer/` hold the capability's own-item, own-role, enabled-role, no-live-attitude checks and the `recorded` stamp. Owner replay is a separate page-only path.
   The role and both grants are checked before C1 reads the space's log or subjects.
   Not protected R4.5: capability replay needs no demo mark; recorded attitudes remain in aggregates.
@@ -125,7 +126,6 @@ in the space, and it can never be `self`.
   Not protected R1.3 (accepted): a person can offer a batch signed by this home's own key before that key appears in the roster (8.4 step 7); the person must hand in their own file.
   Not protected S6: a member's own batches restart at `seq` 1 when its home loses the space's state and its folder; others then hold its older, higher batch as newer. The member offers their last file to recover.
   Not protected S7: an equivocation is found only by a home that saw both batches; homes that saw one count it.
-  Not protected S8: an excluded maker's held subjects remain resolvable by `api.get` and subject references; exclusion governs counting of that maker's attitudes only.
 - **Aggregate ownership (F-AGG-4).** `logic/src/access.rs` and `wit/attitudes.wit` hold C1 declaration and per-space approval; `attitudes-agg/`, `scripts/copy-agg.py`, and `tests/fixtures/aggregate/logic/src/attitudes_agg/` hold deterministic evaluation and copy integrity. A capability may use only its approved C1 reads.
 
 ## Decisions

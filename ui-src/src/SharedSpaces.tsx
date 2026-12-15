@@ -27,7 +27,7 @@ const reasons: Record<string, string> = {
   not_followed: 'This member is no longer followed', no_location: 'This member has no web address. Ask them for a batch file and use Check file.',
   not_eligible: 'You follow this member, but not through an explicit follow of their channel; follow their channel link, or give a batch file instead',
   invalid_location: 'This member’s followed web address is not a valid HTTPS address',
-  unavailable: 'Your watane app could not say whom you follow; try again',
+  unavailable: 'Your watane app could not say whom you follow; try again.',
   not_granted: 'Fetching needs the permission “Read public files from web locations you explicitly followed”; give a batch file instead',
   not_found: 'No batch file was found', unreachable: 'This web address could not be reached',
   too_large: 'The batch file is too large', bad_signature: 'The file is not signed by the member it names',
@@ -43,11 +43,7 @@ const reasons: Record<string, string> = {
 const showReason = (reason?: string, own = false) => reason === 'batch_too_large' && own ? 'The batch file is too large to share' : reason ? (reasons[reason] ?? reason.replaceAll('_', ' ')) : '';
 const joinFetchCauses: Record<string, string> = {
   state_unavailable: 'this home could not save the latest shared state',
-  unavailable: 'your watane app could not say whom you follow',
-  not_found: 'the convener’s file was not found',
-  unreachable: 'the convener’s web address could not be reached',
-  compromised: 'the convener’s key is compromised',
-  roster_shrunk: 'the convener’s roster left out an earlier member',
+  followed_unavailable: 'your watane app could not say whom you follow',
 };
 /** S406: while watane refuses the fetch (`not_granted`, TECHNICAL 8.4, 8.5), every other member shows that reason; nothing is stored. */
 const shown = (member: Member, refused?: string): Member => !refused || member['this-home'] || member.state === 'excluded' ? member
@@ -66,10 +62,11 @@ export default function SharedSpaces(props: { changed?: number }) {
   const [refused, setRefused] = createSignal<Record<string, string>>({});
   /** Fetches a space's members; a whole-call `not_granted` from watane is kept for display (TECHNICAL 8.4). */
   const fetchMembers = async (space: string) => {
-    try { await call('sharing.refresh', { space }); setRefused(({ [space]: _, ...rest }) => rest); }
+    try { const current = await call<SpaceInfo>('sharing.refresh', { space }); setRefused(({ [space]: _, ...rest }) => rest); return current; }
     catch (error) {
       if (error instanceof Error && error.message === 'not_granted') setRefused(current => ({ ...current, [space]: 'not_granted' }));
       else throw error;
+      return undefined;
     }
   };
 
@@ -119,10 +116,15 @@ export default function SharedSpaces(props: { changed?: number }) {
     }
     setInvite('');
     setMessage(`Joining ${space}. Fetching its convener’s batch.`);
-    try { await fetchMembers(space); }
+    try {
+      const current = await fetchMembers(space);
+      if (current?.members?.find(member => member.convener)?.reason === 'not_found') {
+        setMessage(`Joined ${space}, but the convener’s batch file is missing. Ask the convener to write the file, or use Check file.`);
+      }
+    }
     catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      setMessage(`Joined ${space}, but fetching its convener’s batch failed because ${joinFetchCauses[reason] ?? 'the file could not be checked'}; use Fetch now on its row to try again.`);
+      setMessage(reason === 'corrupt_store' ? showReason(reason) : `Joined ${space}, but fetching its convener’s batch failed because ${joinFetchCauses[reason] ?? 'the file could not be checked'}; use Fetch now on its row to try again.`);
     }
   });
   const share = (space: string) => run(async () => { const batch = await call<{ seq: number; written: boolean }>('sharing.share', { space, changes: [] }); setMessage(`Shared batch ${batch.seq}${batch.written ? ' to the picked folder' : '; use Write file again to write the signed batch'}.`); }, true);

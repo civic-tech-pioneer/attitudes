@@ -4,8 +4,21 @@ import tempfile
 
 import role_mock as rm
 
-OLD = 'variant role-failure { refused, unavailable, failed }'
-NEW = 'variant role-failure { refused, unavailable, failed, claim-held, session-limit }'
+def remove_once(text: str, fragment: str) -> str:
+    assert text.count(fragment) == 1, f'expected exactly one: {fragment}'
+    return text.replace(fragment, '')
+
+
+def remove_function(text: str, signature: str) -> str:
+    assert text.count(signature) == 1, f'expected exactly one: {signature}'
+    start = text.index(signature)
+    opening = text.index('{', start)
+    depth = 1
+    end = opening + 1
+    while depth:
+        depth += (text[end] == '{') - (text[end] == '}')
+        end += 1
+    return text[:start] + text[end:]
 
 
 def main():
@@ -15,10 +28,21 @@ def main():
         rm.copy_mod(rm.ROLE, old)
         # The fixture as rating and ranking ship it today: the 0.2.0 WIT copy before S533.
         wit = old / 'wit/deps/attitudes/attitudes.wit'
-        wit.write_text(wit.read_text().replace(NEW, OLD))
+        old_wit = wit.read_text()
+        assert old_wit.count('variant role-failure { refused, unavailable, failed }') == 1
+        assert old_wit.count('  role-turn: async func(space: string, name: string, item: string, ttl: u64) -> result<string, role-failure>;\n') == 1
+        old_wit = remove_once(old_wit, '  variant role-failure-detailed { refused, unavailable, failed, claim-held, session-limit }\n')
+        old_wit = remove_once(old_wit, '  role-turn-detailed: async func(space: string, name: string, item: string, ttl: u64) -> result<string, role-failure-detailed>;\n')
+        wit.write_text(old_wit)
+        world = old / 'wit/world.wit'
+        world.write_text(remove_once(world.read_text(), '  role-turn-detailed: async func(space: string, item: string) -> string;\n'))
         lib = old / 'logic/src/lib.rs'
-        lib.write_text('\n'.join(line for line in lib.read_text().splitlines()
-                                 if 'ClaimHeld' not in line and 'SessionLimit' not in line) + '\n')
+        old_lib = lib.read_text()
+        assert old_lib.count('host_api::RoleFailureDetailed::Failed => "failed",') == 1
+        old_lib = remove_function(old_lib, '    pub async fn role_turn_detailed(')
+        old_lib = remove_function(old_lib, '    async fn role_turn_detailed(')
+        assert 'role_turn_detailed' not in old_lib and 'RoleFailureDetailed' not in old_lib
+        lib.write_text(old_lib)
         rm.ROLE = old
         preview = None
         try:

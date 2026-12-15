@@ -231,7 +231,7 @@ snapshot through all retry attempts. A follow change between that snapshot
 and a later attempt can leave a newly untrusted batch accepted; a conflict
 from another state writer must also occur. This is the class of R8.1.
 Known limit R8.3: if `followed-keys.list` repeats a key, author,
-proposed-member and roster-removal checks use its first entry. The provider's duplicate-key behavior is
+proposed-member, signer roster filter and roster-removal checks use its first entry. The provider's duplicate-key behavior is
 not specified here.
 Known limit R8.4: refresh's per-member ingest retry does not recheck the
 caller's read grant. The final refresh write rechecks it, and no batch reaches
@@ -248,8 +248,9 @@ the caller during ingest.
   accepted batch bytes for every author and exclude the same authors return
   the same list (F-AGG-1); `sharing.members` names each author's `seq`, and
   two batches with one `seq` but other bytes are S7.
-- `api.get(id)` resolves a shared subject from the held batch of its maker;
-  a subject whose maker has no held batch reads as `none`.
+- `api.get(id)` resolves a shared subject from the held batch of its maker
+  only while that maker is in the current roster and not excluded; otherwise
+  it reads as `none`.
 - `api.history` on a shared space returns the held batches' entries, each
   `current`: older batches are not kept.
 - **Member states.** `shared`: a held batch, confirmed by the last check.
