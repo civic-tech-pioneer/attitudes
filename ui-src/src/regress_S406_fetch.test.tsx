@@ -27,7 +27,7 @@ test('s406_ac1_f_shr_5_join_then_fetch_once', async () => {
   const input = host.querySelector('#shared-invite') as HTMLInputElement;
   input.value = space; input.dispatchEvent(new Event('input', { bubbles: true }));
   (Array.from(host.querySelectorAll('button')).find(button => button.textContent === 'Join') as HTMLButtonElement).click();
-  await vi.waitFor(() => expect(host.textContent).toContain('Joining'));
+  await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).toContain(`Joined ${space}`));
   const after = calls.slice(calls.findIndex(call => call.name === 'owner.join'));
   expect(after.filter(call => call.name === 'sharing.refresh').map(call => call.args)).toEqual([{ space }]);
   dispose();
