@@ -281,6 +281,7 @@ def main():
                             break
                         time.sleep(0.05)
                     assert any(claim['item'] == item for claim in claims), claims
+                    assert next(claim for claim in claims if claim['item'] == item)['worklist'] == WORK  # S536 AC1 / F-WRK-2
                     assert page(preview, 'attitudes', 'api.claim', {'space': SPACE, 'worklist': WORK,
                         'item': item, 'ttl': 60_000}, expect_error=True) == 'already_claimed'
                     assert mcp(preview, 'role-turn-detailed', {'space': SPACE, 'item': item}) == 'error:claim-held'  # S533 AC1 / F-WRK-3 / F-WRK-4
