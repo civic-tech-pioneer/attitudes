@@ -1,5 +1,25 @@
 # Design change log
 
+## 2026-12-14: adopted by spec-adopt; capability split check; history out; vision proposals
+
+The human (Merlijn, project thread): "I would rather have it done consistently. So, It's fine to try it as a pilot, but then we immediately need to test it, and if it's successful, we should implement it across everything." And: "I want you to do the same what you just did now for the host module for all modules and all mods."
+
+- adopted: `[spec] levels` and `records` in `factory/config.toml`; non-goals given ids VB1 to VB5; each FUNCTIONAL area serves goals; each TECHNICAL section has `Realises:`.
+- goal ids renamed (Merlijn decided 2026-12-14 to rename goal ids that are not V-shaped, keeping each number): V1 was A1, V2 was A2, V3 was A3, V4 was A4, V5 was A5, V6 was A6, V7 was A7. Citations in rating and ranking change in their own PRs; the entries below keep the old ids.
+- citations of watane ids written as watane `<id>`.
+- history out: slice ids, review-round ids, dates and "until"/"later slice" notes removed from TECHNICAL and FUNCTIONAL; plan facts moved to NOTES.md; limits renamed where two shared an id (R3.3) or where only a slice id named them (R5.7, R8.1 to R8.4, R10.1).
+- TECHNICAL 9: the decided questions Q3, Q4, Q6, Q7, Q8 moved, with their ids, to a Decisions table; Q1, Q2, Q5 stay open. Who decided them and when stays in the entries below.
+- TECHNICAL 8.7: the watane version the gate uses corrected to v0.1.5-rc.9, as `check.sh` and CI pin it.
+- rule extracted: F-SAF-2 "Everything works offline in stages 2 to 4" now reads "Everything in a local space works offline" (stages 2 to 4 are the local-space steps).
+- split: attitudes into store (sections 2, 3, 5, 6, 7), aggregates (4) and sharing (8); the index keeps 1, 9 (Q5), 10 and the decision Q6. Form only: every requirement, scenario and section moved whole with its id and number; F-AGT-6 stays in the index (it spans store and sharing), F-SAF-3 moved to sharing; journeys became scenario rows.
+- split check, sharing: cohesion, "shares a space between homes" covers F-SHR-1 to F-SHR-10 and F-SAF-3; coupling, it reaches the store only through its state and grants, and section 8 cites sections 2, 3 and 7 a handful of times against dozens of citations inside 8; code, `logic/src/sharing/` and `SharedSpaces.tsx`; complexity, a sharing slice is built from section 8 and the index.
+- split check, aggregates: cohesion, "decides the aggregate contract" covers F-AGG-1 to F-AGG-4; coupling, the offer is the contract and its engine, which capabilities copy; code, the `attitudes-agg` crate; complexity, a slice on the crate reads section 4 alone.
+- split check, store: what remains is one capability: subjects, attitudes, drafts, grants, roles, claims, the pages and C1 change together.
+- split check, not taken: roles (5) alone fail coupling (claims and role turns are C1 calls and the worklist pattern of 6, changed with 7); pages (6) alone fail coupling (the owner page and C1's owner calls realise F-AGT-2, F-AGT-3, F-ATT-2 and F-SAF-1 together).
+- proposed for VISION (answer: pending): the project VISION rewritten on the template (statement, Why, Goals, Non-goals, Priorities, Success): a new statement; the layers table as a list without its paths; "Order of work" as Priorities without step names, status or links; a new Success section; links, paths and requirement ids removed.
+- proposed for VISION (answer: pending): a trade-off "V4 beats V6 when a faster way to compute would change a number a person has seen"; a Later line for live aggregates over large graphs.
+- proposed for VISION (answer: pending): charters for store (VB6 to VB8), aggregates (VB9, VB10) and sharing (VB11 to VB13).
+
 ## 2026-12-13: S493 async-first role turn
 
 The agreed async-first M3a part and C1-async contract in `factory/PLAN.md` direct this migration.

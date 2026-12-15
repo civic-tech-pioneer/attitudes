@@ -13,8 +13,9 @@ Part of the collective-capabilities stack in the watane-mods collection:
 | You need | Read |
 |---|---|
 | Why, what comes first, non-goals | `design/VISION.md` |
-| What it does, journeys | `design/FUNCTIONAL.md` |
-| How: kinds, aggregates, interface, open questions | `design/TECHNICAL.md` |
+| What it does, journeys | `design/FUNCTIONAL.md`: an index of the capabilities (`store`, `aggregates`, `sharing`), the shared terms and what spans them; each capability's `design/<capability>/FUNCTIONAL.md` |
+| How: kinds, aggregates, interface, open questions | `design/TECHNICAL.md`: parts, the map of section numbers to capabilities, security boundaries; each capability's `design/<capability>/TECHNICAL.md` |
+| Why a document reads as it does | `design/LOG.md`, `design/NOTES.md` (records, never rules) |
 | The foundation's terms and contract | `../attitudes/design/` |
 | What the pages look like | the canvas [Collective capabilities: showcase pages](https://claude.ai/artifact/C4BjPjTToba2GCiY6XLvBm) |
 | What is built, what is next | `factory/PLAN.md`; one task's brief: `factory/tasks/<id>.md` |
@@ -31,7 +32,7 @@ Part of the collective-capabilities stack in the watane-mods collection:
 - **Open questions** are the `Q<n>` items in `design/TECHNICAL.md`. Those
   that go against a vision or weaken a security check are the human's; a
   slice that depends on one waits for the answer.
-- **Contracts:** the three `design/` files and this one. There are no records yet.
+- **Contracts:** the three `design/` files, those of each capability folder, and this one. Records: `design/LOG.md`, `design/NOTES.md`, `design/sharing/DESIGN.md`.
 
 ## Architecture
 
@@ -68,4 +69,4 @@ Start the logic, the WIT world and the page when the first story needs them, not
 - **Tests:** unit tests in a `#[cfg(test)] mod tests` beside the code (`logic/` holds no other test
   folder); contract tests in `tests/*.json`; page tests beside their component in `ui-src/`.
 - **The page** reaches its logic only through `watane.call` and `watane.on` (`/watane.js`), and is built
-  from the shared UI kit of `../attitudes` once it exists (`../attitudes/design/TECHNICAL.md` section 6).
+  from the shared UI kit of `../attitudes` once it exists (`../attitudes/design/store/TECHNICAL.md` section 6).
