@@ -115,6 +115,9 @@ claim records. A successful turn or observed failure removes
 its claim after the final write. `relay-role` remains separate and unchanged in meaning.
 Not protected A1.1 (S540 r1): a C5 `delete` that never returns holds a cancelled role turn's claim live until its TTL; the delete await is not raced against `on-cancel`.
 Not protected A1.2 (S540 r1): after deletion, `session:<id>` provenance could refer to a later, different session if C5 reuses that id. Attitudes never opens a session from provenance.
+Not protected A2.1 (S540 r2): after dropped turns, a burst of more than 64 concurrent role turns can be refused with `session-limit` below the cap, because the over-cap turns clean up the same idle set at once and their deletes race.
+Not protected A2.2 (S540 r2): while running sessions keep the cap full with fewer than 64 live C1 turns, each over-cap call polls C5 `list` without pause for up to 3 s.
+Not protected A2.3 (S540 r2): cleanup deletes only `idle` sessions and assumes C5 reports a role turn `idle` only once its answer is ready; a C5 that reported `idle` between steps of one turn would let a call at the cap delete another capability's session in flight.
 
 A capability that relays an assessment from
 another capability (a C8 judge verdict) calls `relay-role(space, name, item,
