@@ -282,6 +282,9 @@ def main():
                     assert any(claim['item'] == item for claim in claims), claims
                     assert page(preview, 'attitudes', 'api.claim', {'space': SPACE, 'worklist': WORK,
                         'item': item, 'ttl': 60_000}, expect_error=True) == 'already_claimed'
+                    assert mcp(preview, 'role-turn-detailed', {'space': SPACE, 'item': item}) == 'error:claim-held'  # S533 AC1 / F-WRK-3
+                    assert mcp(preview, 'role-turn', {'space': SPACE, 'item': item}) == 'error:refused'
+                    assert [c['item'] for c in page(preview, 'attitudes', 'api.claims', {'space': SPACE})].count(item) == 1
                 finally:
                     page(preview, 'agent', 'script.release', {'profile': CASSETTE['profile'], 'subject': subject})
                 completed = turn.result(timeout=20)
@@ -345,10 +348,11 @@ def main():
                  'subject': subject, 'answer': answer, 'failed': False})
             for attempt in range(64):
                 cap_item = mcp(preview, 'role-item', {'space': SPACE})
-                result = mcp(preview, 'role-turn', {'space': SPACE, 'item': cap_item})
+                result = mcp(preview, 'role-turn-detailed', {'space': SPACE, 'item': cap_item})
                 if result == 'error:session-limit':
                     assert attempt > 0, 'cap arrived before filling sessions'
                     assert all(claim['item'] != cap_item for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
+                    assert mcp(preview, 'role-turn', {'space': SPACE, 'item': cap_item}) == 'error:unavailable'
                     break
                 assert result and not result.startswith('error:'), (attempt, result)
             else:

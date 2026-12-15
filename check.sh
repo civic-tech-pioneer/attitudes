@@ -47,6 +47,7 @@ if [ -f wit/world.wit ]; then
   step watane-dev test --json --dir tests/fixtures/aggregate
   step python3 tests/fixture_aggregate.py
   step python3 tests/role_mock.py
+  step python3 tests/regress_S533_old_consumer.py
   step python3 tests/regress_s329_r4.py
   step python3 tests/regress_s340.py
   step python3 tests/regress_s397_c10.py
