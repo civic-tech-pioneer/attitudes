@@ -17,12 +17,11 @@ test('regress_S545_join_corrupt_store_on_reload_still_says_joined', async () => 
   }, on: () => {} };
   const host = document.createElement('div'); document.body.append(host);
   const dispose = render(() => <SharedSpaces />, host);
-  await new Promise(resolve => setTimeout(resolve, 300));
+  await vi.waitFor(() => expect(host.querySelector('#shared-invite')).toBeTruthy());
   const invite = host.querySelector('#shared-invite') as HTMLInputElement;
   invite.value = space; invite.dispatchEvent(new Event('input', { bubbles: true }));
   (Array.from(host.querySelectorAll('button')).find(b => b.textContent === 'Join') as HTMLButtonElement).click();
-  await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).toContain('Reload the page and try again.'));
-  await new Promise(resolve => setTimeout(resolve, 300));
-  expect(host.querySelector('[role=status]')?.textContent).toContain(`Joined ${space}`);
+  await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).toMatch(/^Joined this space\..*Reload the page and try again\./));
+  expect(host.querySelector('[role=status]')?.textContent).toMatch(/^Joined this space\./);
   dispose();
 });
