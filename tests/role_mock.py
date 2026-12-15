@@ -268,7 +268,7 @@ def main():
             person_item = mcp(preview, 'role-item', {'space': SPACE})
             page(preview, 'attitudes', 'api.claim', {'space': SPACE, 'worklist': WORK,
                  'item': person_item, 'ttl': 60_000})
-            # S536 AC1 / F-WRK-3; F-WRK-2 partial (claim store only): a person
+            # S536 AC1 / F-WRK-3 (claim store only): a person
             # and role use the same C1 worklist kind; the person's claim blocks the role.
             assert mcp(preview, 'role-turn', {'space': SPACE, 'item': person_item}) == 'error:refused'
             page(preview, 'agent', 'script.hold', {'profile': CASSETTE['profile'], 'subject': subject})
@@ -281,7 +281,7 @@ def main():
                             break
                         time.sleep(0.05)
                     assert any(claim['item'] == item for claim in claims), claims
-                    assert next(claim for claim in claims if claim['item'] == item)['worklist'] == WORK  # S536 AC1 / F-WRK-2 partial: claim store only
+                    assert next(claim for claim in claims if claim['item'] == item)['worklist'] == WORK  # S536 AC1 / F-WRK-3: claim store only
                     assert page(preview, 'attitudes', 'api.claim', {'space': SPACE, 'worklist': WORK,
                         'item': item, 'ttl': 60_000}, expect_error=True) == 'already_claimed'
                     assert mcp(preview, 'role-turn-detailed', {'space': SPACE, 'item': item}) == 'error:claim-held'  # S533 AC1 / F-WRK-3 / F-WRK-4
@@ -353,6 +353,19 @@ def main():
                 result = mcp(preview, call, {'space': SPACE, 'item': cap_item})
                 assert result and not result.startswith('error:'), (attempt, result)
                 assert mcp(preview, 'role-current', {'space': SPACE, 'item': cap_item})[0]['source'].startswith('session:')
+            # S545 AC1 / F-WRK-4: failed C5 turns return no session id to
+            # attitudes, yet an ordinary turn after 64 failures still fits.
+            page(preview, 'agent', 'script.install', {'profile': CASSETTE['profile'],
+                 'subject': subject, 'answer': answer, 'failed': True})
+            for _ in range(64):
+                failed_cap_item = mcp(preview, 'role-item', {'space': SPACE})
+                assert mcp(preview, 'role-turn-detailed', {'space': SPACE,
+                    'item': failed_cap_item}) == 'error:failed'
+            page(preview, 'agent', 'script.install', {'profile': CASSETTE['profile'],
+                 'subject': subject, 'answer': answer, 'failed': False})
+            after_failed = mcp(preview, 'role-item', {'space': SPACE})
+            result = mcp(preview, 'role-turn-detailed', {'space': SPACE, 'item': after_failed})
+            assert result and not result.startswith('error:'), result
             # S540 AC2 / F-WRK-4: the fixture polls 64 held role turns
             # inside one call, then checks the 65th against the live cap.
             page(preview, 'agent', 'script.hold', {'profile': CASSETTE['profile'], 'subject': subject})
