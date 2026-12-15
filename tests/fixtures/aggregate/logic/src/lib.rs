@@ -103,6 +103,14 @@ mod api {
     ) -> Result<String, host_api::RoleFailure> {
         host_api::role_turn(space.into(), name.into(), item.into(), ttl).await
     }
+    pub async fn role_turn_detailed(
+        space: &str,
+        name: &str,
+        item: &str,
+        ttl: u64,
+    ) -> Result<String, host_api::RoleFailureDetailed> {
+        host_api::role_turn_detailed(space.into(), name.into(), item.into(), ttl).await
+    }
 }
 const SPACE: &str = "s240-aggregate-fixture";
 const ITEM: &str = "local/aggregate-probe#subject.item";
@@ -220,6 +228,23 @@ impl Guest for Probe {
                         host_api::RoleFailure::Refused => "refused",
                         host_api::RoleFailure::Unavailable => "unavailable",
                         host_api::RoleFailure::Failed => "failed",
+                    }
+                )
+            })
+    }
+
+    async fn role_turn_detailed(space: String, item: String) -> String {
+        api::role_turn_detailed(&space, "rater", &item, 60_000)
+            .await
+            .unwrap_or_else(|error| {
+                format!(
+                    "error:{}",
+                    match error {
+                        host_api::RoleFailureDetailed::Refused => "refused",
+                        host_api::RoleFailureDetailed::Unavailable => "unavailable",
+                        host_api::RoleFailureDetailed::ClaimHeld => "claim-held",
+                        host_api::RoleFailureDetailed::SessionLimit => "session-limit",
+                        _ => "failed",
                     }
                 )
             })

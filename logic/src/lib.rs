@@ -7,6 +7,7 @@ mod history;
 mod roles;
 mod sharing;
 
+use api::RoleFailureDetailed as RoleFailure;
 use exports::mods::attitudes::{api, owner, sharing as sharing_api};
 use mods::agent::sessions;
 use mods::attitudes::changes;
@@ -53,20 +54,20 @@ static ROLE_TURNS: LazyLock<Mutex<RoleTurns>> = LazyLock::new(|| {
     })
 });
 
-fn role_instance() -> Result<String, api::RoleFailure> {
+fn role_instance() -> Result<String, RoleFailure> {
     ROLE_TURNS
         .lock()
         .map(|turns| turns.instance.clone())
-        .map_err(|_| api::RoleFailure::Failed)
+        .map_err(|_| RoleFailure::Failed)
 }
 
 struct LiveRoleTurn(String);
 
 impl LiveRoleTurn {
-    fn new(key: String) -> Result<Self, api::RoleFailure> {
+    fn new(key: String) -> Result<Self, RoleFailure> {
         ROLE_TURNS
             .lock()
-            .map_err(|_| api::RoleFailure::Failed)?
+            .map_err(|_| RoleFailure::Failed)?
             .live
             .insert(key.clone());
         Ok(Self(key))
@@ -1412,6 +1413,31 @@ fn claim_active(claim: &Data, now: u64) -> bool {
     )
 }
 
+fn role_claim_failure(
+    data: &Data,
+    identity: &str,
+    claims: &[Data],
+    space: &str,
+    item: &str,
+    now: u64,
+) -> Option<RoleFailure> {
+    claims
+        .iter()
+        .find(|claim| claim["space"] == space && claim["item"] == item && claim_active(claim, now))
+        .map(|claim| {
+            if claim["instance"].is_string()
+                && claim["key"].is_string()
+                && claim["worklist"]
+                    .as_str()
+                    .is_some_and(|kind| access::can_read(data, identity, space, kind))
+            {
+                RoleFailure::ClaimHeld
+            } else {
+                RoleFailure::Refused
+            }
+        })
+}
+
 fn prune_claims(data: &mut Data, now: u64) -> Result<(), String> {
     array_mut(data, "claims")?.retain(|claim| claim_active(claim, now));
     Ok(())
@@ -1442,7 +1468,7 @@ async fn role_answer_live<Turn, Cancel, IsCancelled>(
     turn: Turn,
     cancel: Cancel,
     is_cancelled: IsCancelled,
-) -> Option<Result<sessions::RoleAnswer, api::RoleFailure>>
+) -> Option<Result<sessions::RoleAnswer, RoleFailure>>
 where
     Turn: std::future::Future<Output = Result<sessions::RoleAnswer, sessions::RoleError>>,
     Cancel: std::future::Future<Output = ()>,
@@ -1461,15 +1487,15 @@ where
 async fn with_live_role_answer<T, Continue, Future>(
     answer: Option<T>,
     continue_with: Continue,
-) -> Result<String, api::RoleFailure>
+) -> Result<String, RoleFailure>
 where
     Continue: FnOnce(T) -> Future,
-    Future: std::future::Future<Output = Result<String, api::RoleFailure>>,
+    Future: std::future::Future<Output = Result<String, RoleFailure>>,
 {
     let Some(answer) = answer else {
         // A cancelled task cannot write to the host. The caller's live-turn
         // guard drops on return, making its stored claim inactive.
-        return Err(api::RoleFailure::Failed);
+        return Err(RoleFailure::Failed);
     };
     continue_with(answer).await
 }
@@ -1477,16 +1503,19 @@ where
 async fn role_answer_or_cancel<Turn, Cancel>(
     turn: Turn,
     cancelled: Cancel,
-) -> Result<sessions::RoleAnswer, api::RoleFailure>
+) -> Result<sessions::RoleAnswer, RoleFailure>
 where
     Turn: std::future::Future<Output = Result<sessions::RoleAnswer, sessions::RoleError>>,
     Cancel: std::future::Future<Output = ()>,
 {
-    use api::RoleFailure::{Failed, Refused, Unavailable};
+    use RoleFailure::{Failed, Refused, SessionLimit, Unavailable};
     futures::pin_mut!(turn, cancelled);
     match futures::future::select(turn, cancelled).await {
         futures::future::Either::Left((answer, _)) => answer.map_err(|error| match error {
             sessions::RoleError::NotAllowed(_) | sessions::RoleError::Refused(_) => Refused,
+            sessions::RoleError::Unavailable(cause) if cause.starts_with("session-limit:") => {
+                SessionLimit
+            }
             sessions::RoleError::Unavailable(_) => Unavailable,
             sessions::RoleError::Failed(_) | sessions::RoleError::Unreadable(_) => Failed,
         }),
@@ -1504,13 +1533,13 @@ async fn finalize_role_turn_with<
     ChangedFuture,
 >(
     key: &str,
-    result: Result<(String, Data), api::RoleFailure>,
+    result: Result<(String, Data), RoleFailure>,
     load: Load,
     save: Save,
     commit: Commit,
     release: Release,
     changed: Changed,
-) -> Result<String, api::RoleFailure>
+) -> Result<String, RoleFailure>
 where
     Load: Fn() -> Result<Data, String>,
     Save: Fn(&Data) -> Result<(), String>,
@@ -1520,7 +1549,7 @@ where
     Changed: FnOnce() -> ChangedFuture,
     ChangedFuture: std::future::Future<Output = ()>,
 {
-    use api::RoleFailure::Failed;
+    use RoleFailure::Failed;
     // A failed put can leave part of the final attitude in staged host state.
     // Capture the committed pre-final state before attempting that write.
     let base = load().map_err(|_| Failed)?;
@@ -1551,26 +1580,26 @@ fn role_turn_preflight(
     space: &str,
     name: &str,
     ttl: u64,
-) -> Result<Data, api::RoleFailure> {
+) -> Result<Data, RoleFailure> {
     if !valid_claim_ttl(ttl) {
-        return Err(api::RoleFailure::Refused);
+        return Err(RoleFailure::Refused);
     }
     let role = roles::enabled(data, identity, space, name)
-        .map_err(|_| api::RoleFailure::Refused)?
+        .map_err(|_| RoleFailure::Refused)?
         .clone();
-    require_role_grants(data, identity, space, &role).map_err(|_| api::RoleFailure::Refused)?;
+    require_role_grants(data, identity, space, &role).map_err(|_| RoleFailure::Refused)?;
     if space.starts_with("shared:") && role["mode"] == "stated" {
-        return Err(api::RoleFailure::Refused);
+        return Err(RoleFailure::Refused);
     }
     Ok(role)
 }
 
-fn role_validation_failure(error: &str) -> api::RoleFailure {
+fn role_validation_failure(error: &str) -> RoleFailure {
     match error {
         "agent_voice_not_shared" | "not_granted" | "not_declared" | "subject_missing" => {
-            api::RoleFailure::Refused
+            RoleFailure::Refused
         }
-        _ => api::RoleFailure::Failed,
+        _ => RoleFailure::Failed,
     }
 }
 
@@ -1749,7 +1778,24 @@ impl api::Guest for Mod {
         item: String,
         ttl: u64,
     ) -> Result<String, api::RoleFailure> {
-        use api::RoleFailure::{Failed, Refused};
+        Self::role_turn_detailed(space, name, item, ttl)
+            .await
+            .map_err(|failure| match failure {
+                RoleFailure::Refused | RoleFailure::ClaimHeld => api::RoleFailure::Refused,
+                RoleFailure::Unavailable | RoleFailure::SessionLimit => {
+                    api::RoleFailure::Unavailable
+                }
+                RoleFailure::Failed => api::RoleFailure::Failed,
+            })
+    }
+
+    async fn role_turn_detailed(
+        space: String,
+        name: String,
+        item: String,
+        ttl: u64,
+    ) -> Result<String, RoleFailure> {
+        use RoleFailure::{Failed, Refused};
         let identity = caller::identity();
         let mut data = load().map_err(|_| Failed)?;
         let role = role_turn_preflight(&data, &identity, &space, &name, ttl)?;
@@ -1762,14 +1808,15 @@ impl api::Guest for Mod {
         )
         .map_err(|_| Refused)?;
         let now = now_ms().map_err(|_| Failed)?;
-        if array(&data, "claims")
-            .map_err(|_| Failed)?
-            .iter()
-            .any(|claim| {
-                claim["space"] == space && claim["item"] == item && claim_active(claim, now)
-            })
-        {
-            return Err(Refused);
+        if let Some(failure) = role_claim_failure(
+            &data,
+            &identity,
+            array(&data, "claims").map_err(|_| Failed)?,
+            &space,
+            &item,
+            now,
+        ) {
+            return Err(failure);
         }
         let turn = next_role_turn(&mut data).map_err(|_| Failed)?;
         let key = format!("role:{identity}:{space}:{name}:{item}:{turn}");
@@ -1796,7 +1843,7 @@ impl api::Guest for Mod {
         )
         .await;
         with_live_role_answer(answer, |answer| async {
-            let result: Result<(String, Data), api::RoleFailure> = match answer {
+            let result: Result<(String, Data), RoleFailure> = match answer {
                 Ok(answer) => (|| {
                     let mut latest = load().map_err(|_| Failed)?;
                     let observed = now_ms().map_err(|_| Failed)?;
@@ -4232,7 +4279,7 @@ mod tests {
             std::future::pending(),
             || false,
         ));
-        assert!(matches!(refusal, Some(Err(api::RoleFailure::Refused))));
+        assert!(matches!(refusal, Some(Err(RoleFailure::Refused))));
     }
 
     #[test]
@@ -4243,7 +4290,7 @@ mod tests {
             writes.set(writes.get() + 1);
             Ok("written".into())
         }));
-        assert!(matches!(cancelled, Err(api::RoleFailure::Failed)));
+        assert!(matches!(cancelled, Err(RoleFailure::Failed)));
         assert_eq!(writes.get(), 0);
         let completed = futures::executor::block_on(with_live_role_answer(Some(()), |_| async {
             writes.set(writes.get() + 1);
@@ -4282,14 +4329,14 @@ mod tests {
         let mut data = judge_store("stated");
         assert!(matches!(
             role_turn_preflight(&data, "local/delib", "demo", "judge", 0),
-            Err(api::RoleFailure::Refused)
+            Err(RoleFailure::Refused)
         ));
         data["approvals"]["local/delib"]["shared:demo"] =
             data["approvals"]["local/delib"]["demo"].clone();
         data["role_enabled"]["local/delib"]["shared:demo"]["judge"] = json!(true);
         assert!(matches!(
             role_turn_preflight(&data, "local/delib", "shared:demo", "judge", 1),
-            Err(api::RoleFailure::Refused)
+            Err(RoleFailure::Refused)
         ));
         role_turn_preflight(&data, "local/delib", "demo", "judge", 1)
             .expect("enabled granted role");
@@ -4301,12 +4348,12 @@ mod tests {
         ] {
             assert!(matches!(
                 role_validation_failure(error),
-                api::RoleFailure::Refused
+                RoleFailure::Refused
             ));
         }
         assert!(matches!(
             role_validation_failure("corrupt_store"),
-            api::RoleFailure::Failed
+            RoleFailure::Failed
         ));
     }
 
@@ -4317,7 +4364,7 @@ mod tests {
             futures::future::ready(Err(sessions::RoleError::Failed("bad".into()))),
             futures::future::pending::<()>(),
         ));
-        assert!(matches!(answer, Err(api::RoleFailure::Failed)));
+        assert!(matches!(answer, Err(RoleFailure::Failed)));
         let state = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
         let get = |key: &str| Ok(state.borrow().get(key).cloned());
         let put = |key: &str, bytes: &[u8]| {
@@ -4344,12 +4391,78 @@ mod tests {
             },
             || async {},
         ));
-        assert!(matches!(output, Err(api::RoleFailure::Failed)));
+        assert!(matches!(output, Err(RoleFailure::Failed)));
         assert!(
             array(&load_with(&get).expect("state"), "claims")
                 .expect("claims")
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn s533_ac2_session_limit_is_only_leading_c5_code() {
+        // F-WRK-4: only the C5 owner-cap code gains its own C1 case.
+        for (cause, is_session_limit) in [
+            ("session-limit: 64 sessions", true),
+            ("backend: session-limit: later text", false),
+            ("session-limitless: other", false),
+            ("busy: provider", false),
+        ] {
+            let result = futures::executor::block_on(role_answer_or_cancel(
+                futures::future::ready(Err(sessions::RoleError::Unavailable(cause.into()))),
+                futures::future::pending::<()>(),
+            ));
+            assert!(
+                if is_session_limit {
+                    matches!(result, Err(RoleFailure::SessionLimit))
+                } else {
+                    matches!(result, Err(RoleFailure::Unavailable))
+                },
+                "{cause}"
+            );
+        }
+    }
+
+    #[test]
+    fn s533_ac1_only_a_live_role_claim_is_claim_held() {
+        // F-WRK-3 / F-WRK-4: a person claim remains an ordinary refusal.
+        let now = now_ms().expect("clock");
+        let instance = role_instance().expect("instance");
+        let key = "s533-live-turn";
+        let live_turn = LiveRoleTurn::new(key.into()).expect("register");
+        let role_claim = json!({"space":"demo","item":"item-1","worklist":"B#w","key":key,
+            "instance":instance,"expires":now + 60_000});
+        let person_claim = json!({"space":"demo","item":"item-1","expires":now + 60_000});
+        let data = json!({});
+        assert!(matches!(
+            role_claim_failure(
+                &data,
+                "page",
+                std::slice::from_ref(&role_claim),
+                "demo",
+                "item-1",
+                now
+            ),
+            Some(RoleFailure::ClaimHeld)
+        ));
+        assert!(matches!(
+            role_claim_failure(&data, "caller", &[person_claim], "demo", "item-1", now),
+            Some(RoleFailure::Refused)
+        ));
+        // S533 A1.1 / F-SAF-1: an unreadable role worklist reveals no holder type.
+        assert!(matches!(
+            role_claim_failure(
+                &data,
+                "caller",
+                std::slice::from_ref(&role_claim),
+                "demo",
+                "item-1",
+                now
+            ),
+            Some(RoleFailure::Refused)
+        ));
+        drop(live_turn);
+        assert!(role_claim_failure(&data, "page", &[role_claim], "demo", "item-1", now).is_none());
     }
 
     #[test]
@@ -4394,7 +4507,7 @@ mod tests {
             },
             || async {},
         ));
-        assert!(matches!(output, Err(api::RoleFailure::Failed)));
+        assert!(matches!(output, Err(RoleFailure::Failed)));
         assert!(
             array(&load_with(&get).expect("saved state"), "claims")
                 .expect("claims")
@@ -4462,7 +4575,7 @@ mod tests {
             },
             || async {},
         ));
-        assert!(matches!(output, Err(api::RoleFailure::Failed)));
+        assert!(matches!(output, Err(RoleFailure::Failed)));
         let after =
             load_with(&|key: &str| Ok(committed.borrow().get(key).cloned())).expect("state");
         assert!(array(&after, "claims").expect("claims").is_empty());

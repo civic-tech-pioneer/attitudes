@@ -68,7 +68,9 @@ first runs; its refusals are left to the run. A changed declaration clears
 that role's enablement in every space; an in-flight session keeps the role
 declaration it started with. The attitudes page enables the role for one space; the
 ordinary C1 read and write grants still apply. The capability asks attitudes to run one enabled role on an item through
-`api.role-turn(space, name, item, ttl)`. Attitudes checks the item's stored
+`api.role-turn-detailed(space, name, item, ttl)`; `api.role-turn`
+stays for compiled consumers, with its three-case failure type. Both calls share the same
+turn implementation. Attitudes checks the item's stored
 space and kind, the active claims, the role's enablement, and the caller's
 approved read and write kinds before opening a C5 turn. It saves and commits
 its claim, with a `changed` event, before awaiting the tool-less
@@ -85,10 +87,23 @@ accepts the message text trimmed, or the bytes of a JSON byte array used by
 scripted turns; an empty or oversized answer fails. It rechecks the live
 claim, role enablement and grants after the wait, then writes the answer in
 `agent:<identity>/<role>/<profile>` voice with the role's basis and mode and
-`session:<id>` provenance. The one C1 call returns that attitude id, or the
-closed `role-failure` case `refused`, `unavailable` or `failed`. C5's
-`not-allowed` and `refused` map to `refused`, `unavailable` to `unavailable`,
-and `failed` and `unreadable` to `failed`. Local validation and grant refusal
+`session:<id>` provenance. `role-turn-detailed` returns that attitude id, or the
+closed `role-failure-detailed` case `claim-held`, `session-limit`, `refused`,
+`unavailable` or `failed`. An active claim held by another live role turn on
+that item returns `claim-held` before a new claim is written or C5 is called,
+provided the caller can read the claim's worklist. A person's claim, an older
+role claim without a live instance marker, or a role claim whose worklist the
+caller cannot read returns `refused`; the first turn and its answer are
+untouched. `role-turn` maps `claim-held` to `refused` and
+`session-limit` to `unavailable`, keeping its three-case WIT type
+for compiled consumers. C5's `not-allowed` and `refused` map to `refused`. An
+`unavailable` payload whose leading code is exactly `session-limit:` maps to
+`session-limit`; every other `unavailable` payload stays `unavailable`,
+including one with that text later in the payload. This label trusts C5's
+leading code: upstream text at the start of C5's payload could relabel an
+`unavailable` result, but cannot change a claim, grant or write. The prose
+after the leading code is free. C5's `failed` and `unreadable` map to `failed`.
+Local validation and grant refusal
 map to `refused`; storage and invalid answers map to `failed`. Dropping the
 call signals cancellation to C5; attitudes ends the wait and marks that
 turn dead in instance memory without a host write. Each role claim records
@@ -300,13 +315,15 @@ Realises: F-SAF-1, F-AGT-1, F-AGT-2, F-AGT-3, F-AGT-5, F-AGT-6, F-ATT-2, F-SUB-1
 `sharing`; the `changes.changed` outlet is async and returns the host's
 `result<_, code>`. Its event still carries no space or kind. Other C1 calls
 retain their values, errors, grants and source guarantee. `run-role` and
-`complete-role` are replaced by the one awaited `role-turn` of section 5.
+`complete-role` are replaced by the awaited turn functions of section 5.
 Host state refusal or conflict is returned as `state_unavailable` by calls
-that expose string errors; `role-turn` reports `failed` instead. The error
-is retained rather than ignored.
+that expose string errors; `role-turn` and `role-turn-detailed` report `failed`
+instead. The error is retained rather than ignored. `role-turn-detailed` has
+the five failure cases in section 5; `role-turn` keeps its three,
+mapping `claim-held` to `refused` and `session-limit` to `unavailable`.
 Writing C1 `api` and `owner` calls, including shared-ingest `owner.offer`,
 and `sharing.refresh` commit before returning their result. Signed-batch
-calls and `role-turn` follow the separate rules in sections 8.3 and 5.
+calls and both role turn functions follow the separate rules in sections 8.3 and 5.
 On a host state conflict, these ordinary writes reload
 and revalidate the operation against current state up to three attempts, so
 overlapping writes do not lose either update. Watane `spec/TECHNICAL.md`'s
