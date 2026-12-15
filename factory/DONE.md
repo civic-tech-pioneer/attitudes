@@ -424,3 +424,12 @@ Upkeep lane for attitudes. Sketched 2026-12-15 by Deputy Rock, without a spec-ch
 - Touches: `logic/src/lib.rs` (the cap check), `tests/` (role_mock.py, the join tests), `check.sh`, the page's join code, `design/store/TECHNICAL.md`. Interfaces: none changed.
 - Protects: *core* (#163), *polish* (#183 #182 #178 #177). PR body: `Fixes` for each issue fully done, `Refs #163`.
 - Done 2026-12-15 (PR #186, eb6d8d64, merged by Deputy Paper; builder Codex, reviewer Claude, 2 rounds: r1 1/8, r2 0/5; adversary HELD, user-sim ACCEPTED). A join that meets a corrupt store still says it joined; Fixes #177 #178 #182 #183, Refs #163. Polish #188 #189; accepted A2.1 -> #190.
+
+### S554: attitudes upkeep (#188, #189, #190)
+Upkeep lane. Sketched 2026-12-15 by Deputy Rock, without a spec-check (upkeep: each item is its issue's own check). Builder Codex, reviewer Claude.
+1. Core first: #189. A bad invite tells the person in plain words what went wrong and what to do next (not the raw `invite invalid`), and join messages name the space by its title instead of repeating the whole invite.
+2. Then #188 (P2.1 a test for the P1.8 fix, P2.2 the two `String(error)` catch handlers through `showReason`, the rest where cheap) and #190: fix the race between a background `reload()` and a join's own member fetch if it is cheap, else record it as a Not protected line in `design/` TECHNICAL (accepted on S545).
+- Touches: attitudes `ui-src/` (SharedSpaces and its tests), `design/` TECHNICAL if #190 is recorded. Interfaces: none changed.
+- Protects: core (#189), else polish.
+- PR body: `Fixes #<n>` for each issue fixed, `Refs #<n>` for one fixed in part.
+- Done 2026-12-15 (PR #192, rebase 9c27d3d6; builder Codex, reviewer Claude, 1 round: r1 0/4; adversary HELD, user-sim ACCEPTED). Fixes #189 #188 #190 (the #190 race fixed, not recorded). Accepted R1.1 (design/TECHNICAL.md Not protected: convener title inside the join status). Leftovers #193.
