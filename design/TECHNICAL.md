@@ -69,6 +69,9 @@ approvals in every space.
 Not protected R2.1: linked names with other default-ignorable fillers
 and lookalikes, including U+3164, U+FFA0, U+115F, U+2800, U+034F, U+FE0F,
 inner U+2028 and homoglyphs, can open a different space that looks similar.
+Not protected S554 R1.1: a convener's signed roster title (up to 1024 bytes, not screened for Cc/Cf
+or bidi) sits inside the page's join status sentence, so it can read like the page's advice or
+reorder the words after it with U+202E; nothing is granted, signed or retracted without the owner's own action.
 Not protected R2.3: linked `subject` and `kind` are not screened
 for control or format (Cc/Cf) characters; the link values are only compared,
 never displayed.
