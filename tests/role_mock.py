@@ -314,18 +314,6 @@ def main():
                     page(preview, 'agent', 'script.release', {'profile': CASSETTE['profile'], 'subject': subject})
                 assert turn.result(timeout=20) == 'error:refused'
             assert all(claim['item'] != second for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
-            # S507 AC1 / F-WRK-3 / F-WRK-4: a dropped turn releases its claim
-            # before TTL and permits an immediate retry on the real host.
-            page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
-                'identity': IDENTITY, 'name': 'rater', 'enabled': True})
-            dropped_item = mcp(preview, 'role-item', {'space': SPACE})
-            page(preview, 'agent', 'script.hold', {'profile': CASSETTE['profile'], 'subject': subject})
-            assert mcp(preview, 'turn-dropped', {'space': SPACE, 'item': dropped_item}) == 'dropped'
-            claims = page(preview, 'attitudes', 'api.claims', {'space': SPACE})
-            page(preview, 'agent', 'script.release', {'profile': CASSETTE['profile'], 'subject': subject})
-            retry = mcp(preview, 'role-turn', {'space': SPACE, 'item': dropped_item})
-            assert all(claim['item'] != dropped_item for claim in claims), (claims, retry)
-            assert retry != 'error:refused', retry
             page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
                 'identity': IDENTITY, 'name': 'rater', 'enabled': False})
             # F-WRK-4: disabling the role releases its claim and lets a person take the next item.
@@ -381,6 +369,16 @@ def main():
             result = mcp(preview, 'role-turn-detailed', {'space': SPACE, 'item': after_failed})
             assert result and not result.startswith('error:'), result
             assert mcp(preview, 'role-current', {'space': SPACE, 'item': after_failed})[0]['source'].startswith('session:')  # S545 r1 P1.7 / F-WRK-4
+            # S507 AC1 / F-WRK-3 / F-WRK-4: run the dropped-turn probe after
+            # the held-cap probe; its unsettled C5 session can hang the cap replay.
+            dropped_item = mcp(preview, 'role-item', {'space': SPACE})
+            page(preview, 'agent', 'script.hold', {'profile': CASSETTE['profile'], 'subject': subject})
+            assert mcp(preview, 'turn-dropped', {'space': SPACE, 'item': dropped_item}) == 'dropped'
+            claims = page(preview, 'attitudes', 'api.claims', {'space': SPACE})
+            page(preview, 'agent', 'script.release', {'profile': CASSETTE['profile'], 'subject': subject})
+            retry = mcp(preview, 'role-turn', {'space': SPACE, 'item': dropped_item})
+            assert all(claim['item'] != dropped_item for claim in claims), (claims, retry)
+            assert retry != 'error:refused', retry
             print('role mock: recorded cassette and one-call C5 turn passed')
         finally:
             if preview is not None:
