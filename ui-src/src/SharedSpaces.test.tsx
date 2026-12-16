@@ -647,6 +647,30 @@ test.each(['Load failed', 'NetworkError when attempting to fetch resource.'])('s
   dispose();
 });
 
+test('s565_r1_F_SHR_7_join_fetch_connection_gives_reload_step', async () => {
+  const space = 'shared:convener.00112233445566778899aabbccddeeff';
+  const row = { space, title: 'Q1', convener: 'convener', joined: true, members: [] };
+  let joined = false;
+  let reads = 0;
+  window.watane = { call: async name => {
+    if (name === 'owner.followed' || name === 'owner.access') return { ok: [] };
+    if (name === 'sharing.spaces') { reads++; return { ok: joined ? [space] : [] }; }
+    if (name === 'owner.join') { joined = true; return { ok: space }; }
+    if (name === 'sharing.refresh') throw new WataneError('connection', 'The page connection closed');
+    if (name === 'sharing.members') return { ok: row };
+    return { ok: null };
+  }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <SharedSpaces />, host);
+  await vi.waitFor(() => expect(reads).toBeGreaterThanOrEqual(2));
+  const invite = host.querySelector('#shared-invite') as HTMLInputElement;
+  invite.value = space; invite.dispatchEvent(new Event('input', { bubbles: true }));
+  (Array.from(host.querySelectorAll('button')).find(b => b.textContent === 'Join') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).toContain('The page lost its connection to your watane app'));
+  expect(host.querySelector('[role=status]')?.textContent).toContain('Reload the page and try again.');
+  dispose();
+});
+
 test('s561_r1_p1_5_untitled_row_has_short_identifier', async () => {
   const space = 'shared:convener.00112233445566778899aabbccddeeff';
   window.watane = { call: async name => {
