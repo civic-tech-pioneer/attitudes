@@ -116,6 +116,7 @@ its claim after the final write. `relay-role` remains separate and unchanged in 
 Not protected A1.1 (S540 r1): a C5 `delete` that never returns holds a cancelled role turn's claim live until its TTL; the delete await is not raced against `on-cancel`.
 Not protected A1.2 (S540 r1): after deletion, `session:<id>` provenance could refer to a later, different session if C5 reuses that id. Attitudes never opens a session from provenance.
 Not protected A2.1 (S540 r2): after dropped turns, a burst of more than 64 concurrent role turns can be refused with `session-limit` below the cap, because the over-cap turns clean up the same idle set at once and their deletes race.
+Not protected S561 A1.1 (same class): an unsettled C5 session after a dropped turn can make a later held-cap probe hang; the cheap check is to run `turn-dropped` before `role-cap-held` and assert `refused == 64`.
 Not protected A2.2 (S540 r2): while running sessions keep the cap full with fewer than 64 other live C1 turns, each over-cap call polls C5 `list` without pause for up to 3 s.
 Test limit A1.1 (S545 r1, S540 r2 P2.4): the held-cap mock probe can conflict or hang when rerun after dropped turns in the same preview; the gate runs it before dropped turns, and this fragility predates S545.
 Not protected A2.3 (S540 r2): cleanup deletes only `idle` sessions and assumes C5 reports a role turn `idle` only once its answer is ready; a C5 that reported `idle` between steps of one turn would let a call at the cap delete another capability's session in flight.

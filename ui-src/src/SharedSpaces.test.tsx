@@ -568,6 +568,23 @@ test('s561_ac4_F_SHR_7_join_ack_survives_later_reload_failure', async () => {
   fail = true; setChanged(1);
   await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).toContain('Reload the page and try again'));
   expect(host.querySelector('[role=status]')?.textContent).toContain('Joined Q1');
+  setChanged(2);
+  await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).not.toContain('Joined Q1'));
+  dispose();
+});
+
+test('s561_r1_p1_5_untitled_row_has_short_identifier', async () => {
+  const space = 'shared:convener.00112233445566778899aabbccddeeff';
+  window.watane = { call: async name => {
+    if (name === 'owner.followed' || name === 'owner.access') return { ok: [] };
+    if (name === 'sharing.spaces') return { ok: [space] };
+    if (name === 'sharing.members') return { ok: { space, title: '', convener: 'convener', joined: false, members: [] } };
+    return { ok: null };
+  }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <SharedSpaces />, host);
+  await vi.waitFor(() => expect(host.querySelector('.shared-space h3')?.textContent).toContain('ccddeeff'));
+  expect(host.querySelector('.shared-space')?.textContent).not.toContain(space);
   dispose();
 });
 
