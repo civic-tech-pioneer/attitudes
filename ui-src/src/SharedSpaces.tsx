@@ -39,11 +39,12 @@ const reasons: Record<string, string> = {
   not_shared: 'This space is unavailable here; check the invite and join again.',
   member_not_followed: 'This member is not followed here. Follow their channel, then try again.',
   owner_only: 'Only the convener can do this. Ask the convener to update the shared space.',
+  failed: 'The batch file could not be fetched. Use Fetch now to try again, or use Check file.',
   state_conflict: 'The shared space changed while you were sharing. Review it and try again.',
   state_unavailable: 'This home could not save the latest shared state. Try again.',
 };
 const errorCode = (error: unknown) => error instanceof Error ? error.message : String(error);
-const showReason = (reason?: string, own = false) => reason === 'batch_too_large' && own ? 'The batch file is too large to share' : reason ? (reasons[reason] ?? (reason === 'failed' ? 'The batch file could not be fetched. Use Fetch now to try again, or use Check file.' : reason.replaceAll('_', ' '))) : '';
+const showReason = (reason?: string, own = false) => reason === 'batch_too_large' && own ? 'The batch file is too large to share' : reason ? (reasons[reason] ?? reason.replaceAll('_', ' ')) : '';
 const joinFetchCauses: Record<string, string> = {
   state_unavailable: 'this home could not save the latest shared state',
   followed_unavailable: 'your watane app could not say whom you follow',
@@ -70,7 +71,8 @@ export default function SharedSpaces(props: { changed?: number }) {
   const backgroundError = (error: unknown) => {
     const reason = showReason(errorCode(error));
     const label = joinedNotice();
-    if (label) joinMessage(label, `. ${reason}`);
+    setJoinedNotice(undefined);
+    if (label) setMessage(<>Joined <bdi>{label}</bdi>. {reason}</>);
     else setMessage(reason);
   };
   const [refused, setRefused] = createSignal<Record<string, string>>({});
@@ -196,7 +198,8 @@ export default function SharedSpaces(props: { changed?: number }) {
       <div><h3>Join a space</h3><label for="shared-invite">Invite</label><input id="shared-invite" value={invite()} onInput={event => setInvite(event.currentTarget.value)} /><button disabled={busy() || !invite().trim()} onClick={() => void join()}>Join</button></div>
     </div>
     <Show when={message()}><p role="status">{message()}</p></Show>
-    <For each={spaces()}>{entry => <article class="shared-space"><h3>{entry.title || 'Shared space'}</h3>
+    <For each={spaces()}>{entry => <article class="shared-space"><h3>{entry.title || `Shared space · ${entry.space.slice(-8)}`}</h3>
+      <Show when={entry.members.some(member => member.convener && member['this-home'])}><p>Invite: <code>{entry.space}</code></p></Show>
       <ul><For each={entry.members.map(member => shown(member, refused()[entry.space]))}>{member => <li><span aria-hidden="true">● </span><code>{member.key}</code>: {member.state}{member.seq ? `, batch ${member.seq}` : ''}{member.seen ? `, received ${new Date(member.seen).toLocaleString()}` : ''}{member.reason ? `: ${showReason(member.reason)}` : ''}{member['this-home'] || member.convener ? ` (${[member['this-home'] && 'this home', member.convener && 'convener'].filter(Boolean).join(', ')})` : ''}</li>}</For></ul>
       <div class="actions"><button disabled={busy()} onClick={() => void fetchSpace(entry.space)}>Fetch now</button><button disabled={busy() || !entry.joined} onClick={() => void share(entry.space)}>Share ({pending()[entry.space] ?? 0} pending)</button><button disabled={busy() || !entry.joined} onClick={() => void publish(entry.space)}>Write file again</button></div>
       <label for={`batch-${entry.space}`}>Give a batch file</label><input id={`batch-${entry.space}`} type="file" accept=".batch,application/octet-stream" onChange={event => setFile(event.currentTarget.files?.[0] ?? null)} /><button disabled={busy() || !file()} onClick={() => void offer(entry.space)}>Check file</button>

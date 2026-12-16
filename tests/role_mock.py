@@ -314,8 +314,6 @@ def main():
                     page(preview, 'agent', 'script.release', {'profile': CASSETTE['profile'], 'subject': subject})
                 assert turn.result(timeout=20) == 'error:refused'
             assert all(claim['item'] != second for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
-            page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
-                'identity': IDENTITY, 'name': 'rater', 'enabled': False})
             # F-WRK-4: disabling the role releases its claim and lets a person take the next item.
             available = mcp(preview, 'role-item', {'space': SPACE})
             assert mcp(preview, 'role-turn', {'space': SPACE, 'item': available}) == 'error:refused'
@@ -327,6 +325,7 @@ def main():
             outage_item = mcp(preview, 'role-item', {'space': SPACE})
             page(preview, 'agent', 'script.outage', {'profile': CASSETTE['profile'], 'subject': subject})
             assert mcp(preview, 'role-turn', {'space': SPACE, 'item': outage_item}) == 'error:unavailable'  # F-WRK-4
+            assert mcp(preview, 'role-turn-detailed', {'space': SPACE, 'item': outage_item}) == 'error:unavailable'  # S561 r1 P1.2 / F-WRK-4
             assert all(claim['item'] != outage_item for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
             page(preview, 'agent', 'script.install', {'profile': CASSETTE['profile'],
                  'subject': subject, 'answer': answer, 'failed': True})
