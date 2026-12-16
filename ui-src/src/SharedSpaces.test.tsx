@@ -545,7 +545,7 @@ test('s561_ac1_ac2_F_SHR_7_joined_row_hides_invite_and_reuses_refresh_title', as
   dispose();
 });
 
-test('s561_ac4_F_SHR_7_join_ack_survives_later_reload_failure', async () => {
+test('s565_ac3_F_SHR_7_join_ack_clears_after_first_background_refresh', async () => {
   const { createSignal } = await import('solid-js');
   const [changed, setChanged] = createSignal(0);
   const space = 'shared:convener.00112233445566778899aabbccddeeff';
@@ -567,9 +567,52 @@ test('s561_ac4_F_SHR_7_join_ack_survives_later_reload_failure', async () => {
   await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).toContain('Joined Q1'));
   fail = true; setChanged(1);
   await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).toContain('Reload the page and try again'));
-  expect(host.querySelector('[role=status]')?.textContent).toContain('Joined Q1');
+  expect(host.querySelector('[role=status]')?.textContent).not.toContain('Joined Q1');
   setChanged(2);
   await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).not.toContain('Joined Q1'));
+  dispose();
+});
+
+test('s565_ac3_F_SHR_7_successful_background_reload_clears_join_notice', async () => {
+  const { createSignal } = await import('solid-js');
+  const [changed, setChanged] = createSignal(0);
+  const space = 'shared:convener.00112233445566778899aabbccddeeff';
+  const row = { space, title: 'Q1', convener: 'convener', joined: true, members: [] };
+  let joined = false;
+  let fail = false;
+  let reads = 0;
+  window.watane = { call: async name => {
+    if (name === 'owner.followed' || name === 'owner.access') return { ok: [] };
+    if (name === 'sharing.spaces') { reads++; return fail ? { err: 'corrupt_store' } : { ok: joined ? [space] : [] }; }
+    if (name === 'owner.join') { joined = true; return { ok: space }; }
+    if (name === 'sharing.refresh' || name === 'sharing.members') return { ok: row };
+    return { ok: null };
+  }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <SharedSpaces changed={changed()} />, host);
+  const invite = host.querySelector('#shared-invite') as HTMLInputElement;
+  invite.value = space; invite.dispatchEvent(new Event('input', { bubbles: true }));
+  (Array.from(host.querySelectorAll('button')).find(b => b.textContent === 'Join') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).toContain('Joined Q1'));
+  const before = reads;
+  setChanged(1);
+  await vi.waitFor(() => expect(reads).toBeGreaterThan(before));
+  await vi.waitFor(() => expect(host.querySelector('.shared-space h3')?.textContent).toBe('Q1'));
+  fail = true; setChanged(2);
+  await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).toContain('Reload the page and try again'));
+  expect(host.querySelector('[role=status]')?.textContent).not.toContain('Joined Q1');
+  dispose();
+});
+
+test.each(['Failed to fetch', 'connection'])('s565_ac1_F_SHR_7_%s_gives_connection_next_step', async reason => {
+  window.watane = { call: async name => {
+    if (name === 'owner.followed') throw new Error(reason);
+    return { ok: [] };
+  }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <SharedSpaces />, host);
+  await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).toMatch(/reload the page/i));
+  expect(host.querySelector('[role=status]')?.textContent).not.toBe(reason);
   dispose();
 });
 
@@ -621,7 +664,9 @@ test('s561_ac3_F_SHR_7_same_tick_denial_does_not_change_join_advice', async () =
 
 test.each([
   ['member_not_followed', 'Follow their channel'],
-  ['owner_only', 'Ask the convener'],
+  ['owner_only', 'Open it in your watane app'],
+  ['not_invited', 'Ask the convener for an invite'],
+  ['not_convener', 'Ask the convener'],
 ])('s561_ac4_F_SHR_7_join_%s_gives_next_step', async (code, advice) => {
   window.watane = { call: async name => name === 'owner.join' ? { err: code } : { ok: [] }, on: () => {} };
   const host = document.createElement('div'); document.body.append(host);
@@ -633,17 +678,18 @@ test.each([
   dispose();
 });
 
-test('s561_ac4_F_SHR_7_failed_fetch_has_a_next_step', async () => {
+test('s565_ac2_F_SHR_7_unreachable_fetch_has_a_next_step', async () => {
   const space = 'shared:convener.00112233445566778899aabbccddeeff';
   window.watane = { call: async name => {
     if (name === 'owner.followed' || name === 'owner.access') return { ok: [] };
     if (name === 'sharing.spaces') return { ok: [space] };
     if (name === 'sharing.members') return { ok: { space, title: 'Q1', convener: 'convener', joined: true,
-      members: [{ key: 'convener', convener: true, 'this-home': false, state: 'missing', reason: 'failed' }] } };
+      members: [{ key: 'convener', convener: true, 'this-home': false, state: 'missing', reason: 'unreachable' }] } };
     return { ok: null };
   }, on: () => {} };
   const host = document.createElement('div'); document.body.append(host);
   const dispose = render(() => <SharedSpaces />, host);
   await vi.waitFor(() => expect(host.querySelector('.shared-space li')?.textContent).toContain('Use Fetch now to try again, or use Check file'));
+  expect(host.querySelector('.shared-space')?.textContent).not.toContain(space); // F-SHR-7: member home cannot expose convener invite
   dispose();
 });

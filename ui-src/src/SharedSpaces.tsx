@@ -29,7 +29,7 @@ const reasons: Record<string, string> = {
   invalid_location: 'This member’s followed web address is not a valid HTTPS address',
   unavailable: 'Your watane app could not say whom you follow; try again.',
   not_granted: 'Fetching needs the permission “Read public files from web locations you explicitly followed”; give a batch file instead',
-  not_found: 'No batch file was found', unreachable: 'This web address could not be reached',
+  not_found: 'No batch file was found', unreachable: 'This web address could not be reached. Use Fetch now to try again, or use Check file.',
   too_large: 'The batch file is too large', bad_signature: 'The file is not signed by the member it names',
   stale: 'This batch is older than the one already held', equivocation: 'Conflicting batches have the same number',
   compromised: 'This member’s key is compromised',
@@ -38,8 +38,11 @@ const reasons: Record<string, string> = {
   corrupt_store: 'This home’s shared data could not be read. Reload the page and try again.',
   not_shared: 'This space is unavailable here; check the invite and join again.',
   member_not_followed: 'This member is not followed here. Follow their channel, then try again.',
-  owner_only: 'Only the convener can do this. Ask the convener to update the shared space.',
-  failed: 'The batch file could not be fetched. Use Fetch now to try again, or use Check file.',
+  owner_only: 'This action is available only on the owner page. Open it in your watane app and try again.',
+  not_invited: 'You have not joined this shared space. Ask the convener for an invite, then join it.',
+  not_convener: 'Only the convener can invite members. Ask the convener to update the shared space.',
+  'Failed to fetch': 'The page could not reach your watane app. Check its connection, then reload the page and try again.',
+  connection: 'The page lost its connection to your watane app. Reload the page and try again.',
   state_conflict: 'The shared space changed while you were sharing. Review it and try again.',
   state_unavailable: 'This home could not save the latest shared state. Try again.',
 };
@@ -105,10 +108,17 @@ export default function SharedSpaces(props: { changed?: number }) {
     }
     setPending(counts);
   };
+  const backgroundReload = async () => {
+    const notice = joinedNotice();
+    try {
+      await reload();
+      if (notice && joinedNotice() === notice) setJoinedNotice(undefined);
+    } catch (error) { backgroundError(error); }
+  };
   onMount(() => {
-    void reload().then(() => Promise.all(spaces().map(row => fetchMembers(row.space)))).then(reload).catch(backgroundError);
+    void reload().then(() => Promise.all(spaces().map(row => fetchMembers(row.space)))).then(backgroundReload).catch(backgroundError);
   });
-  createEffect(() => { if ((props.changed ?? 0) > 0 && untrack(() => spaces().length) > 0) void reload().catch(backgroundError); });
+  createEffect(() => { if ((props.changed ?? 0) > 0 && untrack(() => spaces().length) > 0) void backgroundReload(); });
   const run = async (action: () => Promise<void>, own = false, joinedSpace?: () => string | undefined) => {
     setBusy(true); setMessage(''); setJoinedNotice(undefined);
     try { await action(); await reload(); } catch (error) {
@@ -133,6 +143,7 @@ export default function SharedSpaces(props: { changed?: number }) {
       try { space = await call<string>('owner.join', { invite: invite().trim() }); }
       catch (error) {
         if (errorCode(error) === 'no_location') throw new Error('The convener has no web address. Ask them to add one, then join with the invite again.');
+        if (errorCode(error) === 'member_not_followed') throw new Error('The convener is not followed here. Follow their channel, then join with the invite again.');
         throw error;
       }
       joinedLabel = 'this space';
