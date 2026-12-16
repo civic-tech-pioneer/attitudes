@@ -442,3 +442,13 @@ Upkeep lane. Sketched 2026-12-16 by Deputy Paper, without a spec-check (upkeep: 
 - Protects: core (#163), else polish.
 - PR body: `Fixes #<n>` for each issue fixed, `Refs #<n>` for one fixed in part (comment the parts still open on the issue).
 - Done 2026-12-16 (PR #196, rebase 72f13769; builder Codex, reviewer Claude, 2 rounds: r1 2/5, r2 0/6; adversary BREACHED r1 (deleted section 10 line, fixed) then HELD; user-sim r2 REJECTED 1 on #193 P1.4 only, graded polish). Refs #163 (F-WRK-2 gap reported on #163), Refs #193. A person can now find the invite again on the convener's own row after a reload. Accepted A1.1, A2.1 (#197). Leftovers #193, #197, #198. ~3 h in flight.
+
+### S565: attitudes upkeep (#197, #193, #198)
+Upkeep lane. Sketched 2026-12-16 by Deputy Scissors, without a spec-check (upkeep: each item is its issue's own check). Builder Codex, reviewer Claude.
+1. Core first: #197. The two risks accepted at S561 are recorded: the S554 R1.1 line in `design/TECHNICAL.md` 10 covers the join status sentence and the space row heading; the S561 A1.1 and Test limit A1.1 lines in `design/store/TECHNICAL.md` become one.
+2. #193's open part: "Failed to fetch" and watane.js's `connection` error give the person a next step; the `failed` reason entry matches a code logic produces, or goes. The P2.6 wordings (owner_only, not_invited, not_convener, member_not_followed on a join) where cheap.
+3. #198 polish where cheap.
+- Touches: attitudes `design/`, `ui-src/` (SharedSpaces and its tests), `logic/` only if a reason code changes, `tests/`. Interfaces: none changed.
+- Protects: core (#197, #193's next step), else polish.
+- PR body: `Fixes #<n>` for each issue fixed, `Refs #<n>` for one fixed in part (comment the parts still open on the issue).
+- Done 2026-12-16 (PR #201, rebase df4c02f8; builder Codex, reviewer Claude, 2 rounds: r1 1/3, r2 0/4; adversary HELD, user-sim ACCEPTED r2). Digest: a lost page connection now tells the person to reload and try again, on the real host and in Safari and Firefox. Leftovers: #202.
