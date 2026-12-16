@@ -6,9 +6,18 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
+### S572: attitudes upkeep: pin F-WRK-2 and F-WRK-4 (#163, #202)
+Upkeep lane. Sketched 2026-12-16 by Deputy Scissors, without a spec-check (upkeep: each item is its issue's own check). Builder Codex, reviewer Claude.
+1. Core first (#163): a test names F-WRK-2 and each check it makes; F-WRK-4 is checked again against its changed definition, and a test names it. An id with no behaviour behind it is reported on #163 (it then goes to the main line), not built here.
+2. #202 P2.1 to P2.4 (join-fetch test, duplicate test, A1.1 wording, the broad TypeError mapping only if cheap).
+- Touches: attitudes tests, `ui-src/src/SharedSpaces.tsx` and its test, `design/TECHNICAL.md`; code only where a pin finds a gap. Interfaces: none changed (C1 untouched; #199 waits on /decompose).
+- Protects: core (#163), else polish.
+- PR body: `Fixes #<n>` for each issue fixed, `Refs #<n>` for one fixed in part (comment the parts still open on the issue).
+
 ## Done
 
 ## Deputy decisions
+- 2026-12-16 (Deputy Scissors) S572 sketched as attitudes upkeep without a spec-check. Undo: cheap.
 - 2026-12-16 (Deputy Scissors) S565 sketched as attitudes upkeep without a spec-check. Undo: cheap.
 - 2026-12-16 (Deputy Scissors) S561 merged on r2 approve (r1 2/5, r2 0/6; adversary HELD; user-sim REJECTED 1 on #193 P1.4 'Failed to fetch' next step only, graded polish: #193 is polish and the sketch took it where cheap; PR body changed to Refs #193, the open parts commented on #193). Accepted A1.1 (under S540 A2.1) and A2.1 (convener row title can pass for page text; same class as S554 R1.1); their spec lines go in via #197. Polish #198. Undo: reopen as a slice.
 - 2026-12-15 (Deputy Rock) S545 sketched as attitudes upkeep without a spec-check. Undo: cheap.
