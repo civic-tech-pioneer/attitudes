@@ -1,5 +1,5 @@
 /** Shared space owner controls, owned by design/TECHNICAL.md sections 6 and 8. */
-import { createEffect, createSignal, For, onMount, Show, untrack } from 'solid-js';
+import { createEffect, createSignal, For, onMount, Show, untrack, type JSX } from 'solid-js';
 
 type Followed = { key: string; location?: string; compromised: boolean };
 type Member = { key: string; convener: boolean; 'this-home': boolean; state: 'shared' | 'silent' | 'missing' | 'excluded'; seq?: number; seen?: number; reason?: string };
@@ -37,12 +37,13 @@ const reasons: Record<string, string> = {
   invite_invalid: 'This invite is invalid. Ask the convener for a new invite, then try again.',
   corrupt_store: 'This home’s shared data could not be read. Reload the page and try again.',
   not_shared: 'This space is unavailable here; check the invite and join again.',
-  member_not_followed: 'This member is no longer followed. Check whom you follow, then try again.',
+  member_not_followed: 'This member is not followed here. Follow their channel, then try again.',
+  owner_only: 'Only the convener can do this. Ask the convener to update the shared space.',
   state_conflict: 'The shared space changed while you were sharing. Review it and try again.',
   state_unavailable: 'This home could not save the latest shared state. Try again.',
 };
 const errorCode = (error: unknown) => error instanceof Error ? error.message : String(error);
-const showReason = (reason?: string, own = false) => reason === 'batch_too_large' && own ? 'The batch file is too large to share' : reason ? (reasons[reason] ?? reason.replaceAll('_', ' ')) : '';
+const showReason = (reason?: string, own = false) => reason === 'batch_too_large' && own ? 'The batch file is too large to share' : reason ? (reasons[reason] ?? (reason === 'failed' ? 'The batch file could not be fetched. Use Fetch now to try again, or use Check file.' : reason.replaceAll('_', ' '))) : '';
 const joinFetchCauses: Record<string, string> = {
   state_unavailable: 'this home could not save the latest shared state',
   followed_unavailable: 'your watane app could not say whom you follow',
@@ -60,7 +61,18 @@ export default function SharedSpaces(props: { changed?: number }) {
   const [selected, setSelected] = createSignal<string[]>([]);
   const [file, setFile] = createSignal<File | null>(null);
   const [busy, setBusy] = createSignal(false);
-  const [message, setMessage] = createSignal('');
+  const [message, setMessage] = createSignal<string | JSX.Element>('');
+  const [joinedNotice, setJoinedNotice] = createSignal<string>();
+  const joinMessage = (label: string, suffix: string) => {
+    setJoinedNotice(label);
+    setMessage(<>Joined <bdi>{label}</bdi>{suffix}</>);
+  };
+  const backgroundError = (error: unknown) => {
+    const reason = showReason(errorCode(error));
+    const label = joinedNotice();
+    if (label) joinMessage(label, `. ${reason}`);
+    else setMessage(reason);
+  };
   const [refused, setRefused] = createSignal<Record<string, string>>({});
   /** Fetches a space's members; a whole-call `not_granted` from watane is kept for display (TECHNICAL 8.4). */
   const fetchMembers = async (space: string) => {
@@ -81,7 +93,7 @@ export default function SharedSpaces(props: { changed?: number }) {
     for (const row of rows) {
       const previous = memberCounts.get(row.space);
       memberCounts.set(row.space, row.members.length);
-      if (previous !== undefined && row.members.length > previous) void fetchMembers(row.space).then(reload).catch(error => setMessage(showReason(errorCode(error))));
+      if (previous !== undefined && row.members.length > previous) void fetchMembers(row.space).then(reload).catch(backgroundError);
     }
     const counts: Record<string, number> = {};
     for (const row of rows) {
@@ -92,15 +104,16 @@ export default function SharedSpaces(props: { changed?: number }) {
     setPending(counts);
   };
   onMount(() => {
-    void reload().then(() => Promise.all(spaces().map(row => fetchMembers(row.space)))).then(reload).catch(error => setMessage(showReason(errorCode(error))));
+    void reload().then(() => Promise.all(spaces().map(row => fetchMembers(row.space)))).then(reload).catch(backgroundError);
   });
-  createEffect(() => { if ((props.changed ?? 0) > 0 && untrack(() => spaces().length) > 0) void reload().catch(error => setMessage(showReason(errorCode(error)))); });
+  createEffect(() => { if ((props.changed ?? 0) > 0 && untrack(() => spaces().length) > 0) void reload().catch(backgroundError); });
   const run = async (action: () => Promise<void>, own = false, joinedSpace?: () => string | undefined) => {
-    setBusy(true); setMessage('');
+    setBusy(true); setMessage(''); setJoinedNotice(undefined);
     try { await action(); await reload(); } catch (error) {
       const reason = errorCode(error);
       const joined = joinedSpace?.();
-      setMessage(joined ? `Joined ${joined}. ${showReason(reason, own)}` : reason === 'no_identity'
+      if (joined) joinMessage(joined, `. ${showReason(reason, own)}`);
+      else setMessage(reason === 'no_identity'
         ? 'Sharing needs the watane app with your identity; a preview or a home without the app cannot share.' : showReason(reason, own));
     }
     finally { setBusy(false); }
@@ -134,17 +147,17 @@ export default function SharedSpaces(props: { changed?: number }) {
         const result = await fetchMembers(space);
         await titleFor(result.current);
         if (result.notGranted) {
-          setMessage(`Joined ${joinedLabel}, but fetching its convener’s batch needs the permission “Read public files from web locations you explicitly followed”. Grant it, or ask the convener for the batch file and use Check file.`);
+          joinMessage(joinedLabel ?? 'this space', ', but fetching its convener’s batch needs the permission “Read public files from web locations you explicitly followed”. Grant it, or ask the convener for the batch file and use Check file.');
         } else if (result.current.members?.find(member => member.convener)?.reason === 'not_found') {
-          setMessage(`Joined ${joinedLabel}, but the convener’s batch file is missing. Ask the convener to write the file, or use Check file.`);
+          joinMessage(joinedLabel ?? 'this space', ', but the convener’s batch file is missing. Ask the convener to write the file, or use Check file.');
         } else {
-          setMessage(`Joined ${joinedLabel}. Checked the convener’s batch; see its row for the result.`);
+          joinMessage(joinedLabel ?? 'this space', '. Checked the convener’s batch; see its row for the result.');
         }
       }
       catch (error) {
         await titleFor();
         const reason = errorCode(error);
-        setMessage(reason === 'corrupt_store' ? `Joined ${joinedLabel}. ${showReason(reason)}` : `Joined ${joinedLabel}, but fetching its convener’s batch failed because ${joinFetchCauses[reason] ?? 'the file could not be checked'}; use Fetch now on its row to try again.`);
+        joinMessage(joinedLabel ?? 'this space', reason === 'corrupt_store' ? `. ${showReason(reason)}` : `, but fetching its convener’s batch failed because ${joinFetchCauses[reason] ?? 'the file could not be checked'}; use Fetch now on its row to try again.`);
       }
     }, false, () => joinedLabel);
   };
@@ -183,7 +196,7 @@ export default function SharedSpaces(props: { changed?: number }) {
       <div><h3>Join a space</h3><label for="shared-invite">Invite</label><input id="shared-invite" value={invite()} onInput={event => setInvite(event.currentTarget.value)} /><button disabled={busy() || !invite().trim()} onClick={() => void join()}>Join</button></div>
     </div>
     <Show when={message()}><p role="status">{message()}</p></Show>
-    <For each={spaces()}>{entry => <article class="shared-space"><h3>{entry.title || 'Joining shared space'}</h3><p>Invite: <code>{entry.space}</code></p>
+    <For each={spaces()}>{entry => <article class="shared-space"><h3>{entry.title || 'Shared space'}</h3>
       <ul><For each={entry.members.map(member => shown(member, refused()[entry.space]))}>{member => <li><span aria-hidden="true">● </span><code>{member.key}</code>: {member.state}{member.seq ? `, batch ${member.seq}` : ''}{member.seen ? `, received ${new Date(member.seen).toLocaleString()}` : ''}{member.reason ? `: ${showReason(member.reason)}` : ''}{member['this-home'] || member.convener ? ` (${[member['this-home'] && 'this home', member.convener && 'convener'].filter(Boolean).join(', ')})` : ''}</li>}</For></ul>
       <div class="actions"><button disabled={busy()} onClick={() => void fetchSpace(entry.space)}>Fetch now</button><button disabled={busy() || !entry.joined} onClick={() => void share(entry.space)}>Share ({pending()[entry.space] ?? 0} pending)</button><button disabled={busy() || !entry.joined} onClick={() => void publish(entry.space)}>Write file again</button></div>
       <label for={`batch-${entry.space}`}>Give a batch file</label><input id={`batch-${entry.space}`} type="file" accept=".batch,application/octet-stream" onChange={event => setFile(event.currentTarget.files?.[0] ?? null)} /><button disabled={busy() || !file()} onClick={() => void offer(entry.space)}>Check file</button>
