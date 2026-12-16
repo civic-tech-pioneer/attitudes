@@ -559,31 +559,36 @@ test('s561_ac1_ac2_F_SHR_7_joined_row_hides_invite_and_reuses_refresh_title', as
   dispose();
 });
 
-test('s565_ac3_F_SHR_7_join_ack_clears_after_first_background_refresh', async () => {
+test('s565_ac3_F_SHR_7_join_ack_survives_first_background_error', async () => {
   const { createSignal } = await import('solid-js');
   const [changed, setChanged] = createSignal(0);
   const space = 'shared:convener.00112233445566778899aabbccddeeff';
   const row = { space, title: 'Q1', convener: 'convener', joined: true, members: [] };
   let joined = false;
   let fail = false;
+  let reads = 0;
   window.watane = { call: async name => {
     if (name === 'owner.followed' || name === 'owner.access') return { ok: [] };
-    if (name === 'sharing.spaces') return fail ? { err: 'corrupt_store' } : { ok: joined ? [space] : [] };
+    if (name === 'sharing.spaces') { reads++; return fail ? { err: 'corrupt_store' } : { ok: joined ? [space] : [] }; }
     if (name === 'owner.join') { joined = true; return { ok: space }; }
     if (name === 'sharing.refresh' || name === 'sharing.members') return { ok: row };
     return { ok: null };
   }, on: () => {} };
   const host = document.createElement('div'); document.body.append(host);
   const dispose = render(() => <SharedSpaces changed={changed()} />, host);
+  await vi.waitFor(() => expect(reads).toBeGreaterThanOrEqual(2));
   const invite = host.querySelector('#shared-invite') as HTMLInputElement;
   invite.value = space; invite.dispatchEvent(new Event('input', { bubbles: true }));
   (Array.from(host.querySelectorAll('button')).find(b => b.textContent === 'Join') as HTMLButtonElement).click();
   await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).toContain('Joined Q1'));
+  await vi.waitFor(() => expect(reads).toBe(3));
   fail = true; setChanged(1);
   await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).toContain('Reload the page and try again'));
-  expect(host.querySelector('[role=status]')?.textContent).not.toContain('Joined Q1');
+  expect(host.querySelector('[role=status]')?.textContent).toContain('Joined Q1');
+  expect(reads).toBe(4);
   setChanged(2);
   await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).not.toContain('Joined Q1'));
+  expect(reads).toBe(5);
   dispose();
 });
 
@@ -620,13 +625,25 @@ test('s565_ac3_F_SHR_7_successful_background_reload_clears_join_notice', async (
 
 test.each(['Failed to fetch', 'connection'])('s565_ac1_F_SHR_7_%s_gives_connection_next_step', async reason => {
   window.watane = { call: async name => {
-    if (name === 'owner.followed') throw new Error(reason);
+    if (name === 'owner.followed') throw reason === 'connection' ? new WataneError('connection', 'The page connection closed') : new Error(reason);
     return { ok: [] };
   }, on: () => {} };
   const host = document.createElement('div'); document.body.append(host);
   const dispose = render(() => <SharedSpaces />, host);
   await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).toMatch(/reload the page/i));
   expect(host.querySelector('[role=status]')?.textContent).not.toBe(reason);
+  dispose();
+});
+
+test.each(['Load failed', 'NetworkError when attempting to fetch resource.'])('s565_r1_F_SHR_7_%s_typeerror_gives_network_next_step', async message => {
+  window.watane = { call: async name => {
+    if (name === 'owner.followed') throw new TypeError(message);
+    return { ok: [] };
+  }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <SharedSpaces />, host);
+  await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).toContain('Check its connection, then reload the page'));
+  expect(host.querySelector('[role=status]')?.textContent).not.toContain(message);
   dispose();
 });
 
