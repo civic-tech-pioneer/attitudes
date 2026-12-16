@@ -24,7 +24,7 @@ const mount = () => {
 };
 
 // The validator's test from the S387 r1 review (#103 P1.1).
-test('ac1_F_WRK_2_owner_page_explains_missing_matching_role', async () => {
+test('ac1_F_SHW_5_owner_page_explains_missing_matching_role', async () => {
   const { host, dispose, guidance, type } = mount();
   await vi.waitFor(() => expect(host.textContent).toContain('rater'));
   expect(guidance()).toBe('');
@@ -36,7 +36,7 @@ test('ac1_F_WRK_2_owner_page_explains_missing_matching_role', async () => {
   dispose();
 });
 
-test('ac2_F_WRK_2_old_line_hides_while_the_hint_shows', async () => {
+test('ac2_F_SHW_5_old_line_hides_while_the_hint_shows', async () => {
   const { host, dispose, guidance, type } = mount();
   await vi.waitFor(() => expect(host.textContent).toContain('rater'));
   expect(host.textContent).toContain(OLD_LINE);
@@ -46,7 +46,7 @@ test('ac2_F_WRK_2_old_line_hides_while_the_hint_shows', async () => {
   dispose();
 });
 
-test('ac3_F_WRK_2_no_hint_for_a_kind_no_listed_role_has', async () => {
+test('ac3_F_SHW_5_no_hint_for_a_kind_no_listed_role_has', async () => {
   const { host, dispose, guidance, type } = mount();
   await vi.waitFor(() => expect(host.textContent).toContain('rater'));
   type('local/nope#subject.item:zzz');

@@ -317,6 +317,7 @@ def main():
             # F-WRK-4: disabling the role releases its claim and lets a person take the next item.
             available = mcp(preview, 'role-item', {'space': SPACE})
             assert mcp(preview, 'role-turn', {'space': SPACE, 'item': available}) == 'error:refused'
+            assert mcp(preview, 'role-turn-detailed', {'space': SPACE, 'item': available}) == 'error:refused'  # S572 AC1 / F-WRK-4: disabled role refuses the detailed turn too.
             page(preview, 'attitudes', 'api.claim', {'space': SPACE, 'worklist': WORK,
                  'item': available, 'ttl': 60_000})
             # S493 AC1 and AC2: C5 unavailable and failed remain distinct, and neither leaves a claim.
@@ -331,6 +332,7 @@ def main():
                  'subject': subject, 'answer': answer, 'failed': True})
             failed_item = mcp(preview, 'role-item', {'space': SPACE})
             assert mcp(preview, 'role-turn', {'space': SPACE, 'item': failed_item}) == 'error:failed'  # F-WRK-4
+            assert mcp(preview, 'role-turn-detailed', {'space': SPACE, 'item': failed_item}) == 'error:failed'  # S572 AC1 / F-WRK-4: C5 failure remains distinct.
             assert all(claim['item'] != failed_item for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
             # S540 AC1 / F-WRK-4: completed turns free their sessions.
             page(preview, 'agent', 'script.install', {'profile': CASSETTE['profile'],
