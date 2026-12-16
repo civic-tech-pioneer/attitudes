@@ -6,9 +6,19 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
+### S565: attitudes upkeep (#197, #193, #198)
+Upkeep lane. Sketched 2026-12-16 by Deputy Scissors, without a spec-check (upkeep: each item is its issue's own check). Builder Codex, reviewer Claude.
+1. Core first: #197. The two risks accepted at S561 are recorded: the S554 R1.1 line in `design/TECHNICAL.md` 10 covers the join status sentence and the space row heading; the S561 A1.1 and Test limit A1.1 lines in `design/store/TECHNICAL.md` become one.
+2. #193's open part: "Failed to fetch" and watane.js's `connection` error give the person a next step; the `failed` reason entry matches a code logic produces, or goes. The P2.6 wordings (owner_only, not_invited, not_convener, member_not_followed on a join) where cheap.
+3. #198 polish where cheap.
+- Touches: attitudes `design/`, `ui-src/` (SharedSpaces and its tests), `logic/` only if a reason code changes, `tests/`. Interfaces: none changed.
+- Protects: core (#197, #193's next step), else polish.
+- PR body: `Fixes #<n>` for each issue fixed, `Refs #<n>` for one fixed in part (comment the parts still open on the issue).
+
 ## Done
 
 ## Deputy decisions
+- 2026-12-16 (Deputy Scissors) S565 sketched as attitudes upkeep without a spec-check. Undo: cheap.
 - 2026-12-16 (Deputy Scissors) S561 merged on r2 approve (r1 2/5, r2 0/6; adversary HELD; user-sim REJECTED 1 on #193 P1.4 'Failed to fetch' next step only, graded polish: #193 is polish and the sketch took it where cheap; PR body changed to Refs #193, the open parts commented on #193). Accepted A1.1 (under S540 A2.1) and A2.1 (convener row title can pass for page text; same class as S554 R1.1); their spec lines go in via #197. Polish #198. Undo: reopen as a slice.
 - 2026-12-15 (Deputy Rock) S545 sketched as attitudes upkeep without a spec-check. Undo: cheap.
 - 2026-12-15 (Deputy Rock) S540 merged on r2 approve (r1 1/2, r2 0/4; adversary HELD; user-sim REJECTED 1 = A2.1). Accepted A2.1 (a >64 concurrent burst after dropped turns can be refused below the cap: three unusual events, class of the recorded "failed list or delete can leave the cap full"), A2.2 (tight C5 `list` polling up to 3 s at a cap held by running sessions; a granted capability's own calls), A2.3 (cleanup assumes C5 reports a role turn `idle` only once its answer is ready; raised with agentic-harness). Lines in design/store/TECHNICAL.md.
