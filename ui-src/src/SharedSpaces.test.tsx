@@ -6,6 +6,22 @@ import SharedSpaces from './SharedSpaces';
 
 afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); });
 
+test('regress_s561_convener_finds_invite_after_reload', async () => {
+  const space = 'shared:alice.00112233445566778899aabbccddeeff';
+  window.watane = { call: async name => {
+    if (name === 'owner.followed' || name === 'owner.access') return { ok: [] };
+    if (name === 'sharing.spaces') return { ok: [space] };
+    if (name === 'sharing.members') return { ok: { space, title: 'Q1 backlog', convener: 'alice', joined: true,
+      members: [{ key: 'alice', convener: true, 'this-home': true, state: 'shared', seq: 1 }, { key: 'bob', convener: false, 'this-home': false, state: 'missing' }] } };
+    return { ok: null };
+  }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <SharedSpaces />, host);
+  await vi.waitFor(() => expect(host.textContent).toContain('Q1 backlog'));
+  expect(host.textContent).toContain(space); // F-SHR-1
+  dispose();
+});
+
 test('ac1_F_SAF_3_public_warning_precedes_first_share', async () => {
   window.watane = { call: async name => ({ ok: name === 'owner.followed' ? [{ key: 'bob', compromised: false }] : [] }), on: () => {} };
   const host = document.createElement('div'); document.body.append(host);
