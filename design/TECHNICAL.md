@@ -73,7 +73,7 @@ Not protected S554 R1.1 (S561 A2.1): a convener's signed roster title (up to 102
 the page's join status sentence, isolated with `<bdi>`, and forms the space row heading (its own
 block), so it can still read like the page's advice; nothing is granted, signed or retracted without
 the owner's own action.
-Not protected S565 A1.1: overlapping background reloads for spaces with the same title can clear a later
+Not protected S565 A1.1: overlapping background reloads for spaces with the same title (or both untitled) can clear a later
 join's label; a later error then loses only its "Joined" context.
 Not protected R2.3: linked `subject` and `kind` are not screened
 for control or format (Cc/Cf) characters; the link values are only compared,
