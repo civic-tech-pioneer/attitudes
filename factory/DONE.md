@@ -452,3 +452,12 @@ Upkeep lane. Sketched 2026-12-16 by Deputy Scissors, without a spec-check (upkee
 - Protects: core (#197, #193's next step), else polish.
 - PR body: `Fixes #<n>` for each issue fixed, `Refs #<n>` for one fixed in part (comment the parts still open on the issue).
 - Done 2026-12-16 (PR #201, rebase df4c02f8; builder Codex, reviewer Claude, 2 rounds: r1 1/3, r2 0/4; adversary HELD, user-sim ACCEPTED r2). Digest: a lost page connection now tells the person to reload and try again, on the real host and in Safari and Firefox. Leftovers: #202.
+
+### S572: attitudes upkeep: pin F-WRK-2 and F-WRK-4 (#163, #202)
+Upkeep lane. Sketched 2026-12-16 by Deputy Scissors, without a spec-check (upkeep: each item is its issue's own check). Builder Codex, reviewer Claude.
+1. Core first (#163): a test names F-WRK-2 and each check it makes; F-WRK-4 is checked again against its changed definition, and a test names it. An id with no behaviour behind it is reported on #163 (it then goes to the main line), not built here.
+2. #202 P2.1 to P2.4 (join-fetch test, duplicate test, A1.1 wording, the broad TypeError mapping only if cheap).
+- Touches: attitudes tests, `ui-src/src/SharedSpaces.tsx` and its test, `design/TECHNICAL.md`; code only where a pin finds a gap. Interfaces: none changed (C1 untouched; #199 waits on /decompose).
+- Protects: core (#163), else polish.
+- PR body: `Fixes #<n>` for each issue fixed, `Refs #<n>` for one fixed in part (comment the parts still open on the issue).
+- Done 2026-12-16 (PR #205, rebase 49945029; builder Codex, reviewer Claude; 1 round: r1 0/3, adversary HELD, user-sim ACCEPTED; about 50 min in flight). Digest: F-WRK-4 is pinned on a real host; F-WRK-2 has no behaviour behind it (moved to #207, build); the sharing join errors give a next step. Fixes #202; #163 closed to #207. Accepted A1.1 (network-error wording). Polish #206.
