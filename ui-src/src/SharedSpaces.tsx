@@ -8,7 +8,12 @@ type Access = { 'declared-reads': string[]; 'declared-writes': string[] };
 type Result<T> = { ok: T } | { err: string };
 
 async function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
-  const result = await window.watane.call(name, args) as Result<T>;
+  let result: Result<T>;
+  try { result = await window.watane.call(name, args) as Result<T>; }
+  catch (error) {
+    if (error instanceof TypeError) throw new Error('Failed to fetch');
+    throw error;
+  }
   if ('err' in result) throw new Error(result.err);
   return result.ok;
 }
@@ -46,7 +51,10 @@ const reasons: Record<string, string> = {
   state_conflict: 'The shared space changed while you were sharing. Review it and try again.',
   state_unavailable: 'This home could not save the latest shared state. Try again.',
 };
-const errorCode = (error: unknown) => error instanceof Error ? error.message : String(error);
+const errorCode = (error: unknown) => {
+  if (error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' && Object.hasOwn(reasons, error.code)) return error.code;
+  return error instanceof Error ? error.message : String(error);
+};
 const showReason = (reason?: string, own = false) => reason === 'batch_too_large' && own ? 'The batch file is too large to share' : reason ? (reasons[reason] ?? reason.replaceAll('_', ' ')) : '';
 const joinFetchCauses: Record<string, string> = {
   state_unavailable: 'this home could not save the latest shared state',
@@ -109,7 +117,7 @@ export default function SharedSpaces(props: { changed?: number }) {
     setPending(counts);
   };
   const backgroundReload = async () => {
-    const notice = joinedNotice();
+    const notice = untrack(joinedNotice);
     try {
       await reload();
       if (notice && joinedNotice() === notice) setJoinedNotice(undefined);
