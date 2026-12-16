@@ -6,17 +6,10 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
-### S561: attitudes upkeep (#163, #193)
-Upkeep lane. Sketched 2026-12-16 by Deputy Paper, without a spec-check (upkeep: each item is its issue's own check). Builder Codex, reviewer Claude.
-1. Core first: #163. A test names each id it checks for F-WRK-2, and F-WRK-4 is checked again against its changed definition; report on the issue any part with no behaviour behind it, so it returns to the main line.
-2. Then #193 (S554 polish P1.1 to P1.4: invite row, title shortcut test, race probe, join wording) where cheap.
-- Touches: attitudes `logic/`, `ui-src/`, its tests. Interfaces: none changed.
-- Protects: core (#163), else polish.
-- PR body: `Fixes #<n>` for each issue fixed, `Refs #<n>` for one fixed in part (comment the parts still open on the issue).
-
 ## Done
 
 ## Deputy decisions
+- 2026-12-16 (Deputy Scissors) S561 merged on r2 approve (r1 2/5, r2 0/6; adversary HELD; user-sim REJECTED 1 on #193 P1.4 'Failed to fetch' next step only, graded polish: #193 is polish and the sketch took it where cheap; PR body changed to Refs #193, the open parts commented on #193). Accepted A1.1 (under S540 A2.1) and A2.1 (convener row title can pass for page text; same class as S554 R1.1); their spec lines go in via #197. Polish #198. Undo: reopen as a slice.
 - 2026-12-15 (Deputy Rock) S545 sketched as attitudes upkeep without a spec-check. Undo: cheap.
 - 2026-12-15 (Deputy Rock) S540 merged on r2 approve (r1 1/2, r2 0/4; adversary HELD; user-sim REJECTED 1 = A2.1). Accepted A2.1 (a >64 concurrent burst after dropped turns can be refused below the cap: three unusual events, class of the recorded "failed list or delete can leave the cap full"), A2.2 (tight C5 `list` polling up to 3 s at a cap held by running sessions; a granted capability's own calls), A2.3 (cleanup assumes C5 reports a role turn `idle` only once its answer is ready; raised with agentic-harness). Lines in design/store/TECHNICAL.md.
 - 2026-12-15 (Deputy Scissors) attitudes#179 settled by decompose (ledger D-AF5s): the caller frees role sessions through C5's existing `delete` rather than the kernel freeing them (that would break agentic-harness AGT-F-13). S540 carries it; handed out ahead of the spec-structure draft #162.
