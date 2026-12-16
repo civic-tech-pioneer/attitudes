@@ -6,6 +6,20 @@ import SharedSpaces from './SharedSpaces';
 
 afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); });
 
+class WataneError extends Error {
+  constructor(readonly code: string, message: string) { super(message); this.name = 'WataneError'; }
+}
+test('regress_S565_real_connection_error_gives_next_step', async () => {
+  window.watane = { call: async name => {
+    if (name === 'owner.followed') throw new WataneError('connection', 'The page connection closed');
+    return { ok: [] };
+  }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <SharedSpaces />, host);
+  await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).toMatch(/reload the page/i));
+  dispose();
+});
+
 test('regress_s561_convener_finds_invite_after_reload', async () => {
   const space = 'shared:alice.00112233445566778899aabbccddeeff';
   window.watane = { call: async name => {
