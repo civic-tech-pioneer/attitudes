@@ -178,7 +178,9 @@ export default function SharedSpaces(props: { changed?: number }) {
       catch (error) {
         await titleFor();
         const reason = errorCode(error);
-        joinMessage(joinedLabel ?? 'this space', reason === 'corrupt_store' ? `. ${showReason(reason)}` : `, but fetching its convener’s batch failed because ${joinFetchCauses[reason] ?? 'the file could not be checked'}; use Fetch now on its row to try again.`);
+        joinMessage(joinedLabel ?? 'this space', ['corrupt_store', 'connection', 'Failed to fetch'].includes(reason)
+          ? `. ${showReason(reason)}`
+          : `, but fetching its convener’s batch failed because ${joinFetchCauses[reason] ?? 'the file could not be checked'}; use Fetch now on its row to try again.`);
       }
     }, false, () => joinedLabel);
   };
