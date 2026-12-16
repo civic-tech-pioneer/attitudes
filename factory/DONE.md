@@ -433,3 +433,12 @@ Upkeep lane. Sketched 2026-12-15 by Deputy Rock, without a spec-check (upkeep: e
 - Protects: core (#189), else polish.
 - PR body: `Fixes #<n>` for each issue fixed, `Refs #<n>` for one fixed in part.
 - Done 2026-12-15 (PR #192, rebase 9c27d3d6; builder Codex, reviewer Claude, 1 round: r1 0/4; adversary HELD, user-sim ACCEPTED). Fixes #189 #188 #190 (the #190 race fixed, not recorded). Accepted R1.1 (design/TECHNICAL.md Not protected: convener title inside the join status). Leftovers #193.
+
+### S561: attitudes upkeep (#163, #193)
+Upkeep lane. Sketched 2026-12-16 by Deputy Paper, without a spec-check (upkeep: each item is its issue's own check). Builder Codex, reviewer Claude.
+1. Core first: #163. A test names each id it checks for F-WRK-2, and F-WRK-4 is checked again against its changed definition; report on the issue any part with no behaviour behind it, so it returns to the main line.
+2. Then #193 (S554 polish P1.1 to P1.4: invite row, title shortcut test, race probe, join wording) where cheap.
+- Touches: attitudes `logic/`, `ui-src/`, its tests. Interfaces: none changed.
+- Protects: core (#163), else polish.
+- PR body: `Fixes #<n>` for each issue fixed, `Refs #<n>` for one fixed in part (comment the parts still open on the issue).
+- Done 2026-12-16 (PR #196, rebase 72f13769; builder Codex, reviewer Claude, 2 rounds: r1 2/5, r2 0/6; adversary BREACHED r1 (deleted section 10 line, fixed) then HELD; user-sim r2 REJECTED 1 on #193 P1.4 only, graded polish). Refs #163 (F-WRK-2 gap reported on #163), Refs #193. A person can now find the invite again on the convener's own row after a reload. Accepted A1.1, A2.1 (#197). Leftovers #193, #197, #198. ~3 h in flight.
