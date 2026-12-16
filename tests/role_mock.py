@@ -121,6 +121,7 @@ def main():
                 'identity': IDENTITY, 'name': 'rater', 'enabled': True})
             unallowed = mcp(preview, 'role-turn', {'space': SPACE, 'item': item})
             assert unallowed == 'error:refused', unallowed  # F-WRK-4: agent layer consent is required.
+            assert mcp(preview, 'role-turn-detailed', {'space': SPACE, 'item': item}) == 'error:refused'  # S561 AC2 / F-WRK-4: detailed consent refusal stays distinct from claim-held.
             assert all(claim['item'] != item for claim in page(preview, 'attitudes', 'api.claims', {'space': SPACE}))
             page(preview, 'attitudes', 'owner.enable-role', {'space': SPACE,
                 'identity': IDENTITY, 'name': 'rater', 'enabled': False})
@@ -358,7 +359,7 @@ def main():
             page(preview, 'agent', 'script.hold', {'profile': CASSETTE['profile'], 'subject': subject})
             try:
                 cap_result = mcp(preview, 'role-cap-held', {'space': SPACE})
-                assert cap_result == 'session-limit', cap_result
+                assert cap_result == 'session-limit', cap_result  # S561 AC2 / F-WRK-4: detailed session-limit and legacy unavailable at the held cap.
             finally:
                 page(preview, 'agent', 'script.release', {'profile': CASSETTE['profile'], 'subject': subject})
             # S540 r1 P1.2 / F-WRK-4: dropped C5 sessions no longer occupy
