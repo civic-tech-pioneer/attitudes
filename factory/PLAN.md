@@ -6,6 +6,14 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
+### S561: attitudes upkeep (#163, #193)
+Upkeep lane. Sketched 2026-12-16 by Deputy Paper, without a spec-check (upkeep: each item is its issue's own check). Builder Codex, reviewer Claude.
+1. Core first: #163. A test names each id it checks for F-WRK-2, and F-WRK-4 is checked again against its changed definition; report on the issue any part with no behaviour behind it, so it returns to the main line.
+2. Then #193 (S554 polish P1.1 to P1.4: invite row, title shortcut test, race probe, join wording) where cheap.
+- Touches: attitudes `logic/`, `ui-src/`, its tests. Interfaces: none changed.
+- Protects: core (#163), else polish.
+- PR body: `Fixes #<n>` for each issue fixed, `Refs #<n>` for one fixed in part (comment the parts still open on the issue).
+
 ## Done
 
 ## Deputy decisions
