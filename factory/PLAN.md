@@ -6,15 +6,6 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
-### S565: attitudes upkeep (#197, #193, #198)
-Upkeep lane. Sketched 2026-12-16 by Deputy Scissors, without a spec-check (upkeep: each item is its issue's own check). Builder Codex, reviewer Claude.
-1. Core first: #197. The two risks accepted at S561 are recorded: the S554 R1.1 line in `design/TECHNICAL.md` 10 covers the join status sentence and the space row heading; the S561 A1.1 and Test limit A1.1 lines in `design/store/TECHNICAL.md` become one.
-2. #193's open part: "Failed to fetch" and watane.js's `connection` error give the person a next step; the `failed` reason entry matches a code logic produces, or goes. The P2.6 wordings (owner_only, not_invited, not_convener, member_not_followed on a join) where cheap.
-3. #198 polish where cheap.
-- Touches: attitudes `design/`, `ui-src/` (SharedSpaces and its tests), `logic/` only if a reason code changes, `tests/`. Interfaces: none changed.
-- Protects: core (#197, #193's next step), else polish.
-- PR body: `Fixes #<n>` for each issue fixed, `Refs #<n>` for one fixed in part (comment the parts still open on the issue).
-
 ## Done
 
 ## Deputy decisions
