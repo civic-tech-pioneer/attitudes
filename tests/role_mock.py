@@ -377,7 +377,7 @@ def main():
             page(preview, 'agent', 'script.release', {'profile': CASSETTE['profile'], 'subject': subject})
             retry = mcp(preview, 'role-turn', {'space': SPACE, 'item': dropped_item})
             assert all(claim['item'] != dropped_item for claim in claims), (claims, retry)
-            assert retry != 'error:refused', retry
+            assert retry and not retry.startswith('error:'), retry  # S565 AC1 / F-WRK-4: retry must settle with a real result
             print('role mock: recorded cassette and one-call C5 turn passed')
         finally:
             if preview is not None:
