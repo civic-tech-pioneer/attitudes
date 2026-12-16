@@ -9,17 +9,6 @@ afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); });
 class WataneError extends Error {
   constructor(readonly code: string, message: string) { super(message); this.name = 'WataneError'; }
 }
-test('regress_S565_real_connection_error_gives_next_step', async () => {
-  window.watane = { call: async name => {
-    if (name === 'owner.followed') throw new WataneError('connection', 'The page connection closed');
-    return { ok: [] };
-  }, on: () => {} };
-  const host = document.createElement('div'); document.body.append(host);
-  const dispose = render(() => <SharedSpaces />, host);
-  await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).toMatch(/reload the page/i));
-  dispose();
-});
-
 test('regress_s561_convener_finds_invite_after_reload', async () => {
   const space = 'shared:alice.00112233445566778899aabbccddeeff';
   window.watane = { call: async name => {
@@ -623,6 +612,18 @@ test('s565_ac3_F_SHR_7_successful_background_reload_clears_join_notice', async (
   dispose();
 });
 
+test('s572_ac3_F_SHR_7_unrelated_typeerror_is_not_network_advice', async () => {
+  window.watane = { call: async name => {
+    if (name === 'owner.followed') throw new TypeError('Unexpected host response');
+    return { ok: [] };
+  }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <SharedSpaces />, host);
+  await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).toContain('Unexpected host response'));
+  expect(host.querySelector('[role=status]')?.textContent).not.toContain('could not reach your watane app');
+  dispose();
+});
+
 test.each(['Failed to fetch', 'connection'])('s565_ac1_F_SHR_7_%s_gives_connection_next_step', async reason => {
   window.watane = { call: async name => {
     if (name === 'owner.followed') throw reason === 'connection' ? new WataneError('connection', 'The page connection closed') : new Error(reason);
@@ -647,7 +648,7 @@ test.each(['Load failed', 'NetworkError when attempting to fetch resource.'])('s
   dispose();
 });
 
-test('s565_r1_F_SHR_7_join_fetch_connection_gives_reload_step', async () => {
+test.each(['connection', 'Failed to fetch'])('s572_ac1_F_SHR_7_join_fetch_%s_gives_reload_step', async reason => {
   const space = 'shared:convener.00112233445566778899aabbccddeeff';
   const row = { space, title: 'Q1', convener: 'convener', joined: true, members: [] };
   let joined = false;
@@ -656,7 +657,7 @@ test('s565_r1_F_SHR_7_join_fetch_connection_gives_reload_step', async () => {
     if (name === 'owner.followed' || name === 'owner.access') return { ok: [] };
     if (name === 'sharing.spaces') { reads++; return { ok: joined ? [space] : [] }; }
     if (name === 'owner.join') { joined = true; return { ok: space }; }
-    if (name === 'sharing.refresh') throw new WataneError('connection', 'The page connection closed');
+    if (name === 'sharing.refresh') throw reason === 'connection' ? new WataneError('connection', 'The page connection closed') : new Error(reason);
     if (name === 'sharing.members') return { ok: row };
     return { ok: null };
   }, on: () => {} };
@@ -666,8 +667,8 @@ test('s565_r1_F_SHR_7_join_fetch_connection_gives_reload_step', async () => {
   const invite = host.querySelector('#shared-invite') as HTMLInputElement;
   invite.value = space; invite.dispatchEvent(new Event('input', { bubbles: true }));
   (Array.from(host.querySelectorAll('button')).find(b => b.textContent === 'Join') as HTMLButtonElement).click();
-  await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).toContain('The page lost its connection to your watane app'));
-  expect(host.querySelector('[role=status]')?.textContent).toContain('Reload the page and try again.');
+  await vi.waitFor(() => expect(host.querySelector('[role=status]')?.textContent).toContain(reason === 'connection' ? 'The page lost its connection to your watane app' : 'The page could not reach your watane app'));
+  expect(host.querySelector('[role=status]')?.textContent).toMatch(/reload the page and try again\./i);
   dispose();
 });
 

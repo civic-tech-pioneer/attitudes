@@ -11,7 +11,7 @@ async function call<T>(name: string, args: Record<string, unknown> = {}): Promis
   let result: Result<T>;
   try { result = await window.watane.call(name, args) as Result<T>; }
   catch (error) {
-    if (error instanceof TypeError) throw new Error('Failed to fetch');
+    if (error instanceof TypeError && /^(Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.)$/.test(error.message)) throw new Error('Failed to fetch');
     throw error;
   }
   if ('err' in result) throw new Error(result.err);
