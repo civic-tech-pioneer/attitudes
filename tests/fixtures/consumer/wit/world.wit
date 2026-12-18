@@ -15,6 +15,7 @@ interface probe {
   history-foreign: async func(space: string) -> string;
   role-declare: async func() -> bool;
   relay: async func(space: string, item: string, request: string) -> string;
+  relay-labelled: async func(space: string, item: string, request: string, label: string) -> string;
   replay: async func(space: string, name: string, item: string) -> string;
   make-item: async func(space: string) -> string;
   c10-spaces: async func() -> list<string>;

@@ -822,7 +822,7 @@ fn require_role_grants(
     clippy::too_many_arguments,
     reason = "C1 role attribution and log fields"
 )]
-fn role_attitude(
+fn role_attitude_with_label(
     data: &mut Data,
     space: &str,
     identity: &str,
@@ -831,6 +831,7 @@ fn role_attitude(
     role: &Data,
     value: Vec<u8>,
     source: &str,
+    label: Option<&str>,
 ) -> Result<String, String> {
     let kind = str_field(role, "output_kind")?.to_string();
     let basis = str_field(role, "basis")?.to_string();
@@ -847,11 +848,32 @@ fn role_attitude(
     }
     let seq = next(data)?;
     let id = format!("a:{seq}");
-    let voice = format!("agent:{identity}/{name}/{}", str_field(role, "profile")?);
+    let mut voice = format!("agent:{identity}/{name}/{}", str_field(role, "profile")?);
+    if let Some(label) = label {
+        voice.push_str("/judge/");
+        voice.push_str(label);
+    }
     array_mut(data, "logs")?.push(json!({"id":id,"space":space,"author":"self","voice":voice,
         "subject":item,"kind":kind,"value":value,"basis":basis,
         "prov":{"capability":identity,"space":space,"source":source},"seq":seq,"state":mode}));
     Ok(id)
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "C1 role statement fields and store"
+)]
+fn role_attitude(
+    data: &mut Data,
+    space: &str,
+    identity: &str,
+    name: &str,
+    item: &str,
+    role: &Data,
+    value: Vec<u8>,
+    source: &str,
+) -> Result<String, String> {
+    role_attitude_with_label(data, space, identity, name, item, role, value, source, None)
 }
 
 /// A verdict relayed from another capability, stated in the caller's own
@@ -883,6 +905,48 @@ fn relay(
         &role,
         value,
         &format!("relay:{request}"),
+    )
+}
+
+#[expect(clippy::too_many_arguments, reason = "C1 labelled relay fields")]
+fn relay_labelled(
+    data: &mut Data,
+    identity: &str,
+    space: &str,
+    name: &str,
+    item: &str,
+    value: Vec<u8>,
+    request: &str,
+    label: &str,
+) -> Result<String, String> {
+    if label.is_empty()
+        || label.len() > 64
+        || !label.as_bytes()[0].is_ascii_alphanumeric()
+        || !label
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    {
+        return Err("invalid_judge_label".into());
+    }
+    if request.is_empty()
+        || request.len() > 256
+        || request
+            .chars()
+            .any(|ch| ch.is_control() || access::format_character(ch))
+    {
+        return Err("invalid_request".into());
+    }
+    let role = roles::enabled(data, identity, space, name)?.clone();
+    role_attitude_with_label(
+        data,
+        space,
+        identity,
+        name,
+        item,
+        &role,
+        value,
+        &format!("relay:{request}"),
+        Some(label),
     )
 }
 
@@ -2008,6 +2072,34 @@ impl api::Guest for Mod {
                 &item,
                 value.clone(),
                 &request,
+            )?;
+            save(&data)?;
+            Ok(id)
+        };
+        let id = retry_write_with(&write, &state::commit)?;
+        let _ = changes::changed().await;
+        Ok(id)
+    }
+
+    async fn relay_role_labelled(
+        space: String,
+        name: String,
+        item: String,
+        value: Vec<u8>,
+        request: String,
+        label: String,
+    ) -> Result<String, String> {
+        let write = || {
+            let mut data = load()?;
+            let id = relay_labelled(
+                &mut data,
+                &caller::identity(),
+                &space,
+                &name,
+                &item,
+                value.clone(),
+                &request,
+                &label,
             )?;
             save(&data)?;
             Ok(id)
@@ -5605,6 +5697,139 @@ mod tests {
                 json!({"capability": "local/delib", "space": "demo", "source": "relay:c8:req-7"})
             );
         }
+    }
+
+    #[test]
+    fn s582_ac1_ac3_judges_stay_distinct_and_cannot_cross_identity() {
+        // C1-JV, F-AGT-1, F-ATT-2: a second judge remains current beside the first.
+        let mut data = judge_store("stated");
+        assert_eq!(
+            relay_labelled(
+                &mut data,
+                "local/delib",
+                "demo",
+                "judge",
+                CLAIM,
+                vec![7],
+                "r1",
+                "jev"
+            ),
+            Ok("a:5".into())
+        );
+        assert_eq!(
+            relay_labelled(
+                &mut data,
+                "local/delib",
+                "demo",
+                "judge",
+                CLAIM,
+                vec![8],
+                "r2",
+                "outside"
+            ),
+            Ok("a:6".into())
+        );
+        assert_eq!(
+            relay_labelled(
+                &mut data,
+                "local/delib",
+                "demo",
+                "judge",
+                CLAIM,
+                vec![9],
+                "r3",
+                "jev"
+            ),
+            Ok("a:7".into())
+        );
+        assert_eq!(
+            data["logs"][0]["voice"],
+            "agent:local/delib/judge/jev/judge/jev"
+        );
+        assert_eq!(
+            data["logs"][1]["voice"],
+            "agent:local/delib/judge/jev/judge/outside"
+        );
+        assert_eq!(data["logs"][2]["voice"], data["logs"][0]["voice"]);
+        assert_eq!(
+            relay_labelled(
+                &mut data,
+                "local/other",
+                "demo",
+                "judge",
+                CLAIM,
+                vec![1],
+                "r4",
+                "jev"
+            ),
+            Err("role_missing".into())
+        );
+    }
+
+    #[test]
+    fn s582_ac2_invalid_judge_labels_are_refused() {
+        // C1-JV: reject a voice separator or invalid text before any write.
+        let mut data = judge_store("stated");
+        for label in [
+            "",
+            "-first",
+            "other/mod",
+            "agent:other",
+            "a.b",
+            "é",
+            "x\n",
+            &"x".repeat(65),
+        ] {
+            assert_eq!(
+                relay_labelled(
+                    &mut data,
+                    "local/delib",
+                    "demo",
+                    "judge",
+                    CLAIM,
+                    vec![7],
+                    "r",
+                    label
+                ),
+                Err("invalid_judge_label".into())
+            );
+        }
+        assert_eq!(data["logs"], json!([]));
+    }
+
+    #[test]
+    fn adv_s582_mod_cannot_state_under_another_mods_judge_voice() {
+        // C1-JV: the host caller, not any label, selects the namespace and role.
+        let mut data = judge_store("stated");
+        for label in ["local/delib/judge/jev", "agent:local/delib", "../judge/jev"] {
+            assert_eq!(
+                relay_labelled(
+                    &mut data,
+                    "local/other",
+                    "demo",
+                    "judge",
+                    CLAIM,
+                    vec![1],
+                    "r",
+                    label
+                ),
+                Err("invalid_judge_label".into())
+            );
+        }
+        assert_eq!(
+            relay_labelled(
+                &mut data,
+                "local/other",
+                "demo",
+                "judge",
+                CLAIM,
+                vec![1],
+                "r",
+                "jev"
+            ),
+            Err("role_missing".into())
+        );
+        assert_eq!(data["logs"], json!([]));
     }
 
     #[test]
