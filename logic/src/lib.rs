@@ -908,6 +908,7 @@ fn relay(
     )
 }
 
+/// A checked relay with a caller-provided judge label in its role voice (TECHNICAL 5).
 #[expect(clippy::too_many_arguments, reason = "C1 labelled relay fields")]
 fn relay_labelled(
     data: &mut Data,
@@ -5794,6 +5795,56 @@ mod tests {
                 Err("invalid_judge_label".into())
             );
         }
+        assert_eq!(data["logs"], json!([]));
+    }
+
+    #[test]
+    fn s582_r1_label_edges_and_request_validation() {
+        // C1-JV: the full allowed label range is accepted; both relay paths check request ids.
+        for label in ["a", "J_2-b", &"x".repeat(64)] {
+            let mut data = judge_store("stated");
+            assert!(
+                relay_labelled(
+                    &mut data,
+                    "local/delib",
+                    "demo",
+                    "judge",
+                    CLAIM,
+                    vec![7],
+                    "r",
+                    label
+                )
+                .is_ok(),
+                "{label}"
+            );
+        }
+        let mut data = judge_store("stated");
+        assert_eq!(
+            relay_labelled(
+                &mut data,
+                "local/delib",
+                "demo",
+                "judge",
+                CLAIM,
+                vec![7],
+                "",
+                "jev"
+            ),
+            Err("invalid_request".into())
+        );
+        assert_eq!(
+            relay_labelled(
+                &mut data,
+                "local/delib",
+                "demo",
+                "judge",
+                CLAIM,
+                vec![7],
+                "r\n",
+                "jev"
+            ),
+            Err("invalid_request".into())
+        );
         assert_eq!(data["logs"], json!([]));
     }
 
