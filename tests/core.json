@@ -462,6 +462,20 @@
       }
     },
     {
+      "call": "api.relay-role-labelled",
+      "args": {
+        "space": "demo",
+        "name": "judge",
+        "item": "item:1",
+        "value": [1],
+        "request": "c8:req-1",
+        "label": "jev"
+      },
+      "returns": {
+        "err": "role_missing"
+      }
+    },
+    {
       "call": "api.subject",
       "args": {
         "space": "other",

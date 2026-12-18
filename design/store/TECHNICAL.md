@@ -31,7 +31,7 @@ Realises: F-ATT-1, F-ATT-2, F-ATT-3, F-ATT-5, F-AGT-1
 | Field | Meaning |
 |---|---|
 | `author` | participant key behind the attitude: `self` in a local space; the member's public key in a shared space (8.5) |
-| `voice` | `self` for the attitudes page, `agent:<full capability mod identity>` for a direct capability call, or `agent:<identity>/<role>/<profile>` for a role; external agents call the capability's interface |
+| `voice` | `self` for the attitudes page, `agent:<full capability mod identity>` for a direct capability call, `agent:<identity>/<role>/<profile>` for a role, or `agent:<identity>/<role>/<profile>/judge/<label>` for a labelled relay (section 5); external agents call the capability's interface |
 | `subject` | a subject id |
 | `kind` | canonical `<full caller identity>#<capability>.<name>`; the latter part is its presentation. The full identity owns a kind it declares for writing, so two publishers with the same slug keep distinct kinds |
 | `value` | CBOR, at most 4 KiB, validated by the kind's capability; numbers are integers (per-mille, milli-points) so every home computes the same |
@@ -42,7 +42,9 @@ Realises: F-ATT-1, F-ATT-2, F-ATT-3, F-ATT-5, F-AGT-1
 
 The subject origin is stamped with the authenticated caller identity and actual space. A caller-supplied origin or provenance identity never authorizes a call.
 
-Current attitude = the newest `stated` per (author, voice, subject, kind). A labelled relay has its own voice, so statements by separate judges on one subject and kind remain current independently; a lens may mute each voice independently.
+A voice is parsed by segments: `<identity>` has exactly one `/` (`<publisher-or-local>/<mod>`), `<role>` and `<profile>` are declared slugs (1–64 bytes, ASCII alphanumeric first, then ASCII alphanumeric, `_`, `-` or `.`), and `<label>` uses the judge-label grammar in section 5. Thus a role is the segment after the identity's two segments, even when a judge label follows.
+
+Current attitude = the newest `stated` per (author, voice, subject, kind). A labelled relay has its own voice, so statements by separate judges on one subject and kind remain current independently; a lens may weigh or exclude (weight 0) each voice independently.
 Each author's log is totally ordered, so there is no merge rule and no
 conflict: disagreement between authors is the data.
 
@@ -138,8 +140,10 @@ the same basis, mode and provenance, with voice
 caller supplies `<identity>`; the role must be declared by that caller and
 enabled in the space. The label is 1–64 ASCII bytes, starts with a letter or
 digit, and thereafter contains only letters, digits, `_` or `-`. It cannot
-contain a separator or control character. An invalid label returns
-`invalid_judge_label` without writing. The label says which judge supplied the
+contain a separator or control character. Labels are case-sensitive (`Jev` and
+`jev` are distinct). The label is checked before role and grant checks, so an
+invalid label returns `invalid_judge_label` even for a caller without the role,
+without writing. The label says which judge supplied the
 assessment, as claimed by the relaying capability; attitudes cannot verify the
 capability's upstream caller. The unlabelled `relay-role` and its WIT signature
 stay available to existing consumers and retain the original voice.
@@ -311,7 +315,7 @@ consumers, or the current source, so drift fails.
   draft the host no longer holds (`draft_missing`) removes its card. While an owner action runs,
   its button stays focusable (`aria-disabled`) and the others are disabled; after Confirm or Drop,
   focus moves to the next draft, or to the drafts heading when none is left. A draft's header
-  names its role; the voice id sits under Technical details.
+  names the declared role parsed after the identity's two segments; for a labelled relay it also names the judge label. The voice id sits under Technical details.
   Realises: F-AGT-2, F-AGT-3, F-SHW-2.
   The page reads `?space=` on entry and scrolls to `#drafts` once, after its first successful load.
   A linked space containing Unicode control (Cc) or format (Cf) characters is rejected before loading;
@@ -423,7 +427,7 @@ persist its staged state, the same class as limit R5.7 in section 5.
   retract as `self` (the host caller identity names only the immediate caller, so a
   call from another mod cannot show that the participant made it), except
   `sharing.share`, whose statements the person signs in the app (Q6, 8.6). A direct mod call uses `agent:<full mod identity>`;
-  a declared role uses `agent:<identity>/<role>/<profile>`. MCP agents reach a capability through its tools; C1 sees the
+  a declared role uses `agent:<identity>/<role>/<profile>`, and `relay-role-labelled` extends that role voice with `/judge/<label>`. The authenticated caller still supplies `<identity>`. MCP agents reach a capability through its tools; C1 sees the
   capability's authenticated mod identity. The capability may state in its
   mod voice or draft for the participant, whose confirmation happens on the page.
 - The participant calls `owner.confirm(space, decisions)` from the attitudes

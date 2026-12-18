@@ -142,6 +142,13 @@ def main():
         assert voices['agent:' + IDENTITY + '/judge/jev/judge/jev'] == first
         assert voices['agent:' + IDENTITY + '/judge/jev/judge/outside'] == second
         assert mcp(preview, 'relay-labelled', {'space': SPACE, 'item': subject, 'request': 'c8:req-4', 'label': 'other/mod'}) == 'error:invalid_judge_label'
+        third = mcp(preview, 'relay-labelled', {'space': SPACE, 'item': subject, 'request': 'c8:req-5', 'label': 'jev'})
+        rows = page(preview, 'api.current', {'space': SPACE, 'kinds': [SCORE], 'subjects': [subject]})
+        voices = {r['voice']: r['id'] for r in rows}
+        assert len(rows) == 3, rows
+        assert voices['agent:' + IDENTITY + '/judge/jev/judge/jev'] == third != first
+        assert voices['agent:' + IDENTITY + '/judge/jev/judge/outside'] == second
+        assert voices['agent:' + IDENTITY + '/judge/jev'] == relayed
         other = 'another-space'
         other_subject = page(preview, 'api.subject', {'space': other, 'kind': ITEM, 'title': 'cross space', 'body': '', 'refs': []})
         assert mcp(preview, 'refusal-codes', {'space': other, 'subject': other_subject}) == ['not_granted'] * 10

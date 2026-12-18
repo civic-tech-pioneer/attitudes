@@ -27,7 +27,8 @@ const distinctKind = (kind: string, kinds: string[]) => kinds.some(other => othe
 const Breakable = (props: { id: string }) => <>{props.id.split(/(?<=[:/#])/).map((part, index) => <>{index ? <wbr /> : null}<span class="id-part">{part}</span></>)}</>;
 const retractError = (reason: unknown) => reason instanceof Error && reason.message === 'attitude_missing' ? 'That attitude is no longer current: it was retracted or replaced. The list shows what is current now.' : displayError(reason);
 const labelRoleKind = (kind: string, identity: string) => kind.startsWith(`${identity}#`) ? labelKind(kind) : kind;
-const roleName = (voice: string) => { const parts = voice.startsWith('agent:') ? voice.slice(6).split('/') : []; return parts.length >= 3 ? parts[parts.length - 2] : ''; };
+const roleName = (voice: string) => { const parts = voice.startsWith('agent:') ? voice.slice(6).split('/') : []; return parts.length >= 4 ? parts[2] : ''; };
+const judgeLabel = (voice: string) => { const parts = voice.startsWith('agent:') ? voice.slice(6).split('/') : []; return parts.length === 6 && parts[4] === 'judge' ? parts[5] : ''; };
 
 
 
@@ -452,7 +453,7 @@ export default function App() {
       <Show when={replayStatus()}><p role="status">{replayStatus()}</p></Show>
     </section>
     <h2 id="drafts" tabindex="-1">Pending drafts</h2><Show when={drafts.length === 0}><p class="empty">No pending drafts in this space.</p></Show><ul id="draft-list"><For each={drafts}>{(draft, index) => <li><article>
-      <p class="eyebrow">Agent-assisted proposal</p><span class="kit-voice"><VoiceMark voice={draft.voice} decorative /><span><strong>{draft.author}</strong><small>{roleName(draft.voice) ? `Drafted by role ${roleName(draft.voice)}` : draft.voice.startsWith('agent:') ? 'Agent voice' : 'Person'}</small></span></span><h3>{labelKind(draft.kind)}</h3>
+      <p class="eyebrow">Agent-assisted proposal</p><span class="kit-voice"><VoiceMark voice={draft.voice} decorative /><span><strong>{draft.author}</strong><small>{roleName(draft.voice) ? `Drafted by role ${roleName(draft.voice)}${judgeLabel(draft.voice) ? ` · judge ${judgeLabel(draft.voice)}` : ''}` : draft.voice.startsWith('agent:') ? 'Agent voice' : 'Person'}</small></span></span><h3>{labelKind(draft.kind)}</h3>
       <dl><dt>Subject</dt><dd><code><Breakable id={draft.subject} /></code></dd><dt>Basis</dt><dd>{draft.basis}</dd><dt>Source</dt><dd><Provenance capability={draft.prov.capability} source={draft.prov.source} voice={draft.voice} /></dd></dl>
       <details class="kit-provenance"><summary>Technical details</summary><p>Voice <code>{draft.voice}</code></p></details>
       <label for={`value-${draft.id}`}>Value (hex bytes)</label><textarea id={`value-${draft.id}`} rows={2} value={edits()[draft.id] ?? displayValue(draft.value)} onInput={event => { setEdits({ ...edits(), [draft.id]: event.currentTarget.value }); if (!editSources()[draft.id]) setEditSources({ ...editSources(), [draft.id]: JSON.stringify(draft) }); }} />
