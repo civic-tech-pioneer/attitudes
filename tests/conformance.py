@@ -132,6 +132,16 @@ def main():
         rows = page(preview, 'api.current', {'space': SPACE, 'kinds': [SCORE], 'subjects': [subject]})
         assert [(r['id'], r['voice'], r['basis'], r['state'], r['prov']['source'], r['prov']['capability']) for r in rows] == [
             (relayed, 'agent:' + IDENTITY + '/judge/jev', 'assessment', 'stated', 'relay:c8:req-1', IDENTITY)], rows
+        # C1-JV: each judge gets a separate current voice under the capability's own role.
+        first = mcp(preview, 'relay-labelled', {'space': SPACE, 'item': subject, 'request': 'c8:req-2', 'label': 'jev'})
+        second = mcp(preview, 'relay-labelled', {'space': SPACE, 'item': subject, 'request': 'c8:req-3', 'label': 'outside'})
+        assert first.startswith('a:') and second.startswith('a:'), (first, second)
+        rows = page(preview, 'api.current', {'space': SPACE, 'kinds': [SCORE], 'subjects': [subject]})
+        voices = {r['voice']: r['id'] for r in rows}
+        assert voices['agent:' + IDENTITY + '/judge/jev'] == relayed
+        assert voices['agent:' + IDENTITY + '/judge/jev/judge/jev'] == first
+        assert voices['agent:' + IDENTITY + '/judge/jev/judge/outside'] == second
+        assert mcp(preview, 'relay-labelled', {'space': SPACE, 'item': subject, 'request': 'c8:req-4', 'label': 'other/mod'}) == 'error:invalid_judge_label'
         other = 'another-space'
         other_subject = page(preview, 'api.subject', {'space': other, 'kind': ITEM, 'title': 'cross space', 'body': '', 'refs': []})
         assert mcp(preview, 'refusal-codes', {'space': other, 'subject': other_subject}) == ['not_granted'] * 10

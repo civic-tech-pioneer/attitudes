@@ -147,6 +147,24 @@ mod api {
         )
         .await
     }
+    pub async fn relay_role_labelled(
+        space: &str,
+        name: &str,
+        item: &str,
+        value: &[u8],
+        request: &str,
+        label: &str,
+    ) -> Result<String, String> {
+        host_api::relay_role_labelled(
+            space.into(),
+            name.into(),
+            item.into(),
+            value.to_vec(),
+            request.into(),
+            label.into(),
+        )
+        .await
+    }
     pub async fn replay(
         space: &str,
         name: &str,
@@ -511,6 +529,11 @@ impl Guest for Consumer {
     }
     async fn relay(space: String, item: String, request: String) -> String {
         api::relay_role(&space, "judge", &item, &[7], &request)
+            .await
+            .unwrap_or_else(|code| format!("error:{code}"))
+    }
+    async fn relay_labelled(space: String, item: String, request: String, label: String) -> String {
+        api::relay_role_labelled(&space, "judge", &item, &[7], &request, &label)
             .await
             .unwrap_or_else(|code| format!("error:{code}"))
     }
