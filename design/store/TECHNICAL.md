@@ -42,7 +42,7 @@ Realises: F-ATT-1, F-ATT-2, F-ATT-3, F-ATT-5, F-AGT-1
 
 The subject origin is stamped with the authenticated caller identity and actual space. A caller-supplied origin or provenance identity never authorizes a call.
 
-Current attitude = the newest `stated` per (author, voice, subject, kind).
+Current attitude = the newest `stated` per (author, voice, subject, kind). A labelled relay has its own voice, so statements by separate judges on one subject and kind remain current independently; a lens may mute each voice independently.
 Each author's log is totally ordered, so there is no merge rule and no
 conflict: disagreement between authors is the data.
 
@@ -130,6 +130,19 @@ relay's request id (1–256 bytes, no control or format characters). It takes
 and releases no claim and opens no session. The harness profile remains under the
 participant's separate harness approval; enabling a role in attitudes does
 not create that approval.
+
+For a distinct judge, the capability calls `relay-role-labelled(space, name,
+item, value, request, label)`. It applies every `relay-role` check and stores
+the same basis, mode and provenance, with voice
+`agent:<identity>/<role>/<profile>/judge/<label>`. The authenticated immediate
+caller supplies `<identity>`; the role must be declared by that caller and
+enabled in the space. The label is 1–64 ASCII bytes, starts with a letter or
+digit, and thereafter contains only letters, digits, `_` or `-`. It cannot
+contain a separator or control character. An invalid label returns
+`invalid_judge_label` without writing. The label says which judge supplied the
+assessment, as claimed by the relaying capability; attitudes cannot verify the
+capability's upstream caller. The unlabelled `relay-role` and its WIT signature
+stay available to existing consumers and retain the original voice.
 
 A claim excludes another role or person from that item across worklists. A
 claim's TTL is 1–3,600,000 milliseconds (one hour); longer requests are
@@ -375,7 +388,7 @@ persist its staged state, the same class as limit R5.7 in section 5.
   kind, voice)`; `current(space, kinds, subjects?) -> list<attitude>`;
   `drafts(space)`; `claim(space, worklist, item, ttl)`, `claims(space)`;
   `history(space, kinds, subjects?)`; `relay-role(space, name, item, value,
-  request)` (section 5).
+  request)` and `relay-role-labelled(space, name, item, value, request, label)` (section 5).
   Subject types and worklist names use canonical kind IDs too. `get(id)` resolves
   its stored space and kind before checking access. `current` and `drafts`
   omit entries whose subject's stored space or kind the caller has no read grant for.
