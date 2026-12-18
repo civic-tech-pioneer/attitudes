@@ -18,7 +18,7 @@ the ids of this project (`F-<AREA>-<n>`, no prefix). Other projects cite them as
 | Term | Meaning |
 |---|---|
 | author | Who holds an attitude: a participant, or an agent voice. |
-| agent voice | An agent that states in its own name, with the participant behind it, such as "rater (Claude) for Alice". |
+| agent voice | An agent that states in its own name, with the participant behind it, such as "rater (Claude) for Alice". A capability relaying a judge's assessment can distinguish judges within its own declared role; the capability claims which caller is which judge. |
 | subject | What an attitude is about: an item, an option, a claim, an edge between claims, a dimension. It has a type, a title and the capability that made it. |
 | attitude | One author's stance on one subject, of one kind: a credence, a rating, a preference of one subject over another. |
 | kind | An attitude type a capability defines, such as `rating.score`. |
