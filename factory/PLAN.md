@@ -6,18 +6,10 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
-### S582: a judge's assessment in its own voice (initiative collective-stack, part P27)
-Sketched 2026-12-18 (Deputy Scissors). Initiative part: collective-stack / P27, agreed 2026-12-18, ready (ledger https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md, story ST13, contract C1-JV). deliberation P28 (#96, F-JDG-4) builds on it. Builder Codex, reviewer Claude; the adversary runs (the voice-derivation rule, design/TECHNICAL.md 10). Spec-check skipped: the decompose consult read design/store/TECHNICAL.md 34, 45, 63-64, 123-131 and ~408-412 on origin/main; the first task brings the specs to C1-JV before code.
-1. A capability relays an assessment naming a judge: Alice sees it under that judge's own voice, and a second judge's assessment on the same subject and kind stands beside it instead of replacing it (C1-JV).
-2. Alice weighs or hides one judge's voice in a lens without touching the others.
-3. A relay without a judge name behaves exactly as before; rating, ranking and triage keep working unchanged.
-4. No mod can state under another mod's judge voice, nor outside its own identity and declared role; the specs say that which caller is which judge is the stating capability's claim.
-- Touches: `design/store/TECHNICAL.md` (voices, relay-role, 10), `design/FUNCTIONAL.md`, `wit/attitudes.wit` (relay-role), the store logic's relay path, C1 contract tests and an adversary test; the vendored WIT copies the copy check pins, if any.
-
-
 ## Done
 
 ## Deputy decisions
+- 2026-12-18 (Deputy Scissors) S582 r1: accepted A1.1 (voice uniqueness assumes the host identity grammar, one `/`; recorded at design/TECHNICAL.md 10); P1.7 (page names a judge only by raw voice) left out, in #210. r2: accepted A2.1 (the judge label on the draft card is the relaying capability's claim, as store TECHNICAL 5 already says). Undo: cheap.
 - 2026-12-18 (Deputy Scissors) S582 sketched without its own spec-check (the decompose consult read the owning sections). Undo: cheap.
 - 2026-12-16 (Deputy Scissors) S572 r1: accepted A1.1: the network-error regex knows only the standard Chromium, Safari and Firefox messages; other wording shows the raw message (recorded via #206). F-WRK-2 reported unbuilt (confirmed by review): moved to #207 (requirement, trace step 3). Undo: cheap.
 - 2026-12-16 (Deputy Scissors) S572 sketched as attitudes upkeep without a spec-check. Undo: cheap.

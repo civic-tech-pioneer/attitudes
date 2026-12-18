@@ -1,5 +1,15 @@
 
 
+### S582: a judge's assessment in its own voice (initiative collective-stack, part P27)
+Sketched 2026-12-18 (Deputy Scissors). Initiative part: collective-stack / P27: done 2026-12-18 (ledger https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md, story ST13, contract C1-JV). deliberation P28 (#96, F-JDG-4) builds on it. Builder Codex, reviewer Claude; the adversary runs (the voice-derivation rule, design/TECHNICAL.md 10). Spec-check skipped: the decompose consult read design/store/TECHNICAL.md 34, 45, 63-64, 123-131 and ~408-412 on origin/main; the first task brings the specs to C1-JV before code.
+1. A capability relays an assessment naming a judge: Alice sees it under that judge's own voice, and a second judge's assessment on the same subject and kind stands beside it instead of replacing it (C1-JV).
+2. Alice weighs or hides one judge's voice in a lens without touching the others.
+3. A relay without a judge name behaves exactly as before; rating, ranking and triage keep working unchanged.
+4. No mod can state under another mod's judge voice, nor outside its own identity and declared role; the specs say that which caller is which judge is the stating capability's claim.
+- Touches: `design/store/TECHNICAL.md` (voices, relay-role, 10), `design/FUNCTIONAL.md`, `wit/attitudes.wit` (relay-role), the store logic's relay path, C1 contract tests and an adversary test; the vendored WIT copies the copy check pins, if any.
+
+Done 2026-12-18 (PR #209, rebase 668e1c6e): a capability can relay an assessment under a named judge's own voice (`agent:<identity>/<role>/<profile>/judge/<label>`), several judges stand side by side, a lens weighs or zeroes one, and unlabelled relays are unchanged. Builder Codex, reviewer Claude; 2 rounds (r1 2/7: draft card read the wrong role, store TECHNICAL 3 and 7 lacked the voice form; r2 0/2). Adversary BREACHED 1 then HELD; user-sim ACCEPTED (real rating, ranking, triage not run; their fixtures passed). Accepted A1.1, A2.1. Polish #210. ~4 h in flight.
+
 ### S243: agents take work: roles over a harness profile, the shared UI kit, and recorded demo replay (Initiative part: collective-stack / P1, third part: done; P1 done)
 
 Sketched 2026-12-01 12:30 UTC by Deputy Scissors. Builder codex by rule 3 (last two: S242 codex, S241 claude), reviewer claude. Main line: P1's last part (S236's split, outcome 5), so rating P2 (D1: "lenses, claims; the Aggregate contract and recompute engine; the UI kit") and ranking P3 can start on the real P1. spec-check not run: attitudes TECHNICAL 5 and 6 were traced by the decomposer (ledger 9cbb21d) and the rest reviewed in S236 and S240.
