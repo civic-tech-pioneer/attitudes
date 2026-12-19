@@ -725,6 +725,33 @@ type StateReader<'a> = dyn Fn(&str) -> Result<Option<Vec<u8>>, String> + 'a;
 type StateWriter<'a> = dyn Fn(&str, &[u8]) -> Result<(), String> + 'a;
 
 fn load_with(get: &StateReader<'_>) -> Result<Data, String> {
+    if let (Some(access), Some(index)) = (get("attitudes-v2-access")?, get("attitudes-v2-index")?) {
+        let mut data = decode_state(&access)?;
+        let index = decode_state(&index)?;
+        data["space_keys"] = index["space_keys"].clone();
+        data["space_revisions"] = index["space_revisions"].clone();
+        data["marker_epoch"] = index["marker_epoch"].clone();
+        let spaces: Vec<String> = data["space_keys"]
+            .as_array()
+            .ok_or("corrupt_store")?
+            .iter()
+            .map(|value| {
+                value
+                    .as_str()
+                    .map(str::to_string)
+                    .ok_or("corrupt_store".into())
+            })
+            .collect::<Result<_, String>>()?;
+        for space in spaces {
+            if let Some(bytes) = get(&keyed("attitudes-v2-space:", &space))? {
+                let shard = decode_state(&bytes)?;
+                for field in ["subjects", "logs", "claims"] {
+                    array_mut(&mut data, field)?.extend(array(&shard, field)?.iter().cloned());
+                }
+            }
+        }
+        return Ok(data);
+    }
     match get("attitudes-v1")? {
         None => Ok(
             json!({"next": 1, "subjects": [], "logs": [], "claims": [], "declarations": {}, "approvals": {}}),
@@ -997,10 +1024,18 @@ fn shards(data: &Data) -> Result<Vec<(String, Vec<u8>)>, String> {
     access["subjects"] = json!([]);
     access["logs"] = json!([]);
     access["claims"] = json!([]);
-    out.push((
-        "attitudes-v2-access".to_string(),
-        serde_json::to_vec(&access).map_err(|_| "encode_error")?,
-    ));
+    access
+        .as_object_mut()
+        .ok_or("corrupt_store")?
+        .remove("space_keys");
+    access
+        .as_object_mut()
+        .ok_or("corrupt_store")?
+        .remove("space_revisions");
+    access
+        .as_object_mut()
+        .ok_or("corrupt_store")?
+        .remove("marker_epoch");
     let mut spaces: std::collections::BTreeMap<String, Data> = std::collections::BTreeMap::new();
     for subject in array(data, "subjects")? {
         let id = str_field(subject, "id")?;
@@ -1027,6 +1062,15 @@ fn shards(data: &Data) -> Result<Vec<(String, Vec<u8>)>, String> {
                 .push(entry.clone());
         }
     }
+    let index = json!({"space_keys": spaces.keys().collect::<Vec<_>>(), "space_revisions": data["space_revisions"], "marker_epoch": data["marker_epoch"]});
+    out.push((
+        "attitudes-v2-access".to_string(),
+        serde_json::to_vec(&access).map_err(|_| "encode_error")?,
+    ));
+    out.push((
+        "attitudes-v2-index".to_string(),
+        serde_json::to_vec(&index).map_err(|_| "encode_error")?,
+    ));
     for (space, shard) in spaces {
         out.push((
             keyed("attitudes-v2-space:", &space),
@@ -1041,7 +1085,39 @@ fn shards(data: &Data) -> Result<Vec<(String, Vec<u8>)>, String> {
 }
 
 fn save_with(data: &Data, put: &StateWriter<'_>) -> Result<(), String> {
-    let encoded = shards(data)?;
+    let mut updated = data.clone();
+    if updated["marker_epoch"].is_null() {
+        updated["marker_epoch"] = json!(format!(
+            "{:x}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|_| "clock_error")?
+                .as_nanos()
+        ));
+    }
+    let mut spaces = BTreeSet::new();
+    for field in ["subjects", "logs", "claims"] {
+        for entry in array(data, field)? {
+            spaces.insert(owned(entry, "space")?);
+        }
+    }
+    let proposed_shards: std::collections::BTreeMap<_, _> = shards(data)?.into_iter().collect();
+    for space in spaces {
+        // The global save path is used by grant, sharing and role operations.
+        // Only a changed space advances its subscriber revision. In the native
+        // unit harness the host import is unavailable, so those tests use the
+        // conservative fallback; on the real host this reads the transaction
+        // snapshot before any attitude key is staged.
+        if cfg!(target_arch = "wasm32") && !cfg!(test) {
+            let key = keyed("attitudes-v2-space:", &space);
+            let previous = host_get(&key)?;
+            if previous.as_ref() == proposed_shards.get(&key) {
+                continue;
+            }
+        }
+        bump_space(&mut updated, &space)?;
+    }
+    let encoded = shards(&updated)?;
     // The host voids the whole call on a size refusal. A previously
     // committed role claim then remains stored until a later claim
     // write prunes it. Its dead turn stops blocking a taker at once; otherwise
@@ -1056,6 +1132,176 @@ fn save_with(data: &Data, put: &StateWriter<'_>) -> Result<(), String> {
         put(&key, &bytes)?;
     }
     Ok(())
+}
+
+fn bump_space(data: &mut Data, space: &str) -> Result<(), String> {
+    let previous = data["space_revisions"][space].as_u64().unwrap_or(0);
+    data["space_revisions"][space] = json!(previous.checked_add(1).ok_or("id_exhausted")?);
+    Ok(())
+}
+
+fn save_space_with(data: &Data, space: &str, put: &StateWriter<'_>) -> Result<(), String> {
+    let mut access = data.clone();
+    for field in ["subjects", "logs", "claims"] {
+        access[field] = json!([]);
+    }
+    let mut spaces: BTreeSet<String> = data["space_keys"]
+        .as_array()
+        .ok_or("corrupt_store")?
+        .iter()
+        .map(|value| {
+            value
+                .as_str()
+                .map(str::to_string)
+                .ok_or("corrupt_store".into())
+        })
+        .collect::<Result<_, String>>()?;
+    spaces.insert(space.to_string());
+    access
+        .as_object_mut()
+        .ok_or("corrupt_store")?
+        .remove("space_keys");
+    access
+        .as_object_mut()
+        .ok_or("corrupt_store")?
+        .remove("space_revisions");
+    access
+        .as_object_mut()
+        .ok_or("corrupt_store")?
+        .remove("marker_epoch");
+    let mut index = json!({"space_keys": spaces, "space_revisions": data["space_revisions"], "marker_epoch": data["marker_epoch"]});
+    bump_space(&mut index, space)?;
+    let shard = json!({"subjects":data["subjects"],"logs":data["logs"],"claims":data["claims"]});
+    let mut encoded = vec![
+        (
+            "attitudes-v2-access".to_string(),
+            serde_json::to_vec(&access).map_err(|_| "encode_error")?,
+        ),
+        (
+            "attitudes-v2-index".to_string(),
+            serde_json::to_vec(&index).map_err(|_| "encode_error")?,
+        ),
+        (
+            keyed("attitudes-v2-space:", space),
+            serde_json::to_vec(&shard).map_err(|_| "encode_error")?,
+        ),
+    ];
+    for subject in array(data, "subjects")? {
+        encoded.push((
+            keyed("attitudes-v2-subject:", str_field(subject, "id")?),
+            serde_json::to_vec(subject).map_err(|_| "encode_error")?,
+        ));
+    }
+    if encoded
+        .iter()
+        .any(|(_, bytes)| bytes.len() > 4 * 1024 * 1024)
+    {
+        return Err("state_unavailable".into());
+    }
+    for (key, bytes) in encoded {
+        put(&key, &bytes)?;
+    }
+    Ok(())
+}
+
+fn read_write_space_with(get: &StateReader<'_>, space: &str) -> Result<Data, String> {
+    if let Some(index) = get("attitudes-v2-index")? {
+        let mut data = read_space_with(get, space)?;
+        let index = decode_state(&index)?;
+        data["space_keys"] = index["space_keys"].clone();
+        data["space_revisions"] = index["space_revisions"].clone();
+        data["marker_epoch"] = index["marker_epoch"].clone();
+        Ok(data)
+    } else {
+        load_with(get)
+    }
+}
+
+fn save_write_space_with(data: &Data, space: &str, put: &StateWriter<'_>) -> Result<(), String> {
+    if data["space_keys"].is_array() {
+        save_space_with(data, space, put)
+    } else {
+        save_with(data, put)
+    }
+}
+
+fn readable_revisions(data: &Data, identity: &str) -> Result<Data, String> {
+    let mut visible = serde_json::Map::new();
+    if identity == "page" {
+        for space in data["space_keys"].as_array().into_iter().flatten() {
+            let space = space.as_str().ok_or("corrupt_store")?;
+            visible.insert(space.to_string(), json!({"revision": data["space_revisions"][space].as_u64().unwrap_or(0), "reads": ["page"]}));
+        }
+    } else if let Some(approvals) = data["approvals"][identity].as_object() {
+        let declared = data["declarations"][identity]["reads"].as_array();
+        for (space, grant) in approvals {
+            let mut reads: Vec<String> = grant["reads"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter(|kind| {
+                    declared.is_some_and(|kinds| kinds.iter().any(|entry| entry == kind))
+                })
+                .map(str::to_string)
+                .collect();
+            reads.sort();
+            reads.dedup();
+            if !reads.is_empty() {
+                visible.insert(space.clone(), json!({"revision": data["space_revisions"][space].as_u64().unwrap_or(0), "reads": reads}));
+            }
+        }
+    }
+    Ok(Value::Object(visible))
+}
+
+fn changed_spaces_from(
+    data: &Data,
+    identity: &str,
+    marker: Option<&str>,
+) -> Result<api::ChangeSet, String> {
+    let visible = readable_revisions(data, identity)?;
+    let current = if visible.as_object().is_some_and(serde_json::Map::is_empty) {
+        json!({"version":1,"spaces":visible})
+    } else {
+        json!({"version":1,"epoch":data["marker_epoch"],"spaces":visible})
+    };
+    let encoded = serde_json::to_string(&current).map_err(|_| "encode_error")?;
+    let old = marker.and_then(|marker| serde_json::from_str::<Data>(marker).ok());
+    let known = old.as_ref().is_some_and(|old| {
+        old["version"] == 1
+            && old.get("epoch") == current.get("epoch")
+            && old["spaces"].as_object().is_some_and(|entries| {
+                entries.len() == visible.as_object().map_or(0, serde_json::Map::len)
+                    && entries.iter().all(|(space, old_entry)| {
+                        let new_entry = &visible[space];
+                        let old_rev = old_entry["revision"].as_u64();
+                        let new_rev = new_entry["revision"].as_u64();
+                        old_entry["reads"] == new_entry["reads"]
+                            && old_rev.zip(new_rev).is_some_and(|(old_rev, new_rev)| {
+                                old_rev <= new_rev && new_rev - old_rev <= 256
+                            })
+                    })
+            })
+    });
+    let reread_all = !known;
+    let spaces = visible
+        .as_object()
+        .ok_or("corrupt_store")?
+        .iter()
+        .filter(|(space, new_entry)| {
+            reread_all
+                || old
+                    .as_ref()
+                    .is_some_and(|old| old["spaces"][space]["revision"] != new_entry["revision"])
+        })
+        .map(|(space, _)| space.clone())
+        .collect();
+    Ok(api::ChangeSet {
+        marker: encoded,
+        spaces,
+        reread_all,
+    })
 }
 
 // End the pre-prompt snapshot and reload before staging signed state. A
@@ -1312,7 +1558,7 @@ fn append_write_with(
         &[kind.into()],
         true,
     )?;
-    let mut data = load_with(get)?;
+    let mut data = read_write_space_with(get, space)?;
     access::require(
         &read_access_with(get)?,
         identity,
@@ -1326,7 +1572,7 @@ fn append_write_with(
         "voice": voice, "subject": subject, "kind": kind, "value": value, "basis": basis,
         "prov": {"capability": identity, "space": space, "source": source},
         "seq": seq, "state": state_name}));
-    save_with(&data, put)?;
+    save_write_space_with(&data, space, put)?;
     Ok(id)
 }
 
@@ -1346,7 +1592,7 @@ fn retract_write_with(
         &[kind.into()],
         true,
     )?;
-    let mut data = load_with(get)?;
+    let mut data = read_write_space_with(get, space)?;
     access::require(
         &read_access_with(get)?,
         identity,
@@ -1359,7 +1605,7 @@ fn retract_write_with(
         "subject": subject, "kind": kind, "voice": voice, "author": "self",
         "seq": seq, "state": "retracted", "value": [],
         "prov": {"capability": identity, "space": space, "source": "retraction"}}));
-    save_with(&data, put)
+    save_write_space_with(&data, space, put)
 }
 
 #[expect(
@@ -1383,7 +1629,7 @@ fn claim_write_with(
         &[worklist.into()],
         true,
     )?;
-    let mut data = load_with(get)?;
+    let mut data = read_write_space_with(get, space)?;
     let subject = array(&data, "subjects")?
         .iter()
         .find(|entry| entry["id"] == item)
@@ -1407,7 +1653,7 @@ fn claim_write_with(
     array_mut(&mut data, "claims")?.retain(|claim| claim_active(claim, now));
     array_mut(&mut data, "claims")?.push(json!({"space": space, "worklist": worklist,
         "item": item, "holder": identity, "expires": now.saturating_add(ttl)}));
-    save_with(&data, put)
+    save_write_space_with(&data, space, put)
 }
 
 #[expect(
@@ -1836,6 +2082,16 @@ fn get_subject(id: String) -> Result<Option<api::SubjectRecord>, String> {
 }
 
 impl api::Guest for Mod {
+    async fn changed_spaces(marker: Option<String>) -> Result<api::ChangeSet, String> {
+        let mut data = read_access()?;
+        if let Some(index) = host_get("attitudes-v2-index")? {
+            let index = decode_state(&index)?;
+            data["space_keys"] = index["space_keys"].clone();
+            data["space_revisions"] = index["space_revisions"].clone();
+            data["marker_epoch"] = index["marker_epoch"].clone();
+        }
+        changed_spaces_from(&data, &caller::identity(), marker.as_deref())
+    }
     async fn replay(
         space: String,
         name: String,
@@ -1847,9 +2103,11 @@ impl api::Guest for Mod {
             return Err("caller_not_mod".into());
         }
         let write = || {
-            let mut data = load()?;
+            let mut data = read_write_space_with(&host_get, &space)?;
             let id = capability_replay(&mut data, &identity, &space, &name, &item, value.clone())?;
-            save(&data)?;
+            save_write_space_with(&data, &space, &|key, bytes| {
+                state::put(key, bytes).map_err(|_| "state_unavailable".into())
+            })?;
             Ok(id)
         };
         let id = retry_write_with(&write, &state::commit)?;
@@ -2064,7 +2322,7 @@ impl api::Guest for Mod {
         request: String,
     ) -> Result<String, String> {
         let write = || {
-            let mut data = load()?;
+            let mut data = read_write_space_with(&host_get, &space)?;
             let id = relay(
                 &mut data,
                 &caller::identity(),
@@ -2074,7 +2332,9 @@ impl api::Guest for Mod {
                 value.clone(),
                 &request,
             )?;
-            save(&data)?;
+            save_write_space_with(&data, &space, &|key, bytes| {
+                state::put(key, bytes).map_err(|_| "state_unavailable".into())
+            })?;
             Ok(id)
         };
         let id = retry_write_with(&write, &state::commit)?;
@@ -2091,7 +2351,7 @@ impl api::Guest for Mod {
         label: String,
     ) -> Result<String, String> {
         let write = || {
-            let mut data = load()?;
+            let mut data = read_write_space_with(&host_get, &space)?;
             let id = relay_labelled(
                 &mut data,
                 &caller::identity(),
@@ -2102,7 +2362,9 @@ impl api::Guest for Mod {
                 &request,
                 &label,
             )?;
-            save(&data)?;
+            save_write_space_with(&data, &space, &|key, bytes| {
+                state::put(key, bytes).map_err(|_| "state_unavailable".into())
+            })?;
             Ok(id)
         };
         let id = retry_write_with(&write, &state::commit)?;
@@ -2155,7 +2417,7 @@ impl api::Guest for Mod {
             {
                 return Err("invalid_type".into());
             }
-            let mut data = load()?;
+            let mut data = read_write_space_with(&host_get, &space)?;
             for reference in &refs {
                 if let Some(item) = array(&data, "subjects")?
                     .iter()
@@ -2182,7 +2444,9 @@ impl api::Guest for Mod {
             };
             array_mut(&mut data, "subjects")?.push(json!({"id": id, "space": space, "kind": kind,
             "title": title, "body": body, "refs": refs, "origin": {"capability": caller::identity(), "space": space}}));
-            save(&data)?;
+            save_write_space_with(&data, &space, &|key, bytes| {
+                state::put(key, bytes).map_err(|_| "state_unavailable".into())
+            })?;
             Ok(id)
         };
         let id = retry_write_with(&write, &state::commit)?;
@@ -2665,7 +2929,7 @@ impl owner::Guest for Mod {
             return Err("owner_only".into());
         }
         let write = || {
-            let mut data = load()?;
+            let mut data = read_write_space_with(&host_get, &space)?;
             let logs = array(&data, "logs")?;
             let entry = logs
                 .iter()
@@ -2693,7 +2957,9 @@ impl owner::Guest for Mod {
             "subject": subject, "kind": kind, "voice": voice, "author": "self",
             "seq": seq, "state": "retracted", "value": [],
             "prov": {"capability": "page", "space": space, "source": "retraction"}}));
-            save(&data)?;
+            save_write_space_with(&data, &space, &|key, bytes| {
+                state::put(key, bytes).map_err(|_| "state_unavailable".into())
+            })?;
             Ok(())
         };
         retry_write_with(&write, &state::commit)?;
@@ -2772,7 +3038,7 @@ impl owner::Guest for Mod {
             return Err("owner_only".into());
         }
         let write = || {
-            let mut data = load()?;
+            let mut data = read_write_space_with(&host_get, &space)?;
             if data["demo_spaces"][&space] != true {
                 return Err("not_demo_space".into());
             }
@@ -2790,7 +3056,9 @@ impl owner::Guest for Mod {
                 value.clone(),
                 "recorded",
             )?;
-            save(&data)?;
+            save_write_space_with(&data, &space, &|key, bytes| {
+                state::put(key, bytes).map_err(|_| "state_unavailable".into())
+            })?;
             Ok(id)
         };
         let id = retry_write_with(&write, &state::commit)?;
@@ -2875,9 +3143,11 @@ impl owner::Guest for Mod {
             return Err("owner_only".into());
         }
         let write = || {
-            let mut data = load()?;
+            let mut data = read_write_space_with(&host_get, &space)?;
             resolve_drafts(&mut data, &space, decisions.clone())?;
-            save(&data)
+            save_write_space_with(&data, &space, &|key, bytes| {
+                state::put(key, bytes).map_err(|_| "state_unavailable".into())
+            })
         };
         retry_write_with(&write, &state::commit)?;
         let _ = changes::changed().await;
@@ -5245,6 +5515,138 @@ mod tests {
             keyed("attitudes-v2-space:", &format!("{}a", "s".repeat(510))),
             keyed("attitudes-v2-space:", &format!("{}b", "s".repeat(510)))
         );
+    }
+
+    #[test]
+    fn s590_ac1_local_write_stages_only_one_space() {
+        let data = two_spaces();
+        let store: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
+        let asked = RefCell::new(Vec::new());
+        let staged = RefCell::new(Vec::new());
+        let get = recording(&store, &asked);
+        let mut local = read_write_space_with(&get, "a").unwrap();
+        local["next"] = json!(7);
+        local["subjects"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"x:7","space":"a","kind":"k"}));
+        save_space_with(&local, "a", &|key, bytes| {
+            staged.borrow_mut().push((key.to_string(), bytes.to_vec()));
+            Ok(())
+        })
+        .unwrap();
+        assert!(!asked.borrow().contains(&"attitudes-v1".to_string()));
+        assert!(
+            !staged
+                .borrow()
+                .iter()
+                .any(|(key, _)| key == "attitudes-v1" || key == &keyed("attitudes-v2-space:", "b"))
+        );
+        assert!(
+            staged
+                .borrow()
+                .iter()
+                .any(|(key, _)| key == &keyed("attitudes-v2-space:", "a"))
+        );
+    }
+
+    #[test]
+    fn s590_ac1_thirty_writes_in_built_home_match_fresh_home() {
+        // Slow timing proof: an in-memory store measures the complete 30-write
+        // import loop, which a single-write assertion cannot show. Allow 2x
+        // plus 5 ms for scheduler noise on CI.
+        fn import(mut seed: Data) -> std::time::Duration {
+            let store = RefCell::new(
+                shards(&seed)
+                    .unwrap()
+                    .into_iter()
+                    .collect::<BTreeMap<_, _>>(),
+            );
+            let start = std::time::Instant::now();
+            for item in 0..30 {
+                let mut data =
+                    read_write_space_with(&|key| Ok(store.borrow().get(key).cloned()), "a")
+                        .unwrap();
+                let seq = next(&mut data).unwrap();
+                data["logs"].as_array_mut().unwrap().push(json!({"id":format!("a:{seq}"),"space":"a","subject":"x:1","kind":"k","state":"stated","value":[item]}));
+                save_write_space_with(&data, "a", &|key, bytes| {
+                    store.borrow_mut().insert(key.to_string(), bytes.to_vec());
+                    Ok(())
+                })
+                .unwrap();
+            }
+            // Ensure the loop's results were retained, including all 30 rows.
+            seed = read_space_with(&|key| Ok(store.borrow().get(key).cloned()), "a").unwrap();
+            assert_eq!(array(&seed, "logs").unwrap().len(), 30);
+            start.elapsed()
+        }
+        let fresh = two_spaces();
+        let mut built = fresh.clone();
+        for space_number in 0..16 {
+            for item_number in 0..40 {
+                built["subjects"].as_array_mut().unwrap().push(json!({"id":format!("other:{space_number}:{item_number}"),"space":format!("other:{space_number}"),"kind":"k"}));
+                built["logs"].as_array_mut().unwrap().push(json!({"id":format!("other-a:{space_number}:{item_number}"),"space":format!("other:{space_number}"),"kind":"k","state":"stated"}));
+            }
+        }
+        let fresh_time = import(fresh);
+        let built_time = import(built);
+        assert!(
+            built_time <= fresh_time * 2 + std::time::Duration::from_millis(5),
+            "30 writes grew from {fresh_time:?} to {built_time:?} with 16 unrelated spaces"
+        );
+    }
+
+    #[test]
+    fn s590_ac2_ac3_marker_reports_only_readable_spaces() {
+        let mut data = two_spaces();
+        data["declarations"]["local/reader"] = json!({"reads":["local/reader#item.x"],"writes":[]});
+        data["approvals"]["local/reader"]["a"] =
+            json!({"reads":["local/reader#item.x"],"writes":[]});
+        let first = changed_spaces_from(&data, "local/reader", None).unwrap();
+        assert!(first.reread_all);
+        assert_eq!(first.spaces, ["a"]);
+        let before = first.marker;
+        bump_space(&mut data, "b").unwrap();
+        let hidden = changed_spaces_from(&data, "local/reader", Some(&before)).unwrap();
+        assert!(!hidden.reread_all);
+        assert!(hidden.spaces.is_empty());
+        assert_eq!(hidden.marker, before);
+        bump_space(&mut data, "a").unwrap();
+        bump_space(&mut data, "a").unwrap();
+        let visible = changed_spaces_from(&data, "local/reader", Some(&before)).unwrap();
+        assert_eq!(visible.spaces, ["a"]);
+        assert!(
+            changed_spaces_from(&data, "local/reader", Some("unknown"))
+                .unwrap()
+                .reread_all
+        );
+        for _ in 0..257 {
+            bump_space(&mut data, "a").unwrap();
+        }
+        assert!(
+            changed_spaces_from(&data, "local/reader", Some(&before))
+                .unwrap()
+                .reread_all
+        );
+        data["marker_epoch"] = json!("another-home");
+        assert!(
+            changed_spaces_from(&data, "local/reader", Some(&before))
+                .unwrap()
+                .reread_all
+        );
+    }
+
+    #[test]
+    fn s590_ac3_no_read_grant_gets_stable_marker_for_hidden_writes() {
+        // F-SAF-1: even the marker must not reveal activity in an unreadable space.
+        let mut data = two_spaces();
+        let before = changed_spaces_from(&data, "local/stranger", None).unwrap();
+        data["marker_epoch"] = json!("created-by-hidden-write");
+        bump_space(&mut data, "b").unwrap();
+        let after = changed_spaces_from(&data, "local/stranger", Some(&before.marker)).unwrap();
+        assert!(after.spaces.is_empty());
+        assert!(!after.reread_all);
+        assert_eq!(before.marker, after.marker);
     }
 
     #[test]

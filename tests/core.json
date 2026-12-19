@@ -1,6 +1,11 @@
 {
   "steps": [
     {
+      "call": "api.changed-spaces",
+      "args": {"marker": null},
+      "returns": {"ok": {"marker": "{\"spaces\":{},\"version\":1}", "spaces": [], "reread-all": true}}
+    },
+    {
       "call": "api.role-turn",
       "args": {
         "space": "demo",
