@@ -4,20 +4,12 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## In flight
 
-### S601: attitudes imports wasi:random at 0.3.0, so consumers can pin it (fixes #216)
-Fix that unblocks a slice in flight (triage S597, BLOCKED: triage#152), so outside the upkeep count and the size rule. Sketched 2026-12-19 ~19:00 UTC by Deputy Scissors. Builder Codex, reviewer Claude. No spec-check: no requirement changes.
-S590 (ed09c9d2) added `import wasi:random/random@0.2.0` (wit/world.wit:4, wit/deps/wasi-random). Every watane:host@0.2.0 consumer's WASI closure, and every watane fixture, is `wasi:random@0.3.0`, and watane-dev refuses one package at two versions, so triage cannot pin attitudes at ed09c9d2 (#216).
-1. Attitudes imports `wasi:random/random@0.3.0` (deps copy refreshed); its host-randomness behaviour from S590 and every suite unchanged (#216).
-2. A consumer that adds attitudes to a 0.3 WASI closure regenerates its WIT copies with the CI-pinned watane-dev: proven by a test or a CI step that runs `provider_wit`-style assembly with triage's closure, or by the PR showing triage's `scripts/provider_wit.py --write` passing against the slice's head.
-3. C1 and C1-SP unchanged; the version is a minor WIT dependency change only.
-- Touches: attitudes `wit/`, the code calling random if its binding moves, tests, CI. Interfaces: none changed beyond the WASI import version.
-- PR body: `Fixes #216`. On merge: triage S597 resumes with the new pin.
-
 ## Sketched
 
 ## Done
 
 ## Deputy decisions
+- 2026-12-19 (Deputy Scissors) S601: security: accepted risk A1.1 (marker epoch reveals index creation time; C1-SP "must not infer the existence or activity of any other space") decided by the human ("Accept until #904"), recorded TECHNICAL 10. A1.2 (frozen clock plus wipe reuses an epoch; correctness only) accepted by the deputy, store TECHNICAL 7. Undo: watane#904, then host randomness.
 - 2026-12-19 (Deputy Scissors) S590 r3: accepted A3.1 (one marker epoch per home: two colluding capabilities with an outside channel learn only that they share a home; record at design/TECHNICAL.md 10) and A3.2 (v2 keys lost while attitudes-v1 survives can put other spaces' subjects into one shard: needs partial storage loss; #213 P3.1 closes it). User-sim REJECTED graded polish P3.6 (first write into a revision-0 space answers reread-all; safe). Undo: cheap (#213).
 - 2026-12-18 (Deputy Scissors) S582 r1: accepted A1.1 (voice uniqueness assumes the host identity grammar, one `/`; recorded at design/TECHNICAL.md 10); P1.7 (page names a judge only by raw voice) left out, in #210. r2: accepted A2.1 (the judge label on the draft card is the relaying capability's claim, as store TECHNICAL 5 already says). Undo: cheap.
 - 2026-12-18 (Deputy Scissors) S582 sketched without its own spec-check (the decompose consult read the owning sections). Undo: cheap.

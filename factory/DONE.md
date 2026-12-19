@@ -483,3 +483,13 @@ Story ST14, verbatim: "Alice imports a 30-item backlog into triage on an app she
 - Protects: core (C1-SP is the leak boundary: no caller learns of a space it cannot read).
 - PR body: `Fixes #199`. Rating, ranking and deliberation scope their handlers in their own slices (P31 to P33) once this merges.
 - Done 2026-12-19 (PR #212, rebase ed09c9d2; builder Codex, reviewer Claude; 3 rounds: r1 4/6, r2 1/3, r3 0/7; adversary on C1-SP HELD r3; user-sim REJECTED 1 graded polish; about 10 h in flight). Digest: a write into a new space costs 2.9-4 ms in a home with 20 boards (258 ms on main); C1-SP `changed-spaces` read with a random home epoch (wasi:random) answers reread-all on unknown or old markers; 44 C1 answers byte-identical to main. Accepted A1.2, A1.3, A3.1, A3.2. Polish #213; share existence leak #214. P31 rating, P32 ranking, P33 deliberation now ready.
+
+### S601: attitudes imports wasi:random at 0.3.0, so consumers can pin it (fixes #216)
+Fix that unblocks a slice in flight (triage S597, BLOCKED: triage#152), so outside the upkeep count and the size rule. Sketched 2026-12-19 ~19:00 UTC by Deputy Scissors. Builder Codex, reviewer Claude. No spec-check: no requirement changes.
+S590 (ed09c9d2) added `import wasi:random/random@0.2.0` (wit/world.wit:4, wit/deps/wasi-random). Every watane:host@0.2.0 consumer's WASI closure, and every watane fixture, is `wasi:random@0.3.0`, and watane-dev refuses one package at two versions, so triage cannot pin attitudes at ed09c9d2 (#216).
+1. Attitudes imports `wasi:random/random@0.3.0` (deps copy refreshed); its host-randomness behaviour from S590 and every suite unchanged (#216).
+2. A consumer that adds attitudes to a 0.3 WASI closure regenerates its WIT copies with the CI-pinned watane-dev: proven by a test or a CI step that runs `provider_wit`-style assembly with triage's closure, or by the PR showing triage's `scripts/provider_wit.py --write` passing against the slice's head.
+3. C1 and C1-SP unchanged; the version is a minor WIT dependency change only.
+- Touches: attitudes `wit/`, the code calling random if its binding moves, tests, CI. Interfaces: none changed beyond the WASI import version.
+- PR body: `Fixes #216`. On merge: triage S597 resumes with the new pin.
+- Done 2026-12-19 (PR #218, rebase 5d0e9c0e; builder Codex, reviewer Claude; BLOCKED once (watane base WASI 0.3 lacks random, watane#904), ruled: drop wasi:random, epoch from the clock; r1 0/4 approve; adversary BREACHED A1.1, accepted by the human until #904; user-sim ACCEPTED; ~1.5 h). Digest: attitudes no longer imports wasi:random, so triage can pin it. Polish #220; records attitudes#219.
