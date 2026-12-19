@@ -48,6 +48,7 @@ test('ac6_attitude_rows_use_subject_titles_and_provenance', () => {
 
 test('ac3_f_shw_9_people_first_names_the_lens_and_keeps_both_voice_types', () => {
   const lens = { voices: 'people-first', basis: 'both' } as const;
+  // F-SHW-9: the owner page names the selected kit choice.
   expect(lensName(lens)).toBe('people first, opinions and assessments');
   expect(lensFilter(rows, lens).map(row => row.id)).toEqual(['a1', 'a2', 'a3', 'a4']);
   expect(spaceGraph(rows, lens, {}).nodes.find(node => node.id === 'space')?.value).toBe(4);
