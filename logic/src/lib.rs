@@ -1102,6 +1102,15 @@ fn save_with(data: &Data, put: &StateWriter<'_>) -> Result<(), String> {
         }
     }
     let proposed_shards: std::collections::BTreeMap<_, _> = shards(data)?.into_iter().collect();
+    let legacy_shards: Option<std::collections::BTreeMap<String, Vec<u8>>> =
+        if cfg!(target_arch = "wasm32") && !cfg!(test) && host_get("attitudes-v2-index")?.is_none()
+        {
+            host_get("attitudes-v1")?
+                .map(|bytes| Ok::<_, String>(shards(&decode_state(&bytes)?)?.into_iter().collect()))
+                .transpose()?
+        } else {
+            None
+        };
     for space in spaces {
         // The global save path is used by grant, sharing and role operations.
         // Only a changed space advances its subscriber revision. In the native
@@ -1111,7 +1120,12 @@ fn save_with(data: &Data, put: &StateWriter<'_>) -> Result<(), String> {
         if cfg!(target_arch = "wasm32") && !cfg!(test) {
             let key = keyed("attitudes-v2-space:", &space);
             let previous = host_get(&key)?;
-            if previous.as_ref() == proposed_shards.get(&key) {
+            if same_space_shard(
+                previous.as_ref(),
+                legacy_shards.as_ref(),
+                &proposed_shards,
+                &key,
+            ) {
                 continue;
             }
         }
@@ -1132,6 +1146,15 @@ fn save_with(data: &Data, put: &StateWriter<'_>) -> Result<(), String> {
         put(&key, &bytes)?;
     }
     Ok(())
+}
+
+fn same_space_shard(
+    previous: Option<&Vec<u8>>,
+    legacy: Option<&std::collections::BTreeMap<String, Vec<u8>>>,
+    proposed: &std::collections::BTreeMap<String, Vec<u8>>,
+    key: &str,
+) -> bool {
+    previous.or_else(|| legacy.and_then(|shards| shards.get(key))) == proposed.get(key)
 }
 
 fn bump_space(data: &mut Data, space: &str) -> Result<(), String> {
@@ -1261,7 +1284,12 @@ fn changed_spaces_from(
     marker: Option<&str>,
 ) -> Result<api::ChangeSet, String> {
     let visible = readable_revisions(data, identity)?;
-    let current = if visible.as_object().is_some_and(serde_json::Map::is_empty) {
+    let has_visible_revision = visible.as_object().is_some_and(|spaces| {
+        spaces
+            .values()
+            .any(|entry| entry["revision"].as_u64().unwrap_or(0) > 0)
+    });
+    let current = if !has_visible_revision {
         json!({"version":1,"spaces":visible})
     } else {
         json!({"version":1,"epoch":data["marker_epoch"],"spaces":visible})
@@ -5647,6 +5675,40 @@ mod tests {
         assert!(after.spaces.is_empty());
         assert!(!after.reread_all);
         assert_eq!(before.marker, after.marker);
+    }
+
+    #[test]
+    fn s590_ac3_legacy_marker_does_not_expose_unreadable_migration() {
+        // F-SAF-1: the first hidden write can migrate a v1 home without
+        // changing a subscriber's marker for an untouched readable space.
+        let mut data = two_spaces();
+        data["declarations"]["local/reader"] = json!({"reads":["local/reader#item.x"],"writes":[]});
+        data["approvals"]["local/reader"]["a"] =
+            json!({"reads":["local/reader#item.x"],"writes":[]});
+        let before = changed_spaces_from(&data, "local/reader", None).unwrap();
+        data["marker_epoch"] = json!("created-by-hidden-write");
+        bump_space(&mut data, "b").unwrap();
+        let after = changed_spaces_from(&data, "local/reader", Some(&before.marker)).unwrap();
+        assert_eq!(before.marker, after.marker);
+        assert!(after.spaces.is_empty());
+        assert!(!after.reread_all);
+    }
+
+    #[test]
+    fn s590_ac3_first_migration_bumps_only_the_changed_space() {
+        // F-SAF-1: the v1 backup is the comparison baseline when v2 shards
+        // have not yet been written; migrating an untouched space is silent.
+        let legacy: BTreeMap<_, _> = shards(&two_spaces()).unwrap().into_iter().collect();
+        let mut changed = two_spaces();
+        changed["logs"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"a:4","space":"b","subject":"x:2","kind":"k","state":"stated"}));
+        let proposed: BTreeMap<_, _> = shards(&changed).unwrap().into_iter().collect();
+        let a = keyed("attitudes-v2-space:", "a");
+        let b = keyed("attitudes-v2-space:", "b");
+        assert!(same_space_shard(None, Some(&legacy), &proposed, &a));
+        assert!(!same_space_shard(None, Some(&legacy), &proposed, &b));
     }
 
     #[test]
