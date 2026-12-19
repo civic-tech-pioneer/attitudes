@@ -6,6 +6,7 @@ interface probe {
     marker: string,
     spaces: list<string>,
     reread-all: bool,
+    error: option<string>,
   }
   c1-spaces: async func(marker: option<string>) -> change-set;
   declare: async func() -> bool;

@@ -84,7 +84,9 @@ def main():
         assert mcp(preview, 'c10-current', {'space': SPACE, 'kinds': [SCORE]}) == ['error:not_granted']
         assert mcp(preview, 'c10-pending', {'space': SPACE, 'kinds': [SCORE]}) == ['error:not_granted']
         assert mcp(preview, 'c10-share', {'space': SPACE, 'subject': subject, 'kind': SCORE, 'value': [1]}) == 'error:not_shared'
+        before_approval = mcp(preview, 'c1-spaces')['marker']
         approve(preview, SPACE, [ITEM, COMPARE, SCORE, WORK], [ITEM, COMPARE, SCORE, WORK])
+        assert mcp(preview, 'c1-spaces', {'marker': before_approval})['reread-all']
         # C1-SP / F-SAF-1: the initial marker lists only readable spaces.
         initial = mcp(preview, 'c1-spaces')
         assert initial['reread-all'] and SPACE in initial['spaces'], initial
@@ -100,8 +102,7 @@ def main():
         assert mcp(preview, 'run'), 'real provider round trip failed'
         assert mcp(preview, 'changed-count') > before, 'changed event did not reach subscriber'
         after = mcp(preview, 'c1-spaces', {'marker': marker})
-        assert SPACE in after['spaces'] and not after['reread-all'], after
-        marker = after['marker']
+        assert after['spaces'] == [SPACE] and not after['reread-all'], after
         # S273: history of the consumer's own kind, in log order, each entry marked.
         assert mcp(preview, 'history-check', {'space': SPACE}) == ['superseded', 'retracted', 'pending', 'retraction']
         assert mcp(preview, 'history-foreign', {'space': SPACE}) == 'kind_not_owned'
@@ -109,7 +110,14 @@ def main():
         assert mcp(preview, 'role-declare') is True
         demo_space = 's278-capability-demo'
         assert mcp(preview, 'replay', {'space': demo_space, 'name': 'judge', 'item': subject}) == 'error:role_disabled'
+        before_demo_approval = mcp(preview, 'c1-spaces')['marker']
         approve(preview, demo_space, [ITEM, SCORE, WORK], [ITEM, SCORE, WORK])
+        assert mcp(preview, 'c1-spaces', {'marker': before_demo_approval})['reread-all']
+        both_marker = mcp(preview, 'c1-spaces')['marker']
+        assert mcp(preview, 'make-item', {'space': SPACE}).startswith(ITEM + ':')
+        assert mcp(preview, 'make-item', {'space': demo_space}).startswith(ITEM + ':')
+        both = mcp(preview, 'c1-spaces', {'marker': both_marker})
+        assert both['spaces'] == sorted([SPACE, demo_space]) and not both['reread-all'], both
         own_item = mcp(preview, 'make-item', {'space': demo_space})
         assert own_item.startswith(ITEM + ':'), own_item
         assert mcp(preview, 'replay', {'space': demo_space, 'name': 'judge', 'item': own_item}) == 'error:role_disabled'
@@ -171,7 +179,10 @@ def main():
         assert mcp(preview, 'subject-leak', {'space': LEAK}), 'subject leak setup failed'
         approve(preview, LEAK, [SCORE], [ITEM, SCORE])
         assert mcp(preview, 'leak-blocked', {'space': LEAK}), 'adv_S236_subject_ref_leak'
+        before_withdraw = mcp(preview, 'c1-spaces')['marker']
         page(preview, 'owner.withdraw', {'space': SPACE, 'identity': IDENTITY})
+        after_withdraw = mcp(preview, 'c1-spaces', {'marker': before_withdraw})
+        assert after_withdraw['reread-all'] and after_withdraw['spaces'] == sorted([LEAK, demo_space]), after_withdraw
         assert mcp(preview, 'refusal-codes', {'space': SPACE, 'subject': subject}) == ['not_granted'] * 10
         assert mcp(preview, 'denied', {'space': SPACE}), 'withdrawal did not apply to next call'
         page(preview, 'owner.remove', {'identity': IDENTITY})

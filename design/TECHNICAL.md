@@ -50,7 +50,7 @@ Aggregates depends on no other capability; sharing reaches the store only throug
 
 Realises: F-SAF-1, F-SAF-2, F-SAF-3, F-SHW-1, F-AGT-1, F-AGT-2, F-AGT-3, F-WRK-3, F-WRK-4, F-SHR-3, F-SHR-5, F-SHR-6, F-AGG-4
 
-Not protected: after a downgrade then re-upgrade, grants withdrawn under the old version count again from stale v2 keys until the next write.
+Not protected: after local v2 writes, the untouched `attitudes-v1` backup is stale, so a downgrade reads old subjects, attitudes and claims. After a downgrade then re-upgrade, grants withdrawn under the old version count again from stale v2 keys until the next write.
 Not protected: an owner who deliberately crafts two long space names or subject ids whose digests collide can make their own home unwritable (`state_key_collision` on every save).
 
 Not protected R4.1: the owner may deliberately mark a space containing live
@@ -110,6 +110,7 @@ answers for both; the voice is in that capability's own namespace
 in the space, and it can never be `self`.
 
 - **Caller grants (F-SAF-1).** `logic/src/access.rs`, `logic/src/history.rs`, `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/App.tsx`, and `ui/` hold the declaration, approval, read and write restrictions. A change to these files must retain per identity and per space enforcement. C1-SP's checked change read and its marker must reveal only spaces the immediate caller may read.
+  Not protected R4.4: C1-SP revisions are per space, not per kind. A capability with one approved read kind can infer that another kind changed in the same readable space.
   Known limit R10.1: a caller who can read a worklist learns whether its active claim belongs to a live role turn.
 - **Demo replay gate (F-SHW-1).** `logic/src/lib.rs`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, and `tests/fixtures/consumer/` hold the capability's own-item, own-role, enabled-role, no-live-attitude checks and the `recorded` stamp. Owner replay is a separate page-only path.
   The role and both grants are checked before C1 reads the space's log or subjects.
