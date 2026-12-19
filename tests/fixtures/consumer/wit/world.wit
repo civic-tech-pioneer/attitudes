@@ -31,6 +31,7 @@ interface probe {
   c10-share: async func(space: string, subject: string, kind: string, value: list<u8>) -> string;
 }
 world attitudes-consumer {
+  import wasi:random/random@0.3.0;
   import mods:attitudes/api@0.2.0;
   import mods:attitudes/sharing@0.2.0;
   import watane:host/state@0.2.0;
