@@ -4,6 +4,15 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## In flight
 
+### S601: attitudes imports wasi:random at 0.3.0, so consumers can pin it (fixes #216)
+Fix that unblocks a slice in flight (triage S597, BLOCKED: triage#152), so outside the upkeep count and the size rule. Sketched 2026-12-19 ~19:00 UTC by Deputy Scissors. Builder Codex, reviewer Claude. No spec-check: no requirement changes.
+S590 (ed09c9d2) added `import wasi:random/random@0.2.0` (wit/world.wit:4, wit/deps/wasi-random). Every watane:host@0.2.0 consumer's WASI closure, and every watane fixture, is `wasi:random@0.3.0`, and watane-dev refuses one package at two versions, so triage cannot pin attitudes at ed09c9d2 (#216).
+1. Attitudes imports `wasi:random/random@0.3.0` (deps copy refreshed); its host-randomness behaviour from S590 and every suite unchanged (#216).
+2. A consumer that adds attitudes to a 0.3 WASI closure regenerates its WIT copies with the CI-pinned watane-dev: proven by a test or a CI step that runs `provider_wit`-style assembly with triage's closure, or by the PR showing triage's `scripts/provider_wit.py --write` passing against the slice's head.
+3. C1 and C1-SP unchanged; the version is a minor WIT dependency change only.
+- Touches: attitudes `wit/`, the code calling random if its binding moves, tests, CI. Interfaces: none changed beyond the WASI import version.
+- PR body: `Fixes #216`. On merge: triage S597 resumes with the new pin.
+
 ## Sketched
 
 ## Done
