@@ -2229,7 +2229,13 @@ impl api::Guest for Mod {
     ) -> Result<String, RoleFailure> {
         use RoleFailure::{Failed, Refused};
         let identity = caller::identity();
-        let mut data = load().map_err(|_| Failed)?;
+        let load_local = || read_write_space_with(&host_get, &space);
+        let save_local = |data: &Data| {
+            save_write_space_with(data, &space, &|key, bytes| {
+                state::put(key, bytes).map_err(|_| "state_unavailable".into())
+            })
+        };
+        let mut data = load_local().map_err(|_| Failed)?;
         let role = role_turn_preflight(&data, &identity, &space, &name, ttl)?;
         let ask = roles::ask(
             &data,
@@ -2263,7 +2269,7 @@ impl api::Guest for Mod {
                 "key":key,"instance":role_instance()?,
                 "expires":now.saturating_add(ttl)
             }));
-        save(&data).map_err(|_| Failed)?;
+        save_local(&data).map_err(|_| Failed)?;
         // Publish the claim before awaiting the agent, so other takers see it.
         state::commit().map_err(|_| Failed)?;
         let _ = changes::changed().await;
@@ -2290,7 +2296,7 @@ impl api::Guest for Mod {
         with_live_role_answer(answer, |answer| async {
             let result: Result<(String, Data), RoleFailure> = match answer {
                 Ok(answer) => (|| {
-                    let mut latest = load().map_err(|_| Failed)?;
+                    let mut latest = load_local().map_err(|_| Failed)?;
                     let observed = now_ms().map_err(|_| Failed)?;
                     let live = array(&latest, "claims")
                         .map_err(|_| Failed)?
@@ -2321,13 +2327,14 @@ impl api::Guest for Mod {
             finalize_role_turn_with(
                 &key,
                 result,
-                load,
-                save,
+                &load_local,
+                &save_local,
                 || state::commit().map_err(|_| "state_unavailable".into()),
                 |key, base| async move {
-                    let result = release_role_claim_with(&key, base, load, save, || {
-                        state::commit().map_err(|_| "state_unavailable".into())
-                    });
+                    let result =
+                        release_role_claim_with(&key, base, load_local, save_local, || {
+                            state::commit().map_err(|_| "state_unavailable".into())
+                        });
                     if result.is_ok() {
                         let _ = changes::changed().await;
                     }

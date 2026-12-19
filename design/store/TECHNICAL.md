@@ -445,9 +445,10 @@ persist its staged state, the same class as limit R5.7 in section 5.
   and returns all currently readable spaces. The bare event is unchanged.
   The caller must not infer the existence or activity of any other space from
   the result or marker (F-SAF-1).
-- Local subject, attitude and claim writes read the access shard and only the
-  affected space shard. They stage updated access metadata and only that
-  space's shard and any new subject key. The first write to a v1 home migrates
+- Local subject, attitude, claim and role-turn writes read access metadata,
+  the shard index and only the affected space's attitude data. They stage
+  updated access metadata, the index, that space's shard and its subject keys.
+  The first write to a v1 home migrates
   its shards; subsequent local writes leave other shards and the v1 backup
   untouched. Global operations may read and rewrite the full data set.
 - Shared spaces add the interface `sharing` and six owner calls (C10,
