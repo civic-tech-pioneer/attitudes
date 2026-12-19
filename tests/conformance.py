@@ -86,7 +86,8 @@ def main():
         assert mcp(preview, 'c10-share', {'space': SPACE, 'subject': subject, 'kind': SCORE, 'value': [1]}) == 'error:not_shared'
         before_approval = mcp(preview, 'c1-spaces')['marker']
         approve(preview, SPACE, [ITEM, COMPARE, SCORE, WORK], [ITEM, COMPARE, SCORE, WORK])
-        assert mcp(preview, 'c1-spaces', {'marker': before_approval})['reread-all']
+        after_approval = mcp(preview, 'c1-spaces', {'marker': before_approval})
+        assert after_approval['error'] is None and after_approval['reread-all'], after_approval
         # C1-SP / F-SAF-1: the initial marker lists only readable spaces.
         initial = mcp(preview, 'c1-spaces')
         assert initial['reread-all'] and SPACE in initial['spaces'], initial
@@ -112,7 +113,8 @@ def main():
         assert mcp(preview, 'replay', {'space': demo_space, 'name': 'judge', 'item': subject}) == 'error:role_disabled'
         before_demo_approval = mcp(preview, 'c1-spaces')['marker']
         approve(preview, demo_space, [ITEM, SCORE, WORK], [ITEM, SCORE, WORK])
-        assert mcp(preview, 'c1-spaces', {'marker': before_demo_approval})['reread-all']
+        after_demo_approval = mcp(preview, 'c1-spaces', {'marker': before_demo_approval})
+        assert after_demo_approval['error'] is None and after_demo_approval['reread-all'], after_demo_approval
         both_marker = mcp(preview, 'c1-spaces')['marker']
         assert mcp(preview, 'make-item', {'space': SPACE}).startswith(ITEM + ':')
         assert mcp(preview, 'make-item', {'space': demo_space}).startswith(ITEM + ':')
@@ -182,7 +184,7 @@ def main():
         before_withdraw = mcp(preview, 'c1-spaces')['marker']
         page(preview, 'owner.withdraw', {'space': SPACE, 'identity': IDENTITY})
         after_withdraw = mcp(preview, 'c1-spaces', {'marker': before_withdraw})
-        assert after_withdraw['reread-all'] and after_withdraw['spaces'] == sorted([LEAK, demo_space]), after_withdraw
+        assert after_withdraw['error'] is None and after_withdraw['reread-all'] and after_withdraw['spaces'] == sorted([LEAK, demo_space]), after_withdraw
         assert mcp(preview, 'refusal-codes', {'space': SPACE, 'subject': subject}) == ['not_granted'] * 10
         assert mcp(preview, 'denied', {'space': SPACE}), 'withdrawal did not apply to next call'
         page(preview, 'owner.remove', {'identity': IDENTITY})

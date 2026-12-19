@@ -449,7 +449,9 @@ subscriber read paired with the bare `changes.changed()` event.
   space, or a new random epoch sets `reread-all` and returns all currently
   readable spaces. A changed read grant means either the set of readable spaces
   or the declared and approved read kinds of one of them changed; it likewise
-  sets `reread-all`. An undeclared caller gets `ok` with no spaces. Storage
+  sets `reread-all`. A fresh random epoch is created with each new v2 index,
+  including migration, and replaces the old epoch whenever the index is rebuilt
+  after a wipe or reinstall. An undeclared caller gets `ok` with no spaces. Storage
   failures return `state_unavailable` or `corrupt_store`; marker encoding can
   return `encode_error`. The bare event is unchanged.
   The caller must not infer the existence or activity of any other space from

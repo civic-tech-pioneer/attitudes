@@ -575,6 +575,7 @@ fn refresh_write_with(
     let mut data = readable(load_with(get)?)?;
     shared_meta(&data, space)?;
     let mut local_failure = false;
+    let mut excluded_held_batch = false;
     for (key, outcome) in outcomes {
         if let Err(code) = outcome {
             // Exhausted local retries are a home failure, not a member's status.
@@ -582,14 +583,17 @@ fn refresh_write_with(
                 local_failure = true;
                 continue;
             }
-            record_check(
-                &mut data,
-                space,
-                key,
-                code,
-                held_file_with(get, space, key)?.is_some(),
-            );
+            let held = held_file_with(get, space, key)?.is_some();
+            let was_excluded =
+                data["shared_spaces"][space]["last_check"][key]["state"] == "excluded";
+            record_check(&mut data, space, key, code, held);
+            excluded_held_batch |= held
+                && !was_excluded
+                && data["shared_spaces"][space]["last_check"][key]["state"] == "excluded";
         }
+    }
+    if excluded_held_batch {
+        bump_space(&mut data, space)?;
     }
     save_with(&data, put)?;
     if local_failure {
@@ -614,11 +618,29 @@ async fn ingest(
             followed,
         )
     };
-    let outcome = retry_write_with(&write, &state::commit)??;
-    if outcome == "accepted" {
-        let _ = changes::changed().await;
+    let outcome = retry_write_with(&write, &state::commit)?;
+    match outcome {
+        Ok(status) => {
+            if status == "accepted" {
+                let _ = changes::changed().await;
+            }
+            Ok(status)
+        }
+        Err(code) => {
+            if matches!(code.as_str(), "equivocation" | "compromised") {
+                let file = sharing::decode_file(&bytes).map_err(str::to_string)?;
+                let candidate = sharing::decode_payload(&file.payload).map_err(str::to_string)?;
+                let key = expected_author.unwrap_or(&candidate.author);
+                let data = load()?;
+                if data["shared_spaces"][&space]["last_check"][key]["state"] == "excluded"
+                    && held_file_with(&host_get, &space, key)?.is_some()
+                {
+                    let _ = changes::changed().await;
+                }
+            }
+            Err(code)
+        }
     }
-    Ok(outcome)
 }
 
 // Re-read both the space metadata and held batch on each conflict attempt.
@@ -667,9 +689,18 @@ fn ingest_write_with(
             return Ok(Ok("unchanged".into()));
         }
         Err(code) => {
+            let target = exclusion_target(expected_author, author);
+            let was_excluded =
+                data["shared_spaces"][space]["last_check"][target]["state"] == "excluded";
             if record_failure(&mut data, space, expected_author, author, code, &|key| {
                 Ok(held_file_with(get, space, key)?.is_some())
             })? {
+                if !was_excluded
+                    && data["shared_spaces"][space]["last_check"][target]["state"] == "excluded"
+                    && held_file_with(get, space, target)?.is_some()
+                {
+                    bump_space(&mut data, space)?;
+                }
                 save_with(&data, put)?;
             }
             return Ok(Err(code.into()));
@@ -1088,9 +1119,12 @@ fn shards(data: &Data) -> Result<Vec<(String, Vec<u8>)>, String> {
 
 fn save_with(data: &Data, put: &StateWriter<'_>) -> Result<(), String> {
     let mut updated = data.clone();
-    if updated["marker_epoch"].is_null() {
-        updated["marker_epoch"] = json!(new_marker_epoch());
-    }
+    let index_present = if cfg!(target_arch = "wasm32") && !cfg!(test) {
+        host_get("attitudes-v2-index")?.is_some()
+    } else {
+        data["space_keys"].is_array()
+    };
+    refresh_marker_epoch(&mut updated, index_present);
     let mut spaces = BTreeSet::new();
     for field in ["subjects", "logs", "claims"] {
         for entry in array(data, field)? {
@@ -1099,8 +1133,7 @@ fn save_with(data: &Data, put: &StateWriter<'_>) -> Result<(), String> {
     }
     let proposed_shards: std::collections::BTreeMap<_, _> = shards(data)?.into_iter().collect();
     let legacy_shards: Option<std::collections::BTreeMap<String, Vec<u8>>> =
-        if cfg!(target_arch = "wasm32") && !cfg!(test) && host_get("attitudes-v2-index")?.is_none()
-        {
+        if cfg!(target_arch = "wasm32") && !cfg!(test) && !index_present {
             host_get("attitudes-v1")?
                 .map(|bytes| Ok::<_, String>(shards(&decode_state(&bytes)?)?.into_iter().collect()))
                 .transpose()?
@@ -1145,31 +1178,30 @@ fn save_with(data: &Data, put: &StateWriter<'_>) -> Result<(), String> {
 }
 
 fn new_marker_epoch() -> String {
-    use std::hash::{Hash, Hasher};
-    #[cfg(all(target_arch = "wasm32", not(test)))]
-    // The home's identity key is generated by the host independently of time.
-    // A connection identifier is a fallback while no identity is available.
-    let entropy = identity_sign::own_public_key()
-        .ok()
-        .or_else(|| host_caller::connection().ok().flatten())
-        .unwrap_or_else(|| "unidentified-home".into());
-    #[cfg(all(target_arch = "wasm32", test))]
-    let entropy = {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-        format!(
-            "test-{}",
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        )
-    };
+    #[cfg(target_arch = "wasm32")]
+    let bytes = wasi::random::random::get_random_bytes(16);
     #[cfg(not(target_arch = "wasm32"))]
-    let entropy = {
-        use std::hash::BuildHasher;
-        let nonce = std::collections::hash_map::RandomState::new();
-        format!("{:016x}", nonce.build_hasher().finish())
+    let bytes = {
+        use std::hash::{BuildHasher, Hasher};
+        let first = std::collections::hash_map::RandomState::new()
+            .build_hasher()
+            .finish();
+        let second = std::collections::hash_map::RandomState::new()
+            .build_hasher()
+            .finish();
+        [first.to_le_bytes(), second.to_le_bytes()].concat()
     };
-    let mut hash = std::collections::hash_map::DefaultHasher::new();
-    entropy.hash(&mut hash);
-    format!("{:016x}", hash.finish())
+    marker_epoch_from(&bytes)
+}
+
+fn refresh_marker_epoch(data: &mut Data, index_present: bool) {
+    if !index_present || data["marker_epoch"].is_null() {
+        data["marker_epoch"] = json!(new_marker_epoch());
+    }
+}
+
+fn marker_epoch_from(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn same_space_shard(
@@ -3363,6 +3395,7 @@ impl sharing_api::Guest for Mod {
             };
             outcomes.push((key, outcome));
         }
+        let before_write = load()?;
         let write = || {
             let readable = |data: Data| {
                 shared_readable(&data, &space)?;
@@ -3376,7 +3409,24 @@ impl sharing_api::Guest for Mod {
                 &readable,
             )
         };
-        retry_write_with(&write, &state::commit)?
+        let result = retry_write_with(&write, &state::commit)?;
+        let after_write = load().ok();
+        for (key, outcome) in &outcomes {
+            if matches!(outcome, Err(code) if matches!(code.as_str(), "equivocation" | "compromised"))
+                && before_write["shared_spaces"][&space]["last_check"][key]["state"] != "excluded"
+                && after_write.as_ref().is_some_and(|data| {
+                    data["shared_spaces"][&space]["last_check"][key]["state"] == "excluded"
+                })
+                && held_file_with(&host_get, &space, key)
+                    .ok()
+                    .flatten()
+                    .is_some()
+            {
+                let _ = changes::changed().await;
+                break;
+            }
+        }
+        result
     }
     async fn pending(space: String, kinds: Vec<String>) -> Result<Vec<api::Attitude>, String> {
         authorize(&space, &kinds, false)?;
@@ -3556,44 +3606,91 @@ mod usersim_s590 {
         initial["declarations"]["local/reader"] = json!({"reads":kinds,"writes":[]});
         initial["approvals"]["local/reader"][SPACE] = json!({"reads":kinds,"writes":[]});
         let c = RefCell::new(BTreeMap::new());
-        save_with(&initial, &|k, b| { c.borrow_mut().insert(k.into(), b.to_vec()); Ok(()) }).expect("save");
+        save_with(&initial, &|k, b| {
+            c.borrow_mut().insert(k.into(), b.to_vec());
+            Ok(())
+        })
+        .expect("save");
         let trust = vec![(ALICE.to_string(), false), (BOB.to_string(), false)];
-        for bytes in [sharing::goldens::CONVENER_1.as_slice(), sharing::goldens::MEMBER_1.as_slice()] {
-            assert_eq!(ingest_write_with(&|k| Ok(c.borrow().get(k).cloned()),
-                &|k, b| { c.borrow_mut().insert(k.into(), b.to_vec()); Ok(()) },
-                SPACE, bytes, None, &trust), Ok(Ok("accepted".into())));
+        for bytes in [
+            sharing::goldens::CONVENER_1.as_slice(),
+            sharing::goldens::MEMBER_1.as_slice(),
+        ] {
+            assert_eq!(
+                ingest_write_with(
+                    &|k| Ok(c.borrow().get(k).cloned()),
+                    &|k, b| {
+                        c.borrow_mut().insert(k.into(), b.to_vec());
+                        Ok(())
+                    },
+                    SPACE,
+                    bytes,
+                    None,
+                    &trust
+                ),
+                Ok(Ok("accepted".into()))
+            );
         }
         (c, trust)
     }
     fn changes(c: &Store, m: Option<&str>) -> (String, Vec<String>, bool, Value) {
         let d = load_with(&|k| Ok(c.borrow().get(k).cloned())).expect("state");
         let s = changed_spaces_from(&d, "local/reader", m).expect("changes");
-        (s.marker, s.spaces, s.reread_all, d["shared_spaces"][SPACE]["last_check"][BOB]["state"].clone())
+        (
+            s.marker,
+            s.spaces,
+            s.reread_all,
+            d["shared_spaces"][SPACE]["last_check"][BOB]["state"].clone(),
+        )
     }
 
     #[test]
     fn regress_s590_equivocation_exclusion_reported() {
         let (c, trust) = home_with_bob_held();
         let m = changes(&c, None).0;
-        assert_eq!(ingest_write_with(&|k| Ok(c.borrow().get(k).cloned()),
-            &|k, b| { c.borrow_mut().insert(k.into(), b.to_vec()); Ok(()) },
-            SPACE, sharing::goldens::MEMBER_1_EQUIVOCAL, None, &trust), Ok(Err("equivocation".into())));
+        assert_eq!(
+            ingest_write_with(
+                &|k| Ok(c.borrow().get(k).cloned()),
+                &|k, b| {
+                    c.borrow_mut().insert(k.into(), b.to_vec());
+                    Ok(())
+                },
+                SPACE,
+                sharing::goldens::MEMBER_1_EQUIVOCAL,
+                None,
+                &trust
+            ),
+            Ok(Err("equivocation".into()))
+        );
         let (_, spaces, reread, bob) = changes(&c, Some(&m));
         assert_eq!(bob, json!("excluded"));
-        assert!(reread || spaces == [SPACE], "Bob's held batch left api.current, changed-spaces omits the space: {spaces:?}");
+        assert!(
+            reread || spaces == [SPACE],
+            "Bob's held batch left api.current, changed-spaces omits the space: {spaces:?}"
+        );
     }
 
     #[test]
     fn regress_s590_refresh_compromised_exclusion_reported() {
         let (c, _) = home_with_bob_held();
         let m = changes(&c, None).0;
-        let r = refresh_write_with(&|k| Ok(c.borrow().get(k).cloned()),
-            &|k, b| { c.borrow_mut().insert(k.into(), b.to_vec()); Ok(()) },
-            SPACE, &[(BOB.into(), Err("compromised".into()))], &|d| Ok(d));
+        let r = refresh_write_with(
+            &|k| Ok(c.borrow().get(k).cloned()),
+            &|k, b| {
+                c.borrow_mut().insert(k.into(), b.to_vec());
+                Ok(())
+            },
+            SPACE,
+            &[(BOB.into(), Err("compromised".into()))],
+            &|d| Ok(d),
+        );
         assert!(matches!(r, Ok(Ok(_))), "{r:?}");
         let (_, spaces, reread, bob) = changes(&c, Some(&m));
         assert_eq!(bob, json!("excluded"));
-        assert!(reread || spaces == [SPACE], "refresh excluded compromised Bob, changed-spaces omits the space: {spaces:?}");
+        assert!(
+            reread || spaces == [SPACE],
+            "refresh excluded compromised Bob, changed-spaces omits the space: {spaces:?}"
+        );
     }
 }
 
@@ -3825,9 +3922,8 @@ mod tests {
             .expect("refresh end")
             .0;
         assert!(
-            refresh
-                .trim_end()
-                .ends_with("retry_write_with(&write, &state::commit)?\n    }")
+            refresh.contains("let result = retry_write_with(&write, &state::commit)?;")
+                && refresh.trim_end().ends_with("result\n    }")
         );
     }
 
@@ -5959,53 +6055,82 @@ mod tests {
         );
     }
 
-/// The real-host branch of `new_marker_epoch` (cfg wasm32, not test).
-fn adv_s590_real_host_epoch(own_key: &str) -> String {
-    use std::hash::{Hash, Hasher};
-    let mut hash = std::collections::hash_map::DefaultHasher::new();
-    own_key.to_string().hash(&mut hash);
-    format!("{:016x}", hash.finish())
-}
+    /// A candidate public-key hash an attacker can compute independently.
+    fn adv_s590_real_host_epoch(own_key: &str) -> String {
+        use std::hash::{Hash, Hasher};
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        own_key.to_string().hash(&mut hash);
+        format!("{:016x}", hash.finish())
+    }
 
-#[test]
-fn adv_s590_marker_epoch_confirms_home_public_key() {
-    let own = "8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy";
-    let other = "47pjoycnsrfmxikm95jh13y88e8qnhzu5kungjpxyepgt7a8krpy";
-    let space = format!("shared:{own}.00112233445566778899aabbccddeeff");
-    let mut data = json!({"next":1,"subjects":[],"logs":[],"claims":[],"declarations":{},"approvals":{}});
-    data["marker_epoch"] = json!(adv_s590_real_host_epoch(own));
-    data["declarations"]["local/reader"] = json!({"reads":["local/reader#item.x"],"writes":[]});
-    data["approvals"]["local/reader"][space.as_str()] =
-        json!({"reads":["local/reader#item.x"],"writes":[]});
-    bump_space(&mut data, &space).unwrap();
-    let marker: Data =
-        serde_json::from_str(&changed_spaces_from(&data, "local/reader", None).unwrap().marker).unwrap();
-    let epoch = marker["epoch"].as_str().unwrap();
-    let confirmed: Vec<&str> = [own, other].into_iter()
-        .filter(|key| adv_s590_real_host_epoch(key) == epoch).collect();
-    assert!(confirmed.is_empty(), "marker epoch {epoch} confirms the home key {confirmed:?}");
-}
+    #[test]
+    fn adv_s590_marker_epoch_confirms_home_public_key() {
+        let own = "8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy";
+        let other = "47pjoycnsrfmxikm95jh13y88e8qnhzu5kungjpxyepgt7a8krpy";
+        let space = format!("shared:{own}.00112233445566778899aabbccddeeff");
+        let mut data =
+            json!({"next":1,"subjects":[],"logs":[],"claims":[],"declarations":{},"approvals":{}});
+        data["marker_epoch"] = json!(new_marker_epoch());
+        data["declarations"]["local/reader"] = json!({"reads":["local/reader#item.x"],"writes":[]});
+        data["approvals"]["local/reader"][space.as_str()] =
+            json!({"reads":["local/reader#item.x"],"writes":[]});
+        bump_space(&mut data, &space).unwrap();
+        let marker: Data = serde_json::from_str(
+            &changed_spaces_from(&data, "local/reader", None)
+                .unwrap()
+                .marker,
+        )
+        .unwrap();
+        let epoch = marker["epoch"].as_str().unwrap();
+        let confirmed: Vec<&str> = [own, other]
+            .into_iter()
+            .filter(|key| adv_s590_real_host_epoch(key) == epoch)
+            .collect();
+        assert!(
+            confirmed.is_empty(),
+            "marker epoch {epoch} confirms the home key {confirmed:?}"
+        );
+    }
 
-#[test]
-fn adv_s590_reinstalled_home_accepts_stale_marker() {
-    let epoch = adv_s590_real_host_epoch("8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy");
-    let home = |title: &str| {
-        let mut d = json!({"next":2,"subjects":[{"id":"x:1","space":"a","kind":"k","title":title}],
+    #[test]
+    fn adv_s590_reinstalled_home_accepts_stale_marker() {
+        let home = |title: &str, epoch: String| {
+            let mut d = json!({"next":2,"subjects":[{"id":"x:1","space":"a","kind":"k","title":title}],
             "logs":[],"claims":[],"declarations":{},"approvals":{}});
-        d["marker_epoch"] = json!(epoch);
-        d["declarations"]["local/reader"] = json!({"reads":["local/reader#item.x"],"writes":[]});
-        d["approvals"]["local/reader"]["a"] = json!({"reads":["local/reader#item.x"],"writes":[]});
-        d
-    };
-    let mut before = home("old");
-    for _ in 0..3 { bump_space(&mut before, "a").unwrap(); }
-    let stale = changed_spaces_from(&before, "local/reader", None).unwrap().marker;
-    let mut after = home("new");
-    for _ in 0..3 { bump_space(&mut after, "a").unwrap(); }
-    let changes = changed_spaces_from(&after, "local/reader", Some(&stale)).unwrap();
-    assert!(changes.reread_all || changes.spaces == ["a"],
-        "stale marker from before the wipe was accepted: {changes:?}");
-}
+            d["marker_epoch"] = json!(epoch);
+            d["declarations"]["local/reader"] =
+                json!({"reads":["local/reader#item.x"],"writes":[]});
+            d["approvals"]["local/reader"]["a"] =
+                json!({"reads":["local/reader#item.x"],"writes":[]});
+            d
+        };
+        let mut before = home("old", new_marker_epoch());
+        for _ in 0..3 {
+            bump_space(&mut before, "a").unwrap();
+        }
+        let stale = changed_spaces_from(&before, "local/reader", None)
+            .unwrap()
+            .marker;
+        let mut after = home("new", new_marker_epoch());
+        for _ in 0..3 {
+            bump_space(&mut after, "a").unwrap();
+        }
+        let changes = changed_spaces_from(&after, "local/reader", Some(&stale)).unwrap();
+        assert!(
+            changes.reread_all || changes.spaces == ["a"],
+            "stale marker from before the wipe was accepted: {changes:?}"
+        );
+    }
+
+    #[test]
+    fn s590_r2_rebuilt_index_replaces_stale_backup_epoch() {
+        let mut data = json!({"marker_epoch":"old-generation"});
+        refresh_marker_epoch(&mut data, false);
+        assert_ne!(data["marker_epoch"], "old-generation");
+        let current = data["marker_epoch"].clone();
+        refresh_marker_epoch(&mut data, true);
+        assert_eq!(data["marker_epoch"], current);
+    }
 
     #[test]
     fn adv_s590_marker_epoch_reveals_hidden_first_write_time() {
