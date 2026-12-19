@@ -1,5 +1,5 @@
 //! Versioned batch aggregates and their oracle, owned by design/TECHNICAL.md section 4.
-// Copied verbatim from attitudes b82fbd1186da48c6932af72533a5b259b89b1874:attitudes-agg/src/lib.rs (blob b6bdcd408ea7d53b6387d45fe404c495a5396bbe)
+// Copied verbatim from attitudes 5e9fdcd3515a91c16bde7dfb5570bfc9766c9243:attitudes-agg/src/lib.rs (blob 3757fe9db811fb3e9cdb8281f8d1cd2860686ef3)
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
@@ -20,6 +20,7 @@ pub struct Attitude {
 pub enum Selection {
     People,
     Agents,
+    PeopleFirst,
     #[default]
     Both,
 }
@@ -400,6 +401,55 @@ mod tests {
         assert_eq!(
             Recompute.evaluate(&definition, &current(&log), &lens)["score"].lens,
             lens
+        );
+    }
+    #[test]
+    fn ac1_ac2_f_agg_5_people_first_is_named_in_every_result_and_counts_both_voices() {
+        let definition = Definition::new(vec![
+            node("score", vec![], count),
+            node("todo", vec!["score".into()], todo),
+        ])
+        .expect("valid DAG");
+        let rows = [
+            attitude(
+                "person",
+                "alice",
+                "self",
+                "opinion",
+                "rating.score",
+                "rating.item",
+            ),
+            attitude(
+                "agent",
+                "alice",
+                "agent:rater",
+                "opinion",
+                "rating.score",
+                "rating.item",
+            ),
+        ];
+        // F-AGG-5: the named choice survives in every result and reads both voice types.
+        let lens = Lens {
+            voices: Selection::PeopleFirst,
+            ..Lens::default()
+        };
+        let values = Recompute.evaluate(&definition, &rows, &lens);
+        assert_eq!(values["score"].output, Output::Value(Value::from(2)));
+        assert_eq!(values["score"].lens.voices, Selection::PeopleFirst);
+        assert_eq!(values["todo"].lens.voices, Selection::PeopleFirst);
+        assert_eq!(
+            values["score"].attitude_ids,
+            ["person".into(), "agent".into()].into()
+        );
+        assert_eq!(
+            Recompute.evaluate(&definition, &[], &lens)["score"]
+                .lens
+                .voices,
+            Selection::PeopleFirst
+        );
+        assert_eq!(
+            Recompute.evaluate(&definition, &rows, &Lens::default())["score"].output,
+            values["score"].output
         );
     }
     struct WrongEngine;
