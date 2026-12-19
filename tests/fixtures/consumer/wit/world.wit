@@ -2,6 +2,12 @@ package mods:attitudes-consumer@0.2.0;
 interface probe {
   ping: async func() -> bool;
   changed-count: async func() -> u64;
+  record change-set {
+    marker: string,
+    spaces: list<string>,
+    reread-all: bool,
+  }
+  c1-spaces: async func(marker: option<string>) -> change-set;
   declare: async func() -> bool;
   run: async func() -> bool;
   denied: async func(space: string) -> bool;

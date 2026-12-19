@@ -211,6 +211,18 @@ const SCORE: &str = "local/attitudes-consumer#rating.score";
 const WORK: &str = "local/attitudes-consumer#rating.todo";
 const SPACE: &str = "s236-conformance";
 impl Guest for Consumer {
+    async fn c1_spaces(
+        marker: Option<String>,
+    ) -> exports::mods::attitudes_consumer::probe::ChangeSet {
+        let changes = host_api::changed_spaces(marker)
+            .await
+            .expect("checked changes");
+        exports::mods::attitudes_consumer::probe::ChangeSet {
+            marker: changes.marker,
+            spaces: changes.spaces,
+            reread_all: changes.reread_all,
+        }
+    }
     async fn c10_spaces() -> Vec<String> {
         sharing::spaces()
             .await

@@ -83,6 +83,12 @@ def main():
         assert mcp(preview, 'c10-pending', {'space': SPACE, 'kinds': [SCORE]}) == ['error:not_granted']
         assert mcp(preview, 'c10-share', {'space': SPACE, 'subject': subject, 'kind': SCORE, 'value': [1]}) == 'error:not_shared'
         approve(preview, SPACE, [ITEM, COMPARE, SCORE, WORK], [ITEM, COMPARE, SCORE, WORK])
+        # C1-SP / F-SAF-1: the initial marker lists only readable spaces.
+        initial = mcp(preview, 'c1-spaces')
+        assert initial['reread-all'] and SPACE in initial['spaces'], initial
+        marker = initial['marker']
+        assert mcp(preview, 'c1-spaces', {'marker': 'unknown'})['reread-all']
+        assert mcp(preview, 'c1-spaces', {'marker': marker})['spaces'] == []
         # F-ATT-5: the provider rejects an unknown basis; the consumer also checks stored bases.
         assert mcp(preview, 'voice-refusals', {'space': SPACE, 'subject': subject}) == ['invalid_voice'] * 4 + ['invalid_basis']
         before = mcp(preview, 'changed-count')
@@ -91,6 +97,9 @@ def main():
         # retraction, and provenance including the supplied source.
         assert mcp(preview, 'run'), 'real provider round trip failed'
         assert mcp(preview, 'changed-count') > before, 'changed event did not reach subscriber'
+        after = mcp(preview, 'c1-spaces', {'marker': marker})
+        assert SPACE in after['spaces'] and not after['reread-all'], after
+        marker = after['marker']
         # S273: history of the consumer's own kind, in log order, each entry marked.
         assert mcp(preview, 'history-check', {'space': SPACE}) == ['superseded', 'retracted', 'pending', 'retraction']
         assert mcp(preview, 'history-foreign', {'space': SPACE}) == 'kind_not_owned'
@@ -149,8 +158,11 @@ def main():
         assert voices['agent:' + IDENTITY + '/judge/jev/judge/jev'] == third != first
         assert voices['agent:' + IDENTITY + '/judge/jev/judge/outside'] == second
         assert voices['agent:' + IDENTITY + '/judge/jev'] == relayed
+        marker = mcp(preview, 'c1-spaces')['marker']
         other = 'another-space'
         other_subject = page(preview, 'api.subject', {'space': other, 'kind': ITEM, 'title': 'cross space', 'body': '', 'refs': []})
+        hidden = mcp(preview, 'c1-spaces', {'marker': marker})
+        assert hidden['marker'] == marker and hidden['spaces'] == [] and other not in hidden['marker'], hidden
         assert mcp(preview, 'refusal-codes', {'space': other, 'subject': other_subject}) == ['not_granted'] * 10
         assert mcp(preview, 'denied', {'space': other}), 'cross-space calls were allowed'
         approve(preview, LEAK, [ITEM, SCORE], [ITEM, SCORE])

@@ -45,6 +45,12 @@ interface api {
     holder: string,
     expires: u64,
   }
+  record change-set {
+    marker: string,
+    spaces: list<string>,
+    reread-all: bool,
+  }
+  changed-spaces: async func(marker: option<string>) -> result<change-set, string>;
   record role-record {
     identity: string,
     name: string,
@@ -127,6 +133,14 @@ interface sharing {
 }
 
 interface owner {
+  use sharing.{shared-batch};
+  record followed-key { key: string, location: option<string>, compromised: bool }
+  followed: async func() -> result<list<followed-key>, string>;
+  create-shared: async func(title: string, nonce: string, members: list<string>) -> result<string, string>;
+  invite: async func(space: string, members: list<string>) -> result<shared-batch, string>;
+  join: async func(invite: string) -> result<string, string>;
+  offer: async func(space: string, bytes: list<u8>) -> result<string, string>;
+  publish: async func(space: string) -> result<shared-batch, string>;
   retract: async func(space: string, id: string) -> result<_, string>;
   enable-role: async func(space: string, identity: string, name: string, enabled: bool) -> result<_, string>;
   demo-space: async func(space: string, enabled: bool) -> result<_, string>;
