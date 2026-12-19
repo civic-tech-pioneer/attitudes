@@ -446,12 +446,16 @@ subscriber read paired with the bare `changes.changed()` event.
   unchanged by writes into unreadable spaces. Several writes before a read
   leave every changed readable space in `spaces`. A missing, malformed or
   unrecognized marker, a marker more than 256 revisions behind in any readable
-  space, or a new random epoch sets `reread-all` and returns all currently
+  space, or a new index epoch sets `reread-all` and returns all currently
   readable spaces. A changed read grant means either the set of readable spaces
   or the declared and approved read kinds of one of them changed; it likewise
-  sets `reread-all`. A fresh random epoch is created with each new v2 index,
-  including migration, and replaces the old epoch whenever the index is rebuilt
-  after a wipe or reinstall. An undeclared caller gets `ok` with no spaces. Storage
+  sets `reread-all`. A fresh epoch is derived from Rust's `SystemTime` (the
+  host's base WASI clock) and a per-instance sequence with each new v2 index,
+  including migration, without a direct WIT clock import.
+  Clock time distinguishes a new index after a wipe or reinstall; the sequence
+  distinguishes rebuilds within one clock tick. The clock values are hashed into
+  the opaque epoch, not returned as raw time. A rebuild replaces the old epoch.
+  An undeclared caller gets `ok` with no spaces. Storage
   failures return `state_unavailable` or `corrupt_store`; marker encoding can
   return `encode_error`. The bare event is unchanged.
   The caller must not infer the existence or activity of any other space from

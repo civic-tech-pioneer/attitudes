@@ -1178,30 +1178,34 @@ fn save_with(data: &Data, put: &StateWriter<'_>) -> Result<(), String> {
 }
 
 fn new_marker_epoch() -> String {
-    #[cfg(target_arch = "wasm32")]
-    let bytes = wasi::random::random::get_random_bytes(16);
-    #[cfg(not(target_arch = "wasm32"))]
-    let bytes = {
-        use std::hash::{BuildHasher, Hasher};
-        let first = std::collections::hash_map::RandomState::new()
-            .build_hasher()
-            .finish();
-        let second = std::collections::hash_map::RandomState::new()
-            .build_hasher()
-            .finish();
-        [first.to_le_bytes(), second.to_le_bytes()].concat()
+    use std::hash::{Hash, Hasher};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    // The clock changes across a wiped or reinstalled index. A sequence also
+    // distinguishes rebuilds within one clock tick in this process.
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let (seconds, nanoseconds) = {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        (
+            i64::try_from(now.as_secs()).unwrap_or(i64::MAX),
+            now.subsec_nanos(),
+        )
     };
-    marker_epoch_from(&bytes)
+    let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let seed = (seconds, nanoseconds, sequence);
+    let mut first = std::collections::hash_map::DefaultHasher::new();
+    (0_u8, seed).hash(&mut first);
+    let mut second = std::collections::hash_map::DefaultHasher::new();
+    (1_u8, seed).hash(&mut second);
+    format!("{:016x}{:016x}", first.finish(), second.finish())
 }
 
 fn refresh_marker_epoch(data: &mut Data, index_present: bool) {
     if !index_present || data["marker_epoch"].is_null() {
         data["marker_epoch"] = json!(new_marker_epoch());
     }
-}
-
-fn marker_epoch_from(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn same_space_shard(
@@ -6130,6 +6134,23 @@ mod tests {
         let current = data["marker_epoch"].clone();
         refresh_marker_epoch(&mut data, true);
         assert_eq!(data["marker_epoch"], current);
+    }
+
+    #[test]
+    fn s601_rebuilt_index_rejects_old_marker() {
+        let mut data = json!({"declarations": {"local/reader": {"reads": ["local/reader#item.x"], "writes": []}},
+            "approvals": {"local/reader": {"a": {"reads": ["local/reader#item.x"], "writes": []}}},
+            "space_revisions": {"a": 1}, "marker_epoch": new_marker_epoch()});
+        let old = changed_spaces_from(&data, "local/reader", None)
+            .expect("initial marker")
+            .marker;
+        let previous_epoch = data["marker_epoch"].clone();
+        refresh_marker_epoch(&mut data, false);
+        assert_ne!(data["marker_epoch"], previous_epoch);
+        let changed =
+            changed_spaces_from(&data, "local/reader", Some(&old)).expect("rebuilt index marker");
+        assert!(changed.reread_all);
+        assert_eq!(changed.spaces, ["a"]);
     }
 
     #[test]
