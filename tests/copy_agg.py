@@ -24,12 +24,15 @@ class CopyAggTest(unittest.TestCase):
             (consumer / 'logic/Cargo.toml').write_text('[package]\nname = "probe"\n')
             script = root / 'scripts/copy-agg.py'
             head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
-            create = run(script, head, consumer, root)
+            blob = subprocess.check_output(['git', 'rev-parse', 'HEAD:attitudes-agg/src/lib.rs'], cwd=root, text=True).strip()
+            def at_head(*options):
+                return subprocess.run(['python3', str(script), head, str(consumer), '--blob', blob, *options], cwd=root, capture_output=True, text=True)
+            create = at_head()
             self.assertEqual(create.returncode, 0, create.stderr)
-            self.assertEqual(run(script, head, consumer, root, '--check').returncode, 0)
+            self.assertEqual(at_head('--check').returncode, 0)
             target = consumer / 'logic/src/attitudes_agg/mod.rs'
             target.write_text(target.read_text() + '// drift\n')
-            self.assertEqual(run(script, head, consumer, root, '--check').returncode, 1)
+            self.assertEqual(at_head('--check').returncode, 1)
 
     def test_check_rejects_changed_copy(self):
         self._assert_drift_check(ROOT)
@@ -42,7 +45,7 @@ class CopyAggTest(unittest.TestCase):
             (root / 'attitudes-agg/src').mkdir(parents=True)
             (root / 'consumer/logic').mkdir(parents=True)
             shutil.copyfile(ROOT / 'scripts/copy-agg.py', root / 'scripts/copy-agg.py')
-            shutil.copyfile(ROOT / 'attitudes-agg/src/lib.rs', root / 'attitudes-agg/src/lib.rs')
+            (root / 'attitudes-agg/src/lib.rs').write_bytes(subprocess.check_output(['git', 'cat-file', 'blob', BLOB], cwd=ROOT))
             (root / 'consumer/mod.toml').write_text('name = "probe"\n')
             (root / 'consumer/logic/Cargo.toml').write_text('[package]\nname = "probe"\n')
             destination = root / 'consumer/logic/src/attitudes_agg/mod.rs'
