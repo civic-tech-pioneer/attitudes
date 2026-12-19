@@ -427,6 +427,7 @@ mod tests {
                 "rating.item",
             ),
         ];
+        // F-AGG-5: the named choice survives in every result and reads both voice types.
         let lens = Lens {
             voices: Selection::PeopleFirst,
             ..Lens::default()
