@@ -6,6 +6,17 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
+### S590: a write and its subscribers cost work in proportion to one space (initiative collective-stack, part P30)
+Sketched 2026-12-19 (Deputy Rock). Initiative part: collective-stack / P30, ready 2026-12-19 (ledger https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md, story ST14, contract C1-SP; builds on nothing). Fixes #199. Builder Codex, reviewer Claude; the adversary runs on C1-SP (a caller must never learn of a space it may not read). Spec-check skipped: the decompose consults read design/store/TECHNICAL.md 7 (`changed`, :338, :436) and logic/src/lib.rs on origin/main; the first task brings TECHNICAL to C1-SP before code.
+Story ST14, verbatim: "Alice imports a 30-item backlog into triage on an app she has used for weeks (16 or more spaces with boards and imports), and it finishes about as fast as on a fresh app: work in her other spaces does not slow it". Demo (later, triage P29): triage's import page on a built-up preview.
+1. A write into one space costs attitudes work in proportion to that space: a write in a home with 16+ other spaces takes about as long as in a fresh home (a slow test with a stated tolerance, beside the existing read test that pins read bytes against unrelated spaces). The consult's lead: every write re-encodes and re-puts every shard (`save_with`, `shards`).
+2. C1-SP: a subscriber learns, through a checked read, which of the spaces it may read changed since its last marker, and nothing about any other space; an unknown or too-old marker answers "re-read everything". The bare `changed` event is unchanged.
+3. C1-SP contract tests, shipped where consumers run the C1 suite: a changed readable space is never omitted, also when several writes coalesce; a space the caller may not read is never reported; an unknown or old marker answers re-read all.
+4. Stored attitudes, aggregates and every existing C1 answer stay byte-identical.
+- Touches: attitudes `logic/src/lib.rs` (save path, the new read), `wit/attitudes.wit` (one additive call), the C1 contract tests, `design/store/TECHNICAL.md` 7. Interfaces: C1 gains one additive call (C1-SP); nothing removed.
+- Protects: core (C1-SP is the leak boundary: no caller learns of a space it cannot read).
+- PR body: `Fixes #199`. Rating, ranking and deliberation scope their handlers in their own slices (P31 to P33) once this merges.
+
 ## Done
 
 ## Deputy decisions
