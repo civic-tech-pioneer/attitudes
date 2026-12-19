@@ -434,7 +434,22 @@ persist its staged state, the same class as limit R5.7 in section 5.
   page. Capability callers cannot confirm, approve, withdraw, remove or list
   grants.
 - Event `changed()` carries no space or kind: watane sends the same event values
-  to every subscriber. Subscribers re-read through checked calls.
+  to every subscriber. `api.changed-spaces(marker?)` is the checked C1-SP read
+  after that signal. It returns `change-set { marker, spaces, reread-all }`.
+  `spaces` contains only spaces in which the immediate caller currently has at
+  least one declared and approved read kind. The marker is an opaque string to
+  callers: it represents revisions of those readable spaces only, and is
+  unchanged by writes into unreadable spaces. Several writes before a read
+  leave every changed readable space in `spaces`. A missing, malformed,
+  unrecognized or too-old marker, or a changed read grant, sets `reread-all`
+  and returns all currently readable spaces. The bare event is unchanged.
+  The caller must not infer the existence or activity of any other space from
+  the result or marker (F-SAF-1).
+- Local subject, attitude and claim writes read the access shard and only the
+  affected space shard. They stage updated access metadata and only that
+  space's shard and any new subject key. The first write to a v1 home migrates
+  its shards; subsequent local writes leave other shards and the v1 backup
+  untouched. Global operations may read and rewrite the full data set.
 - Shared spaces add the interface `sharing` and six owner calls (C10,
   section 8.6); on a shared space `current`, `get` and `history` read the
   members' held batches (8.5).
