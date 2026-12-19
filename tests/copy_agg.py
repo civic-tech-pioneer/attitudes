@@ -6,8 +6,8 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-COMMIT = 'b82fbd1186da48c6932af72533a5b259b89b1874'
-BLOB = 'b6bdcd408ea7d53b6387d45fe404c495a5396bbe'
+COMMIT = '5e9fdcd3515a91c16bde7dfb5570bfc9766c9243'
+BLOB = '3757fe9db811fb3e9cdb8281f8d1cd2860686ef3'
 
 
 def run(script, commit, consumer, root, *options):

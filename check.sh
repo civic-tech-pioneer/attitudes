@@ -41,7 +41,7 @@ if [ -f wit/world.wit ]; then
   step python3 tests/conformance.py
   step python3 tests/aggregate.py
   step python3 tests/copy_agg.py
-  step python3 scripts/copy-agg.py b82fbd1186da48c6932af72533a5b259b89b1874 tests/fixtures/aggregate --blob b6bdcd408ea7d53b6387d45fe404c495a5396bbe --check
+  step python3 scripts/copy-agg.py 5e9fdcd3515a91c16bde7dfb5570bfc9766c9243 tests/fixtures/aggregate --blob 3757fe9db811fb3e9cdb8281f8d1cd2860686ef3 --check
   step cargo +nightly fmt --manifest-path tests/fixtures/aggregate/logic/Cargo.toml --check
   step cargo clippy --manifest-path tests/fixtures/aggregate/logic/Cargo.toml --all-targets -- -D warnings
   step watane-dev test --json --dir tests/fixtures/aggregate
