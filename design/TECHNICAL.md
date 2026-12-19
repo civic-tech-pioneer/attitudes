@@ -50,7 +50,7 @@ Aggregates depends on no other capability; sharing reaches the store only throug
 
 Realises: F-SAF-1, F-SAF-2, F-SAF-3, F-SHW-1, F-AGT-1, F-AGT-2, F-AGT-3, F-WRK-3, F-WRK-4, F-SHR-3, F-SHR-5, F-SHR-6, F-AGG-4
 
-Not protected: after local v2 writes, the untouched `attitudes-v1` backup is stale, so a downgrade reads old subjects, attitudes and claims. After a downgrade then re-upgrade, grants withdrawn under the old version count again from stale v2 keys until the next write.
+Not protected: after local v2 writes, the untouched `attitudes-v1` backup is stale, so a downgrade reads old subjects, attitudes and claims. After a downgrade then re-upgrade, grants withdrawn under the old version count again from stale v2 keys until the next write, and C1-SP markers may miss changes made under the old version.
 Not protected: an owner who deliberately crafts two long space names or subject ids whose digests collide can make their own home unwritable (`state_key_collision` on every save).
 
 Not protected R4.1: the owner may deliberately mark a space containing live
