@@ -3539,6 +3539,65 @@ impl sharing_api::Guest for Mod {
 export!(Mod);
 
 #[cfg(test)]
+mod usersim_s590 {
+    use super::*;
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
+    const ALICE: &str = "8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy";
+    const BOB: &str = "47pjoycnsrfmxikm95jh13y88e8qnhzu5kungjpxyepgt7a8krpy";
+    const CLEO: &str = "9teh5dundno48dprx5eyrc8omyrbp5euze3o8mn77qetk1rooy1o";
+    const SPACE: &str = "shared:8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy.00112233445566778899aabbccddeeff";
+    type Store = RefCell<BTreeMap<String, Vec<u8>>>;
+
+    fn home_with_bob_held() -> (Store, Vec<(String, bool)>) {
+        let kinds = ["local/rating#rating.item", "local/rating#rating.score"];
+        let mut initial = load_with(&|_| Ok(None)).expect("state");
+        initial["shared_spaces"][SPACE] = json!({"title":"","convener":ALICE,"own_key":CLEO,"asker":null,"joined":false,"members":[],"last_check":{}});
+        initial["declarations"]["local/reader"] = json!({"reads":kinds,"writes":[]});
+        initial["approvals"]["local/reader"][SPACE] = json!({"reads":kinds,"writes":[]});
+        let c = RefCell::new(BTreeMap::new());
+        save_with(&initial, &|k, b| { c.borrow_mut().insert(k.into(), b.to_vec()); Ok(()) }).expect("save");
+        let trust = vec![(ALICE.to_string(), false), (BOB.to_string(), false)];
+        for bytes in [sharing::goldens::CONVENER_1.as_slice(), sharing::goldens::MEMBER_1.as_slice()] {
+            assert_eq!(ingest_write_with(&|k| Ok(c.borrow().get(k).cloned()),
+                &|k, b| { c.borrow_mut().insert(k.into(), b.to_vec()); Ok(()) },
+                SPACE, bytes, None, &trust), Ok(Ok("accepted".into())));
+        }
+        (c, trust)
+    }
+    fn changes(c: &Store, m: Option<&str>) -> (String, Vec<String>, bool, Value) {
+        let d = load_with(&|k| Ok(c.borrow().get(k).cloned())).expect("state");
+        let s = changed_spaces_from(&d, "local/reader", m).expect("changes");
+        (s.marker, s.spaces, s.reread_all, d["shared_spaces"][SPACE]["last_check"][BOB]["state"].clone())
+    }
+
+    #[test]
+    fn regress_s590_equivocation_exclusion_reported() {
+        let (c, trust) = home_with_bob_held();
+        let m = changes(&c, None).0;
+        assert_eq!(ingest_write_with(&|k| Ok(c.borrow().get(k).cloned()),
+            &|k, b| { c.borrow_mut().insert(k.into(), b.to_vec()); Ok(()) },
+            SPACE, sharing::goldens::MEMBER_1_EQUIVOCAL, None, &trust), Ok(Err("equivocation".into())));
+        let (_, spaces, reread, bob) = changes(&c, Some(&m));
+        assert_eq!(bob, json!("excluded"));
+        assert!(reread || spaces == [SPACE], "Bob's held batch left api.current, changed-spaces omits the space: {spaces:?}");
+    }
+
+    #[test]
+    fn regress_s590_refresh_compromised_exclusion_reported() {
+        let (c, _) = home_with_bob_held();
+        let m = changes(&c, None).0;
+        let r = refresh_write_with(&|k| Ok(c.borrow().get(k).cloned()),
+            &|k, b| { c.borrow_mut().insert(k.into(), b.to_vec()); Ok(()) },
+            SPACE, &[(BOB.into(), Err("compromised".into()))], &|d| Ok(d));
+        assert!(matches!(r, Ok(Ok(_))), "{r:?}");
+        let (_, spaces, reread, bob) = changes(&c, Some(&m));
+        assert_eq!(bob, json!("excluded"));
+        assert!(reread || spaces == [SPACE], "refresh excluded compromised Bob, changed-spaces omits the space: {spaces:?}");
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::cell::{Cell, RefCell};
@@ -5899,6 +5958,54 @@ mod tests {
             after["space_revisions"][space]
         );
     }
+
+/// The real-host branch of `new_marker_epoch` (cfg wasm32, not test).
+fn adv_s590_real_host_epoch(own_key: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    own_key.to_string().hash(&mut hash);
+    format!("{:016x}", hash.finish())
+}
+
+#[test]
+fn adv_s590_marker_epoch_confirms_home_public_key() {
+    let own = "8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy";
+    let other = "47pjoycnsrfmxikm95jh13y88e8qnhzu5kungjpxyepgt7a8krpy";
+    let space = format!("shared:{own}.00112233445566778899aabbccddeeff");
+    let mut data = json!({"next":1,"subjects":[],"logs":[],"claims":[],"declarations":{},"approvals":{}});
+    data["marker_epoch"] = json!(adv_s590_real_host_epoch(own));
+    data["declarations"]["local/reader"] = json!({"reads":["local/reader#item.x"],"writes":[]});
+    data["approvals"]["local/reader"][space.as_str()] =
+        json!({"reads":["local/reader#item.x"],"writes":[]});
+    bump_space(&mut data, &space).unwrap();
+    let marker: Data =
+        serde_json::from_str(&changed_spaces_from(&data, "local/reader", None).unwrap().marker).unwrap();
+    let epoch = marker["epoch"].as_str().unwrap();
+    let confirmed: Vec<&str> = [own, other].into_iter()
+        .filter(|key| adv_s590_real_host_epoch(key) == epoch).collect();
+    assert!(confirmed.is_empty(), "marker epoch {epoch} confirms the home key {confirmed:?}");
+}
+
+#[test]
+fn adv_s590_reinstalled_home_accepts_stale_marker() {
+    let epoch = adv_s590_real_host_epoch("8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy");
+    let home = |title: &str| {
+        let mut d = json!({"next":2,"subjects":[{"id":"x:1","space":"a","kind":"k","title":title}],
+            "logs":[],"claims":[],"declarations":{},"approvals":{}});
+        d["marker_epoch"] = json!(epoch);
+        d["declarations"]["local/reader"] = json!({"reads":["local/reader#item.x"],"writes":[]});
+        d["approvals"]["local/reader"]["a"] = json!({"reads":["local/reader#item.x"],"writes":[]});
+        d
+    };
+    let mut before = home("old");
+    for _ in 0..3 { bump_space(&mut before, "a").unwrap(); }
+    let stale = changed_spaces_from(&before, "local/reader", None).unwrap().marker;
+    let mut after = home("new");
+    for _ in 0..3 { bump_space(&mut after, "a").unwrap(); }
+    let changes = changed_spaces_from(&after, "local/reader", Some(&stale)).unwrap();
+    assert!(changes.reread_all || changes.spaces == ["a"],
+        "stale marker from before the wipe was accepted: {changes:?}");
+}
 
     #[test]
     fn adv_s590_marker_epoch_reveals_hidden_first_write_time() {
