@@ -18,7 +18,7 @@ Realises: F-SUB-1, F-SUB-2, F-SUB-3
 A subject is immutable. A changed title is a new attitude of kind
 `subject.title` by its author, so wording disagreements stay visible.
 
-The store uses host state keys. `attitudes-v2-subject:<encoded id>` holds one immutable subject; `attitudes-v2-space:<encoded space>` holds that space's subjects, logs and claims; `attitudes-v2-access` holds grants, declarations, roles and the sequence counter; `attitudes-v2-index` holds space keys, per-space revisions and a random marker epoch. Short names use `h:` plus hex UTF-8 bytes; long names use `d:` plus a fixed-size digest and prefix, so the two forms cannot alias and every subject or space key, including its tag, is at most 1024 bytes. A write refuses duplicate keys, and a subject read verifies the stored id matches the requested id. A read of one subject fetches its own key, then access metadata when required; a space read fetches its space key and access metadata. Existing `attitudes-v1` homes remain readable until their first write creates the v2 keys. That migration preserves every existing C1 answer, including ids and log order. After migration, v2 is the write source and v1 is an untouched backup.
+The store uses host state keys. `attitudes-v2-subject:<encoded id>` holds one immutable subject; `attitudes-v2-space:<encoded space>` holds that space's subjects, logs and claims; `attitudes-v2-access` holds grants, declarations, roles and the sequence counter; `attitudes-v2-index` holds space keys, per-space revisions and a marker epoch derived from the clock and a per-instance sequence. Short names use `h:` plus hex UTF-8 bytes; long names use `d:` plus a fixed-size digest and prefix, so the two forms cannot alias and every subject or space key, including its tag, is at most 1024 bytes. A write refuses duplicate keys, and a subject read verifies the stored id matches the requested id. A read of one subject fetches its own key, then access metadata when required; a space read fetches its space key and access metadata. Existing `attitudes-v1` homes remain readable until their first write creates the v2 keys. That migration preserves every existing C1 answer, including ids and log order. After migration, v2 is the write source and v1 is an untouched backup.
 
 Known limit: a space read (`current`, `history`, `drafts`, `claims`) costs the whole space; per-subject log shards are not designed yet. Reads do not pay for attitude data of other spaces, though access metadata still spans all spaces. A one-subject `get` reads only its subject shard in v2 homes; the first read in a v1 home still scans the v1 store.
 
@@ -457,7 +457,12 @@ subscriber read paired with the bare `changes.changed()` event.
   including migration, without a direct WIT clock import.
   Clock time distinguishes a new index after a wipe or reinstall; the sequence
   distinguishes rebuilds within one clock tick. The clock values are hashed into
-  the opaque epoch, not returned as raw time. A rebuild replaces the old epoch.
+  the epoch with public keys, so the hash hides nothing: a reader who searches
+  a time window can recover when the index was created (accepted risk S601
+  A1.1, TECHNICAL 10). A rebuild replaces the old epoch. The epoch assumes
+  watane's base wall clock advances between index creations: on a frozen or
+  rewound clock a wipe and rebuild can reproduce an old epoch, and an old
+  marker then counts as current (accepted risk S601 A1.2).
   An undeclared caller gets `ok` with no spaces. Storage
   failures return `state_unavailable` or `corrupt_store`; marker encoding can
   return `encode_error`. The bare event is unchanged.
