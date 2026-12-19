@@ -28,7 +28,7 @@ the ids of this project (`F-<AREA>-<n>`, no prefix). Other projects cite them as
 | aggregate | A value computed from the current attitudes of a space, such as a mean rating or a claim's credence. |
 | basis | Whether an attitude is an opinion (what its author thinks or prefers) or an assessment (a judgement made as a judge, of a fact or a quality). |
 | judge | An agent voice whose attitudes are assessments. |
-| lens | A reader's choice of whose attitudes an aggregate counts and how much: people only, agents only, both; opinions, assessments, both; minus authors the reader dropped. |
+| lens | A reader's choice of whose attitudes an aggregate counts and how much: people only, agents only, both, or people first; opinions, assessments, both; minus authors the reader dropped. People first names a shared choice; each capability defines how it gives people precedence. |
 | worklist | An aggregate that lists what is still needed: a subject unrated, a split rating, a crux. |
 | role | An agent profile that takes items from a worklist and states or drafts attitudes for them. |
 

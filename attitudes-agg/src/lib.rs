@@ -19,6 +19,7 @@ pub struct Attitude {
 pub enum Selection {
     People,
     Agents,
+    PeopleFirst,
     #[default]
     Both,
 }
@@ -399,6 +400,54 @@ mod tests {
         assert_eq!(
             Recompute.evaluate(&definition, &current(&log), &lens)["score"].lens,
             lens
+        );
+    }
+    #[test]
+    fn ac1_ac2_f_agg_5_people_first_is_named_in_every_result_and_counts_both_voices() {
+        let definition = Definition::new(vec![
+            node("score", vec![], count),
+            node("todo", vec!["score".into()], todo),
+        ])
+        .expect("valid DAG");
+        let rows = [
+            attitude(
+                "person",
+                "alice",
+                "self",
+                "opinion",
+                "rating.score",
+                "rating.item",
+            ),
+            attitude(
+                "agent",
+                "alice",
+                "agent:rater",
+                "opinion",
+                "rating.score",
+                "rating.item",
+            ),
+        ];
+        let lens = Lens {
+            voices: Selection::PeopleFirst,
+            ..Lens::default()
+        };
+        let values = Recompute.evaluate(&definition, &rows, &lens);
+        assert_eq!(values["score"].output, Output::Value(Value::from(2)));
+        assert_eq!(values["score"].lens.voices, Selection::PeopleFirst);
+        assert_eq!(values["todo"].lens.voices, Selection::PeopleFirst);
+        assert_eq!(
+            values["score"].attitude_ids,
+            ["person".into(), "agent".into()].into()
+        );
+        assert_eq!(
+            Recompute.evaluate(&definition, &[], &lens)["score"]
+                .lens
+                .voices,
+            Selection::PeopleFirst
+        );
+        assert_eq!(
+            Recompute.evaluate(&definition, &rows, &Lens::default())["score"].output,
+            values["score"].output
         );
     }
     struct WrongEngine;

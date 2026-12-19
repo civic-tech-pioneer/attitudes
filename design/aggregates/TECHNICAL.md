@@ -22,10 +22,13 @@ Aggregate<In, Out>:
   exist only inside one aggregate (deliberation's argument cycles) and must
   quiesce there. No capability links another capability's crate.
 - **Lenses are parameters,** never stored state: `{voices: people | agents
-  | both, basis: opinion | assessment | both, weights per author or voice,
-  dropped authors}`. Weights are integer per mille: 1000 is neutral, zero
+  | both | people-first, basis: opinion | assessment | both, weights per
+  author or voice, dropped authors}`. Weights are integer per mille: 1000 is neutral, zero
   excludes, a voice weight takes precedence over an author weight. The reader's
-  lens is private storage.
+  lens is private storage. `people-first` admits both voice types in the common
+  engine and remains named in each `ResultValue.lens`; the owning capability
+  applies its own precedence. The default stays `both`, and the `Lens` struct
+  fields and engine signature are unchanged for copied consumers.
 - **Worklists are aggregates** with output `[(subject, need, reason,
   priority)]`, with priority as integer per mille, so they obey the same
   contract and tests.

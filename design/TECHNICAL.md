@@ -22,6 +22,7 @@ Realises: – (the parts every requirement is built from; V6 engine behind a con
   commit is provenance text only.
   Consumers pin a commit reachable from `main`; the blob fallback serves this
   repository's own pre-merge pin while its source blob remains in the tree.
+  The named people-first choice is additive to the copied `Selection` enum; pinned copies keep their existing behavior until consumers update.
   Watane mods cannot link
   local crates outside watane-dev's allowlist, so the source is copied
   verbatim with a checked origin commit.
