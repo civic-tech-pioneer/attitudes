@@ -55,3 +55,24 @@ test('s290_empty_voice_has_no_dangling_separator', () => {
   expect(host.querySelector('small')?.textContent).toBe('Person');
   dispose();
 });
+
+test('ac1_ac2_f_shw_9_shared_lens_switch_offers_people_first_and_preserves_it_across_basis_change', () => {
+  const host = document.createElement('div'); document.body.append(host);
+  let chosen: import('./kit').Lens = { voices: 'both', basis: 'both' };
+  const dispose = render(() => <LensSwitch {...chosen} onChange={next => { chosen = next; }} />, host);
+  const voices = host.querySelector<HTMLSelectElement>('select[aria-label="Voices"]')!;
+  expect(Array.from(voices.options).map(option => option.textContent)).toContain('People first');
+  voices.value = 'people-first'; voices.dispatchEvent(new Event('change', { bubbles: true }));
+  expect(chosen).toEqual({ voices: 'people-first', basis: 'both' });
+  dispose();
+  const disposeAgain = render(() => <LensSwitch {...chosen} onChange={next => { chosen = next; }} />, host);
+  const basis = host.querySelector<HTMLSelectElement>('select[aria-label="Basis"]')!;
+  basis.value = 'opinion'; basis.dispatchEvent(new Event('change', { bubbles: true }));
+  expect(chosen).toEqual({ voices: 'people-first', basis: 'opinion' });
+  disposeAgain();
+  const disposeThird = render(() => <LensSwitch {...chosen} onChange={next => { chosen = next; }} />, host);
+  const voicesAgain = host.querySelector<HTMLSelectElement>('select[aria-label="Voices"]')!;
+  voicesAgain.value = 'agents'; voicesAgain.dispatchEvent(new Event('change', { bubbles: true }));
+  expect(chosen).toEqual({ voices: 'agents', basis: 'opinion' });
+  disposeThird();
+});

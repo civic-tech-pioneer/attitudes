@@ -6,11 +6,11 @@ export type Attitude = { id: string; space: string; author: string; voice: strin
 export const kindLabel = (kind: string) => kind.includes('#') ? kind.slice(kind.lastIndexOf('#') + 1) : kind;
 /** The capability identity that owns a canonical kind `<identity>#<name>`; a kind without `#` has no owner. */
 export const kindOwner = (kind: string) => kind.includes('#') ? kind.slice(0, kind.indexOf('#')) : 'no owner';
-export const lensName = (lens: Lens) => `${lens.voices === 'both' ? 'people and agents' : lens.voices}, ${lens.basis === 'both' ? 'opinions and assessments' : `${lens.basis}s`}`;
+export const lensName = (lens: Lens) => `${lens.voices === 'both' ? 'people and agents' : lens.voices === 'people-first' ? 'people first' : lens.voices}, ${lens.basis === 'both' ? 'opinions and assessments' : `${lens.basis}s`}`;
 
 /** The attitudes a lens counts: people (voice not `agent:`), agents, or both; opinions, assessments, or both. */
 export function lensFilter(rows: Attitude[], lens: Lens): Attitude[] {
-  return rows.filter(row => (lens.voices === 'both' || (lens.voices === 'agents') === row.voice.startsWith('agent:'))
+  return rows.filter(row => (lens.voices === 'both' || lens.voices === 'people-first' || (lens.voices === 'agents') === row.voice.startsWith('agent:'))
     && (lens.basis === 'both' || row.basis === lens.basis));
 }
 

@@ -55,6 +55,7 @@ Every capability's page meets these; each capability adds its own in its
 - **F-SHW-2** The page updates live as attitudes arrive, and animates each change of an aggregate, so a viewer sees what moved it. A link to the owner page naming `?space=<space>#drafts` opens that space with pending drafts in view when it can be loaded. A linked space that cannot be loaded falls back to the default with a plain note.
 - **F-SHW-3** Every number opens to the attitudes behind it, with author, voice, basis and provenance (F-AGG-3).
 - **F-SHW-4** The lens switch (people, agents, both; opinions, assessments, both) sits on every view, and switching animates the change.
+- **F-SHW-9** The shared lens switch offers people first on every page that uses it and reports the selection to that page; the page names the selected lens.
 - **F-SHW-5** The worklist is always visible, and a person can take an item from it in place.
 - **F-SHW-6** An inside view shows the aggregates as a graph: which aggregate reads which, and the attitudes flowing in, as ComputeNet's inspector did.
 - **F-SHW-7** People and agent voices look different everywhere, and the difference does not rely on color alone.

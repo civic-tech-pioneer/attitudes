@@ -258,6 +258,9 @@ consumers, or the current source, so drift fails.
   attitudes under the lens; per owning capability (the identity before `#`),
   the sum of its kind nodes; and the space, the sum of the capability nodes.
   A capability's page embeds the kit's `InsideView` with its own aggregates.
+  The kit switch emits `voices: "people-first"` for the named choice. On the
+  attitudes page, this counts both voice types and names the choice; capability
+  pages define precedence when they adopt it.
   One lens switch applies to the graph, a selected node's attitudes and the
   list of every stated attitude in the space, sortable by author. An
   attitude new since the last load of the same space flows into its kind's

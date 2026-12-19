@@ -45,3 +45,10 @@ test('ac6_attitude_rows_use_subject_titles_and_provenance', () => {
   expect(attitudeRows([rows[1]], { 'item:1': 'Release' })).toEqual([{ subject: 'Release', author: 'local/probe', voice: 'agent:local/probe/rater/x', basis: 'assessment', state: 'stated', provenance: 'local/probe: page' }]);
   expect(attitudeRows([rows[1]], {})[0].subject).toBe('item:1');
 });
+
+test('ac3_f_shw_9_people_first_names_the_lens_and_keeps_both_voice_types', () => {
+  const lens = { voices: 'people-first', basis: 'both' } as const;
+  expect(lensName(lens)).toBe('people first, opinions and assessments');
+  expect(lensFilter(rows, lens).map(row => row.id)).toEqual(['a1', 'a2', 'a3', 'a4']);
+  expect(spaceGraph(rows, lens, {}).nodes.find(node => node.id === 'space')?.value).toBe(4);
+});
