@@ -61,6 +61,7 @@ test('ac1_ac2_f_shw_9_shared_lens_switch_offers_people_first_and_preserves_it_ac
   let chosen: import('./kit').Lens = { voices: 'both', basis: 'both' };
   const dispose = render(() => <LensSwitch {...chosen} onChange={next => { chosen = next; }} />, host);
   const voices = host.querySelector<HTMLSelectElement>('select[aria-label="Voices"]')!;
+  // F-SHW-9: the shared switch offers the named choice to every page using it.
   expect(Array.from(voices.options).map(option => option.textContent)).toContain('People first');
   voices.value = 'people-first'; voices.dispatchEvent(new Event('change', { bubbles: true }));
   expect(chosen).toEqual({ voices: 'people-first', basis: 'both' });
