@@ -5632,6 +5632,69 @@ mod tests {
     }
 
     #[test]
+    fn regress_s590_member_batch_reports_shared_space() {
+        let seed = [
+            0x9d, 0x61, 0xb1, 0x9d, 0xef, 0xfd, 0x5a, 0x60, 0xba, 0x84, 0x4a, 0xf4, 0x92, 0xec,
+            0x2c, 0xc4, 0x44, 0x49, 0xc5, 0x69, 0x7b, 0x32, 0x69, 0x19, 0x70, 0x3b, 0xac, 0x03,
+            0x1c, 0xae, 0x7f, 0x60,
+        ];
+        let pair = ed25519_compact::KeyPair::from_seed(ed25519_compact::Seed::new(seed));
+        let convener = "47pjoycnsrfmxikm95jh13y88e8qnhzu5kungjpxyepgt7a8krpy";
+        let own = "8iybxo9eeqriirizbkuw4g56z1qjomgxf5njpdgy3ik9nkzwcagy";
+        let space = format!("shared:{convener}.00112233445566778899aabbccddeeff");
+        let item = format!("local/reader#item.x:{convener}.1");
+        let batch = sharing::Batch {
+            space: space.clone(), author: convener.into(), seq: 1,
+            roster: Some(("Q1".into(), vec![own.into()])),
+            subjects: vec![sharing::Subject { id: item.clone(), kind: "local/reader#item.x".into(),
+                title: "Ship weekly".into(), body: String::new(), refs: vec![], capability: "local/reader".into() }],
+            attitudes: vec![sharing::Attitude { voice: "self".into(), subject: item,
+                kind: "local/reader#rating.score".into(), value: vec![7], basis: 0,
+                capability: "local/reader".into(), source: String::new() }],
+        };
+        let payload = sharing::encode_payload(&batch).expect("payload");
+        let signature = pair.sk.sign(sharing::signed_message("local/attitudes", &payload).expect("message"), None);
+        let bytes = sharing::encode_file(&sharing::File { asker: "local/attitudes".into(),
+            signature: signature.as_ref().to_vec(), payload }).expect("signed file");
+        let space = space.as_str();
+        let kinds = ["local/reader#item.x", "local/reader#rating.score"];
+        let mut initial = load_with(&|_| Ok(None)).expect("state");
+        initial["shared_spaces"][space] = json!({"title":"","convener":convener,"own_key":own,"asker":null,"joined":false,"members":[],"last_check":{}});
+        initial["declarations"]["local/reader"] = json!({"reads":kinds,"writes":[]});
+        initial["approvals"]["local/reader"][space] = json!({"reads":kinds,"writes":[]});
+        let committed = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
+        save_with(&initial, &|key, bytes| { committed.borrow_mut().insert(key.into(), bytes.to_vec()); Ok(()) }).expect("initial save");
+        let before = load_with(&|key| Ok(committed.borrow().get(key).cloned())).expect("state");
+        let marker = changed_spaces_from(&before, "local/reader", None).expect("marker").marker;
+        let offered = ingest_write_with(
+            &|key| Ok(committed.borrow().get(key).cloned()),
+            &|key, bytes| { committed.borrow_mut().insert(key.into(), bytes.to_vec()); Ok(()) },
+            space, &bytes, None, &[(convener.to_string(), false)]);
+        assert_eq!(offered, Ok(Ok("accepted".into())));
+        let after = load_with(&|key| Ok(committed.borrow().get(key).cloned())).expect("state");
+        let changes = changed_spaces_from(&after, "local/reader", Some(&marker)).expect("changes");
+        assert!(changes.reread_all || changes.spaces == [space],
+            "a readable shared space whose member batch arrived was omitted: {changes:?}");
+    }
+
+  #[test]
+  fn adv_s590_marker_epoch_reveals_hidden_first_write_time() {
+      let home = || {
+          let mut d = json!({"next":4,"subjects":[{"id":"x:1","space":"a","kind":"k"},{"id":"x:2","space":"b","kind":"k"}],
+              "logs":[{"id":"a:3","space":"b","subject":"x:2","kind":"k","state":"stated"}],"claims":[],"declarations":{},"approvals":{}});
+          d["declarations"]["local/reader"] = json!({"reads":["local/reader#item.x"],"writes":[]});
+          d["approvals"]["local/reader"]["a"] = json!({"reads":["local/reader#item.x"],"writes":[]});
+          d
+      };
+      let mut early = home(); early["marker_epoch"] = json!("17f0000000000000"); bump_space(&mut early, "a").unwrap();
+      let mut late = home(); late["marker_epoch"] = json!("17f0000000000999"); bump_space(&mut late, "a").unwrap();
+      let first = changed_spaces_from(&early, "local/reader", None).unwrap();
+      let second = changed_spaces_from(&late, "local/reader", None).unwrap();
+      assert!(!first.marker.contains("17f0000000000000"), "marker carries the clock: {}", first.marker);
+      assert_eq!(first.marker, second.marker);
+  }
+
+    #[test]
     fn s590_ac2_ac3_marker_reports_only_readable_spaces() {
         let mut data = two_spaces();
         data["declarations"]["local/reader"] = json!({"reads":["local/reader#item.x"],"writes":[]});
