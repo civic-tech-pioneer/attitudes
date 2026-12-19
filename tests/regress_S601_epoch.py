@@ -14,12 +14,14 @@ FIXTURE = ROOT / "tests/fixtures/consumer"
 
 def main():
     world = (ROOT / "wit/world.wit").read_text()
-    random_wit = (ROOT / "wit/deps/wasi-random/random.wit").read_text()
+    fixture_clocks = (FIXTURE / "wit/deps/wasi-clocks/clocks.wit").read_text()
     fixture_random = (FIXTURE / "wit/deps/wasi-random/random.wit").read_text()
-    assert "import wasi:random/random@0.3.0;" in world, "attitudes must import random 0.3"
-    assert random_wit == fixture_random, "provider and consumer must share the exact 0.3 WIT package"
-    assert "package wasi:random@0.3.0;" in random_wit
-    assert "get-random-bytes: func(max-len: u64) -> list<u8>;" in random_wit
+    assert "wasi:random" not in world, "attitudes must not import wasi:random"
+    assert "import wasi:clocks/" not in world, "the pinned unit runner cannot link a direct 0.3 clock import"
+    assert not (ROOT / "wit/deps/wasi-random").exists()
+    assert "package wasi:clocks@0.3.0;" in fixture_clocks
+    assert "now: func() -> instant;" in fixture_clocks
+    assert "package wasi:random@0.3.0;" in fixture_random, "consumer closure must carry triage's random package"
 
     with tempfile.TemporaryDirectory(prefix="s601-consumer-", dir=ROOT.parent) as temp:
         scratch = Path(temp)
