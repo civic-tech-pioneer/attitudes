@@ -18,11 +18,11 @@ Realises: F-SUB-1, F-SUB-2, F-SUB-3
 A subject is immutable. A changed title is a new attitude of kind
 `subject.title` by its author, so wording disagreements stay visible.
 
-The store uses host state keys. `attitudes-v2-subject:<encoded id>` holds one immutable subject; `attitudes-v2-space:<encoded space>` holds that space's subjects, logs and claims; `attitudes-v2-access` holds grants, declarations, roles and the sequence counter. Short names use `h:` plus hex UTF-8 bytes; long names use `d:` plus a fixed-size digest and prefix, so the two forms cannot alias and every subject or space key, including its tag, is at most 1024 bytes. A write refuses duplicate keys, and a subject read verifies the stored id matches the requested id. A read of one subject fetches its own key, then access metadata when required; a space read fetches its space key and access metadata. Existing `attitudes-v1` homes remain readable until their first write creates the read keys. The v1 value remains the write source and is refreshed by each write.
+The store uses host state keys. `attitudes-v2-subject:<encoded id>` holds one immutable subject; `attitudes-v2-space:<encoded space>` holds that space's subjects, logs and claims; `attitudes-v2-access` holds grants, declarations, roles and the sequence counter; `attitudes-v2-index` holds space keys, per-space revisions and a random marker epoch. Short names use `h:` plus hex UTF-8 bytes; long names use `d:` plus a fixed-size digest and prefix, so the two forms cannot alias and every subject or space key, including its tag, is at most 1024 bytes. A write refuses duplicate keys, and a subject read verifies the stored id matches the requested id. A read of one subject fetches its own key, then access metadata when required; a space read fetches its space key and access metadata. Existing `attitudes-v1` homes remain readable until their first write creates the v2 keys. That migration preserves every existing C1 answer, including ids and log order. After migration, v2 is the write source and v1 is an untouched backup.
 
 Known limit: a space read (`current`, `history`, `drafts`, `claims`) costs the whole space; per-subject log shards are not designed yet. Reads do not pay for attitude data of other spaces, though access metadata still spans all spaces. A one-subject `get` reads only its subject shard in v2 homes; the first read in a v1 home still scans the v1 store.
 
-R1.2 accepted risk: the v1 JSON write source remains limited to 4 MiB and JSON number arrays expand byte values about 3–4 times. A write refreshes one key per subject, one per space, and the v1 and access keys, so its work still grows with the whole store. The v1 and v2 copies roughly double stored bytes (0.80 MB versus 1.72 MB for a 20-space measured home).
+R1.2 accepted risk: the first migration write still reads the whole v1 JSON value, limited to 4 MiB; JSON number arrays expand byte values about 3–4 times. Global operations may still read and rewrite every v2 shard. Subsequent local subject, attitude and claim writes stage only access metadata, the index, the affected space shard and its subject keys, so their work grows with that space and the shared metadata. The retained v1 backup increases stored bytes until removed by a later migration policy.
 
 ## 3. Attitudes
 
@@ -360,7 +360,8 @@ Known limit: a refused commit or a partially staged failed save could later
 persist its staged state, the same class as limit R5.7 in section 5.
 
 `attitudes.wit` is the C1 interface. A capability calls `api`; the participant uses
-`owner` from the attitudes page.
+`owner` from the attitudes page. C1-SP is the `api.changed-spaces(marker?)`
+subscriber read paired with the bare `changes.changed()` event.
 
 - `declare(reads: list<kind>, writes: list<kind>)` stores proposed kinds under
   `watane:host/caller.identity()`. No identity argument is accepted and a
@@ -436,13 +437,21 @@ persist its staged state, the same class as limit R5.7 in section 5.
 - Event `changed()` carries no space or kind: watane sends the same event values
   to every subscriber. `api.changed-spaces(marker?)` is the checked C1-SP read
   after that signal. It returns `change-set { marker, spaces, reread-all }`.
-  `spaces` contains only spaces in which the immediate caller currently has at
+  The marker covers changes to C1 answers for subjects, attitudes, claims and
+  member batches in a readable shared space. Roles, demo state and grants are
+  re-read on every bare `changed` event; their changes do not advance a space
+  revision. `spaces` contains only spaces in which the immediate caller currently has at
   least one declared and approved read kind. The marker is an opaque string to
   callers: it represents revisions of those readable spaces only, and is
   unchanged by writes into unreadable spaces. Several writes before a read
-  leave every changed readable space in `spaces`. A missing, malformed,
-  unrecognized or too-old marker, or a changed read grant, sets `reread-all`
-  and returns all currently readable spaces. The bare event is unchanged.
+  leave every changed readable space in `spaces`. A missing, malformed or
+  unrecognized marker, a marker more than 256 revisions behind in any readable
+  space, or a new random epoch sets `reread-all` and returns all currently
+  readable spaces. A changed read grant means either the set of readable spaces
+  or the declared and approved read kinds of one of them changed; it likewise
+  sets `reread-all`. An undeclared caller gets `ok` with no spaces. Storage
+  failures return `state_unavailable` or `corrupt_store`; marker encoding can
+  return `encode_error`. The bare event is unchanged.
   The caller must not infer the existence or activity of any other space from
   the result or marker (F-SAF-1).
 - Local subject, attitude, claim and role-turn writes read access metadata,

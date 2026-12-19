@@ -214,13 +214,19 @@ impl Guest for Consumer {
     async fn c1_spaces(
         marker: Option<String>,
     ) -> exports::mods::attitudes_consumer::probe::ChangeSet {
-        let changes = host_api::changed_spaces(marker)
-            .await
-            .expect("checked changes");
-        exports::mods::attitudes_consumer::probe::ChangeSet {
-            marker: changes.marker,
-            spaces: changes.spaces,
-            reread_all: changes.reread_all,
+        match host_api::changed_spaces(marker).await {
+            Ok(changes) => exports::mods::attitudes_consumer::probe::ChangeSet {
+                marker: changes.marker,
+                spaces: changes.spaces,
+                reread_all: changes.reread_all,
+                error: None,
+            },
+            Err(error) => exports::mods::attitudes_consumer::probe::ChangeSet {
+                marker: String::new(),
+                spaces: Vec::new(),
+                reread_all: true,
+                error: Some(error),
+            },
         }
     }
     async fn c10_spaces() -> Vec<String> {
