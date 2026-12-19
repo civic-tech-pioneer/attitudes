@@ -109,7 +109,7 @@ answers for both; the voice is in that capability's own namespace
 (`agent:<identity>/<role>/<profile>`), its role is one the participant enabled
 in the space, and it can never be `self`.
 
-- **Caller grants (F-SAF-1).** `logic/src/access.rs`, `logic/src/history.rs`, `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/App.tsx`, and `ui/` hold the declaration, approval, read and write restrictions. A change to these files must retain per identity and per space enforcement.
+- **Caller grants (F-SAF-1).** `logic/src/access.rs`, `logic/src/history.rs`, `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/App.tsx`, and `ui/` hold the declaration, approval, read and write restrictions. A change to these files must retain per identity and per space enforcement. C1-SP's checked change read and its marker must reveal only spaces the immediate caller may read.
   Known limit R10.1: a caller who can read a worklist learns whether its active claim belongs to a live role turn.
 - **Demo replay gate (F-SHW-1).** `logic/src/lib.rs`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, and `tests/fixtures/consumer/` hold the capability's own-item, own-role, enabled-role, no-live-attitude checks and the `recorded` stamp. Owner replay is a separate page-only path.
   The role and both grants are checked before C1 reads the space's log or subjects.
