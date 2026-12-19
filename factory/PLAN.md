@@ -4,22 +4,6 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## In flight
 
-### S602: "people first" is a lens every aggregate can name and every page's switch offers (Initiative part: dogfood-triage / A1)
-Main line (dogfood-triage, target 2026-12-23). Sketched 2026-12-19 ~19:40 UTC by Deputy Scissors. Builder Codex, reviewer Claude. Small by its ledger line ("small; blocks nothing"): the reason it is under the size rule. No spec-check of its own: the decompose round 1 consult (attitudes) read the owning sections.
-Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/dogfood-triage.md. Story, verbatim:
-| 4 | DT3: Merlijn drags two items and pins a top item; the order is the agents' order with the fewest moves keeping his relations, the pin stays first while agents work, his score replaces the agents' on that cell, strong agent disagreement shows as a worklist question; people-first is the board's default lens | triage's page, Attitudes to confirm | K1 (ranking), R1 (rating), A1 (attitudes lens name and switch), T3 (triage) | agreed; K1a, R1, A1 ready now (beside DT1: no shared part); T3 after K1a, R1, T1 |
-Part, verbatim:
-| DT3 | attitudes | A1 (narrowed): "people first" as a lens name every aggregate can report, and as a choice in the shared kit's lens switch; what precedence means stays each capability's aggregate | V3 "Every view can weigh or hide agent voices"; V7 "All pages share one visual language" | none | no | ready (small; blocks nothing) | |
-Contract, verbatim (the ledger is its one home):
-| C-pf-lens | attitudes | ranking, rating, triage | A reader can choose a "people first" lens; each aggregate reports it as the lens it used; what precedence means is that capability's own aggregate; the shared lens switch offers it, alike on every page that asks; compiled consumers keep linking. | attitudes-agg (the lens named in results), a ui-kit page test for the switch | agreed 2026-12-18 (round 1, attitudes; ranking and rating need it only for their pages) |
-
-Outcomes:
-1. A reader can choose a "people first" lens, and attitudes-agg names it in results as the lens used; what precedence means stays each capability's own aggregate (C-pf-lens, new F id).
-2. The shared kit's lens switch offers "people first" alike on every page that asks, and a ui-kit page test shows it (C-pf-lens).
-3. Compiled consumers (rating, ranking, triage at their current pins) keep linking and behave as before when they do not ask for the lens.
-
-- Touches: attitudes `attitudes-agg` (or where the lens names live), the shared UI kit's lens switch and its test, `design/FUNCTIONAL.md`, `design/TECHNICAL.md`. Interfaces: C-pf-lens (additive). Rating S600 (rating#139) and ranking S599 (ranking#151) are in review with their own people-first lenses: this slice names the lens and offers the switch; it edits no rating or ranking file.
-
 ## Sketched
 
 ## Done
