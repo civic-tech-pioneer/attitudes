@@ -1,4 +1,4 @@
-"""S406-1: attitudes pins watane v0.1.5-rc.9 exactly (TECHNICAL 8.7; F-SHR-5)."""
+"""S608 AC1/AC2: attitudes pins watane v0.2.0-rc.3 exactly (F-SAF-1)."""
 import os
 import re
 import subprocess
@@ -6,14 +6,15 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.1.5-rc.9"
-SHA256 = "64089172eeff702b953c7acab41a9416649db631eba37400c793a764ce53aa03"
+VERSION = "0.2.0-rc.3"
+TAG_COMMIT = "d573fa08"
 
-# AC1: the CI workflow downloads that release and checks its archive digest.
+# AC1: CI builds the immutable tag. The tag has no published Linux archive.
 workflow = (ROOT / ".github/workflows/factory-ci.yml").read_text()
 assert re.search(rf"WATANE_VERSION: {re.escape(VERSION)}\n", workflow), "workflow version pin"
-assert re.search(rf"WATANE_SHA256: {SHA256}\n", workflow), "workflow sha256 pin"
-assert re.search(r'^\s*echo "\$WATANE_SHA256  [^"\n]+" \| sha256sum --check -\s*$', workflow, re.M), "workflow must verify the archive digest"
+assert TAG_COMMIT in workflow, "workflow tag commit pin"
+assert 'cargo install --locked --git https://github.com/civic-tech-pioneer/watane' in workflow
+assert 'watane-dev watane-host' in (ROOT / '.claude/factory/cloud-setup.sh').read_text()
 
 # AC2: the vendored host WIT is the release's, with P21's followed-read and its grant.
 host = (ROOT / "wit/deps/watane-host/host.wit").read_text()

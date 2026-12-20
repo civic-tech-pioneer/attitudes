@@ -60,20 +60,15 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0  # copy-agg --check reads its pinned origin commit or blob
-      - name: watane-dev from watane's Linux release (a mod's gate needs it)
+      - name: watane-dev from the v0.2.0-rc.3 release tag
         if: needs.scope.outputs.code != 'false' && hashFiles('wit/world.wit') != ''
         env:
-          WATANE_VERSION: 0.1.5-rc.9
-          # The archive's digest, pinned here: release assets can be replaced, a commit here cannot (S281 F1.1).
-          WATANE_SHA256: 64089172eeff702b953c7acab41a9416649db631eba37400c793a764ce53aa03
+          WATANE_VERSION: 0.2.0-rc.3
+          WATANE_COMMIT: d573fa083eaf91aed45190e7a6ab3f6bb696c6e9
         run: |
           set -euo pipefail
-          a=watane-$WATANE_VERSION-x86_64-unknown-linux-gnu
-          u=https://github.com/civic-tech-pioneer/watane/releases/download/v$WATANE_VERSION
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$a.tar.gz" "$u/$a.tar.gz"
-          echo "$WATANE_SHA256  $RUNNER_TEMP/$a.tar.gz" | sha256sum --check -
-          tar xzf "$RUNNER_TEMP/$a.tar.gz" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/$a/bin" >> "$GITHUB_PATH"
+          test "$(git ls-remote https://github.com/civic-tech-pioneer/watane.git "refs/tags/v$WATANE_VERSION^{}" | cut -f1)" = "$WATANE_COMMIT"
+          cargo install --locked --git https://github.com/civic-tech-pioneer/watane --rev "$WATANE_COMMIT" watane-dev watane-host
           rustup target add wasm32-wasip2
           rustup target add wasm32-wasip2 --toolchain stable
           rustup target add wasm32-wasip3 --toolchain stable
