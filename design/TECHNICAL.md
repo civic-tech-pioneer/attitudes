@@ -48,6 +48,7 @@ Aggregates depends on no other capability; sharing reaches the store only throug
   subject scheme instead.
 
 ## 10. Security boundaries
+Not protected S608 A1.1 (residual of S601 A1.1): a home whose v2 index was made by S601's code keeps its clock-derived epoch until a rebuild; a declared reader can recover when that index was made.
 
 Realises: F-SAF-1, F-SAF-2, F-SAF-3, F-SHW-1, F-AGT-1, F-AGT-2, F-AGT-3, F-WRK-3, F-WRK-4, F-SHR-3, F-SHR-5, F-SHR-6, F-AGG-4
 

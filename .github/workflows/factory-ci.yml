@@ -50,7 +50,7 @@ jobs:
     needs: scope
     if: ${{ !cancelled() }}  # a failed scope job means "code": the gate runs, never skips
     runs-on: ubuntu-latest  # gates run on Linux, releases on macOS (the human, 2026-12-01; S281)
-    timeout-minutes: 45  # rc.3 builds CLI tools from the pinned source tag before the gate
+    timeout-minutes: 30
     steps:
       - name: Planning files only
         if: needs.scope.outputs.code == 'false'
@@ -60,18 +60,20 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0  # copy-agg --check reads its pinned origin commit or blob
-      - name: watane-dev from the v0.2.0-rc.3 release tag
+      - name: watane-dev from watane's Linux release (a mod's gate needs it)
         if: needs.scope.outputs.code != 'false' && hashFiles('wit/world.wit') != ''
         env:
           WATANE_VERSION: 0.2.0-rc.3
-          WATANE_COMMIT: d573fa083eaf91aed45190e7a6ab3f6bb696c6e9
+          # The archive's digest, pinned here: release assets can be replaced, a commit here cannot (S281 F1.1).
+          WATANE_SHA256: 6625183e8d7140c969f2e4230b629800149621121528a66e21dac4fe74545c43
         run: |
           set -euo pipefail
-          test "$(git ls-remote https://github.com/civic-tech-pioneer/watane.git "refs/tags/v$WATANE_VERSION^{}" | cut -f1)" = "$WATANE_COMMIT"
-          cargo install --locked --git https://github.com/civic-tech-pioneer/watane --rev "$WATANE_COMMIT" watane-dev watane-host
-          git clone --depth 1 --branch "v$WATANE_VERSION" https://github.com/civic-tech-pioneer/watane.git "$RUNNER_TEMP/watane-source"
-          test "$(git -C "$RUNNER_TEMP/watane-source" rev-parse HEAD)" = "$WATANE_COMMIT"
-          "$RUNNER_TEMP/watane-source/dev/scripts/vendor.sh" "$HOME/.cache/watane-dev/vendor"
+          a=watane-$WATANE_VERSION-x86_64-unknown-linux-gnu
+          u=https://github.com/civic-tech-pioneer/watane/releases/download/v$WATANE_VERSION
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$a.tar.gz" "$u/$a.tar.gz"
+          echo "$WATANE_SHA256  $RUNNER_TEMP/$a.tar.gz" | sha256sum --check -
+          tar xzf "$RUNNER_TEMP/$a.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$a/bin" >> "$GITHUB_PATH"
           rustup target add wasm32-wasip2
           rustup target add wasm32-wasip2 --toolchain stable
           rustup target add wasm32-wasip3

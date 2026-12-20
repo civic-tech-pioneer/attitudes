@@ -1,8 +1,8 @@
 #!/bin/sh
 # .claude/factory/cloud-setup.sh: SessionStart hook (.claude/settings.json). Readies an Anthropic cloud
-# container for a mod's gate: the Wasm targets (wasm32-wasip2, and wasm32-wasip3 on stable, which
-# watane 0.2.0 mods build for; an old stable is updated when it lacks the target, and a failure only
-# warns: watane-mods#47) and watane-dev and watane (`watane-dev doctor` looks for it) at the version
+# container for a mod's gate: the Wasm targets (wasm32-wasip2 and wasm32-wasip3, including stable;
+# an old stable is updated when it lacks the target, and a failure only warns: watane-mods#47),
+# and watane-dev and watane (`watane-dev doctor` looks for it) at the version
 # the project's CI pins (.github/workflows/factory-ci.yml, WATANE_VERSION and WATANE_SHA256), so a
 # cloud session tests what CI tests (watane-mods#27). It takes watane's Linux archive, which holds both,
 # when its digest matches, else builds that tag from source (cloud sessions may be refused the release
@@ -19,14 +19,15 @@ fi
 CI=.github/workflows/factory-ci.yml
 V=$(sed -n 's/^ *WATANE_VERSION: *\([0-9A-Za-z.-]*\).*/\1/p' "$CI" 2>/dev/null | head -1)
 D=$(sed -n 's/^ *WATANE_SHA256: *\([0-9a-f]*\).*/\1/p' "$CI" 2>/dev/null | head -1)
-C=$(sed -n 's/^ *WATANE_COMMIT: *\([0-9a-f]*\).*/\1/p' "$CI" 2>/dev/null | head -1)
+C=d573fa083eaf91aed45190e7a6ab3f6bb696c6e9  # release tag source fallback
 [ -n "$V" ] || exit 0
-watane-dev --version 2>/dev/null | grep -q " $V\$" && command -v watane >/dev/null && [ -d "${WATANE_DEV_CACHE:-$HOME/.cache/watane-dev}/vendor" ] && exit 0
+watane-dev --version 2>/dev/null | grep -q " $V\$" && command -v watane >/dev/null && exit 0
 a=watane-$V-x86_64-unknown-linux-gnu W=$HOME/.local/watane BIN=$HOME/.cargo/bin
 mkdir -p "$W" "$BIN" && (cd "$W" &&
   curl -fsSL --retry 2 -O "https://github.com/civic-tech-pioneer/watane/releases/download/v$V/$a.tar.gz" &&
   echo "$D  $a.tar.gz" | sha256sum --check - >/dev/null 2>&1 && tar xzf "$a.tar.gz") &&
   ln -sf "$W/$a/bin/"* "$BIN/" && exit 0
+rm -rf "$W/source"
 cargo install -q --locked --force --git https://github.com/civic-tech-pioneer/watane --rev "$C" watane-dev watane-host >/dev/null 2>&1 &&
   git clone -q --depth 1 --branch "v$V" https://github.com/civic-tech-pioneer/watane.git "$W/source" &&
   [ "$(git -C "$W/source" rev-parse HEAD)" = "$C" ] &&
