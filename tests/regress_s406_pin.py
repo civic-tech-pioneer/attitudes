@@ -7,16 +7,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "0.2.0-rc.3"
-TAG_COMMIT = "d573fa08"
+SHA256 = "6625183e8d7140c969f2e4230b629800149621121528a66e21dac4fe74545c43"
 
-# AC1: CI builds the immutable tag. The tag has no published Linux archive.
+# AC1: the CI workflow downloads that release and checks its archive digest.
 workflow = (ROOT / ".github/workflows/factory-ci.yml").read_text()
 assert re.search(rf"WATANE_VERSION: {re.escape(VERSION)}\n", workflow), "workflow version pin"
-assert TAG_COMMIT in workflow, "workflow tag commit pin"
-assert 'cargo install --locked --git https://github.com/civic-tech-pioneer/watane' in workflow
+assert re.search(rf"WATANE_SHA256: {SHA256}\n", workflow), "workflow sha256 pin"
+assert re.search(r'^\s*echo "\$WATANE_SHA256  [^"\n]+" \| sha256sum --check -\s*$', workflow, re.M), "workflow must verify the archive digest"
 assert 'rustup target add wasm32-wasip3\n' in workflow, "CI needs the pinned Rust toolchain target"
-assert 'dev/scripts/vendor.sh' in workflow, "CI needs the release crate allowlist"
-assert 'watane-dev watane-host' in (ROOT / '.claude/factory/cloud-setup.sh').read_text()
+cloud_setup = (ROOT / '.claude/factory/cloud-setup.sh').read_text()
+assert 'watane-dev watane-host' in cloud_setup
+assert 'WATANE_SHA256:' in cloud_setup, "cloud setup must read the workflow digest pin"
 
 # AC2: the vendored host WIT is the release's, with P21's followed-read and its grant.
 host = (ROOT / "wit/deps/watane-host/host.wit").read_text()

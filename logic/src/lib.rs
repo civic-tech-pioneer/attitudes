@@ -1186,9 +1186,31 @@ fn new_marker_epoch() -> String {
     format!("{first:016x}{second:016x}")
 }
 
+#[cfg(all(test, target_arch = "wasm32"))]
+#[test]
+fn s608_ac1_epoch_is_128_random_bits() {
+    let first = new_marker_epoch();
+    let second = new_marker_epoch();
+    for epoch in [&first, &second] {
+        assert_eq!(epoch.len(), 32, "{epoch}");
+        assert!(
+            epoch
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+            "{epoch}"
+        );
+        assert_ne!(
+            epoch[..16],
+            epoch[16..],
+            "both words must be drawn: {epoch}"
+        );
+    }
+    assert_ne!(first, second);
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn new_marker_epoch() -> String {
-    // Native builds are only unit tests; the shipped mod is wasm32.
+    // Native builds are only unit tests; never ship this predictable counter as a host epoch.
     use std::sync::atomic::{AtomicU64, Ordering};
     static TEST_EPOCH: AtomicU64 = AtomicU64::new(0);
     format!("test-{:016x}", TEST_EPOCH.fetch_add(1, Ordering::Relaxed))
@@ -6171,7 +6193,7 @@ mod tests {
     }
 
     #[test]
-    fn adv_s590_marker_epoch_reveals_hidden_first_write_time() {
+    fn adv_s590_two_fresh_indexes_get_distinct_epochs() {
         let home = || {
             let mut d = json!({"next":4,"subjects":[{"id":"x:1","space":"a","kind":"k"},{"id":"x:2","space":"b","kind":"k"}],
               "logs":[{"id":"a:3","space":"b","subject":"x:2","kind":"k","state":"stated"}],"claims":[],"declarations":{},"approvals":{}});
@@ -6198,18 +6220,6 @@ mod tests {
         let late = save();
         let first = changed_spaces_from(&early, "local/reader", None).unwrap();
         let second = changed_spaces_from(&late, "local/reader", None).unwrap();
-        let now = format!(
-            "{:x}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        );
-        assert!(
-            !first.marker.contains(&now),
-            "marker carries the clock: {}",
-            first.marker
-        );
         assert_ne!(early["marker_epoch"], late["marker_epoch"]);
         assert_ne!(first.marker, second.marker); // a new epoch must invalidate old markers
     }

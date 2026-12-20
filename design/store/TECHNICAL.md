@@ -456,8 +456,9 @@ subscriber read paired with the bare `changes.changed()` event.
   after a wipe, draws a 128-bit epoch from the host's secure
   `wasi:random/random@0.3.0` base WASI import. It does not derive the epoch
   from clock time. A rebuild replaces the old epoch. Older clock-derived
-  epochs remain valid marker values for an index that has not been rebuilt;
-  a rebuild with a fresh epoch makes an older marker request `reread-all`.
+  epochs have the same 32-hex shape as the random epochs, so an existing index
+  keeps its epoch until a rebuild. A rebuild with a fresh epoch makes an older
+  marker request `reread-all`.
   An undeclared caller gets `ok` with no spaces. Storage
   failures return `state_unavailable` or `corrupt_store`; marker encoding can
   return `encode_error`. The bare event is unchanged.
