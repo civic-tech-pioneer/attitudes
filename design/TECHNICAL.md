@@ -76,10 +76,6 @@ block), so it can still read like the page's advice; nothing is granted, signed 
 the owner's own action.
 Not protected S565 A1.1: overlapping background reloads for spaces with the same title (or both untitled) can clear a later
 join's label; a later error then loses only its "Joined" context.
-Not protected S601 A1.1 (the human, 2026-12-19, until watane#904): a declared C1-SP reader can recover from its marker
-when the v2 index was created or rebuilt (the home's first write, migration or rebuild, possibly in a space it cannot read),
-because the epoch is a public-key hash of the clock (store TECHNICAL 7). Undo: once watane#904 allows `wasi:random@0.3`,
-the epoch comes from host randomness again and this line goes.
 Not protected R2.3: linked `subject` and `kind` are not screened
 for control or format (Cc/Cf) characters; the link values are only compared,
 never displayed.

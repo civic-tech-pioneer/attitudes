@@ -1177,29 +1177,21 @@ fn save_with(data: &Data, put: &StateWriter<'_>) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_arch = "wasm32")]
 fn new_marker_epoch() -> String {
-    use std::hash::{Hash, Hasher};
-    use std::sync::atomic::{AtomicU64, Ordering};
+    // Both words come from the host's secure WASI source. A new index gets a
+    // fresh draw, even when it is rebuilt in the same clock tick.
+    let first = wasi::random::random::get_random_u64();
+    let second = wasi::random::random::get_random_u64();
+    format!("{first:016x}{second:016x}")
+}
 
-    // The clock changes across a wiped or reinstalled index. A sequence also
-    // distinguishes rebuilds within one clock tick in this process.
-    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
-    let (seconds, nanoseconds) = {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default();
-        (
-            i64::try_from(now.as_secs()).unwrap_or(i64::MAX),
-            now.subsec_nanos(),
-        )
-    };
-    let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let seed = (seconds, nanoseconds, sequence);
-    let mut first = std::collections::hash_map::DefaultHasher::new();
-    (0_u8, seed).hash(&mut first);
-    let mut second = std::collections::hash_map::DefaultHasher::new();
-    (1_u8, seed).hash(&mut second);
-    format!("{:016x}{:016x}", first.finish(), second.finish())
+#[cfg(not(target_arch = "wasm32"))]
+fn new_marker_epoch() -> String {
+    // Native builds are only unit tests; the shipped mod is wasm32.
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static TEST_EPOCH: AtomicU64 = AtomicU64::new(0);
+    format!("test-{:016x}", TEST_EPOCH.fetch_add(1, Ordering::Relaxed))
 }
 
 fn refresh_marker_epoch(data: &mut Data, index_present: bool) {
@@ -6151,6 +6143,31 @@ mod tests {
             changed_spaces_from(&data, "local/reader", Some(&old)).expect("rebuilt index marker");
         assert!(changed.reread_all);
         assert_eq!(changed.spaces, ["a"]);
+    }
+
+    #[test]
+    fn s608_ac2_old_epoch_marker_survives_until_rebuild() {
+        let mut data = json!({
+            "declarations": {"local/reader": {"reads": ["local/reader#item.x"], "writes": []}},
+            "approvals": {"local/reader": {"a": {"reads": ["local/reader#item.x"], "writes": []}}},
+            "space_revisions": {"a": 1},
+            "marker_epoch": "0123456789abcdef0123456789abcdef"
+        });
+        let old = changed_spaces_from(&data, "local/reader", None)
+            .unwrap()
+            .marker;
+        let same = changed_spaces_from(&data, "local/reader", Some(&old)).unwrap();
+        assert!(!same.reread_all);
+        assert!(same.spaces.is_empty());
+
+        refresh_marker_epoch(&mut data, false);
+        let rebuilt = changed_spaces_from(&data, "local/reader", Some(&old)).unwrap();
+        // F-SAF-1: the rebuilt index invalidates a prior marker for this reader.
+        assert!(rebuilt.reread_all);
+        assert_eq!(rebuilt.spaces, ["a"]);
+
+        let undeclared = changed_spaces_from(&data, "local/stranger", Some(&old)).unwrap();
+        assert!(undeclared.spaces.is_empty());
     }
 
     #[test]

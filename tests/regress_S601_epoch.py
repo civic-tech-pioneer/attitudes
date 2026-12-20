@@ -1,4 +1,4 @@
-"""S601: the pinned toolchain assembles attitudes into a WASI 0.3 consumer closure."""
+"""S608 AC3: attitudes imports secure base WASI random in a consumer closure."""
 
 import json
 import os
@@ -16,9 +16,13 @@ def main():
     world = (ROOT / "wit/world.wit").read_text()
     fixture_clocks = (FIXTURE / "wit/deps/wasi-clocks/clocks.wit").read_text()
     fixture_random = (FIXTURE / "wit/deps/wasi-random/random.wit").read_text()
-    assert "wasi:random" not in world, "attitudes must not import wasi:random"
+    assert "import wasi:random/random@0.3.0;" in world, "attitudes must import secure WASI random"
+    logic = (ROOT / "logic/src/lib.rs").read_text()
+    epoch = logic.split('fn new_marker_epoch() -> String {', 1)[1].split('\n}', 1)[0]
+    assert epoch.count('wasi::random::random::get_random_u64()') == 2, "epoch must draw 128 random bits"
+    assert 'SystemTime' not in epoch, "epoch must not contain a clock value"
     assert "import wasi:clocks/" not in world, "the pinned unit runner cannot link a direct 0.3 clock import"
-    assert not (ROOT / "wit/deps/wasi-random").exists()
+    assert (ROOT / "wit/deps/wasi-random/random.wit").read_bytes() == fixture_random.encode()
     assert "package wasi:clocks@0.3.0;" in fixture_clocks
     assert "now: func() -> instant;" in fixture_clocks
     assert "package wasi:random@0.3.0;" in fixture_random, "consumer closure must carry triage's random package"
@@ -45,7 +49,7 @@ def main():
         assert result.returncode == 0, result.stdout + result.stderr
         assert "mods:attitudes" in json.loads((consumer / "deps.json").read_text())
         assert (consumer / "wit/deps/attitudes/attitudes.wit").is_file()
-    print("S601: WASI 0.3 consumer assembled with pinned watane-dev")
+    print("S608: secure random WASI 0.3 consumer assembled with pinned watane-dev")
 
 
 if __name__ == "__main__":
