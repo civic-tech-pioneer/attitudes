@@ -11,6 +11,7 @@
 cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0
 [ -f wit/world.wit ] || exit 0
 rustup target add wasm32-wasip2 >/dev/null 2>&1
+rustup target add wasm32-wasip3 >/dev/null 2>&1
 if ! rustup target add wasm32-wasip3 --toolchain stable >/dev/null 2>&1; then
   { rustup update stable && rustup target add wasm32-wasip3 --toolchain stable; } >/dev/null 2>&1 ||
     echo "cloud-setup: could not ready wasm32-wasip3 on stable; mods for watane 0.2.0 will not build" >&2
@@ -20,11 +21,14 @@ V=$(sed -n 's/^ *WATANE_VERSION: *\([0-9A-Za-z.-]*\).*/\1/p' "$CI" 2>/dev/null |
 D=$(sed -n 's/^ *WATANE_SHA256: *\([0-9a-f]*\).*/\1/p' "$CI" 2>/dev/null | head -1)
 C=$(sed -n 's/^ *WATANE_COMMIT: *\([0-9a-f]*\).*/\1/p' "$CI" 2>/dev/null | head -1)
 [ -n "$V" ] || exit 0
-watane-dev --version 2>/dev/null | grep -q " $V\$" && command -v watane >/dev/null && exit 0
+watane-dev --version 2>/dev/null | grep -q " $V\$" && command -v watane >/dev/null && [ -d "${WATANE_DEV_CACHE:-$HOME/.cache/watane-dev}/vendor" ] && exit 0
 a=watane-$V-x86_64-unknown-linux-gnu W=$HOME/.local/watane BIN=$HOME/.cargo/bin
 mkdir -p "$W" "$BIN" && (cd "$W" &&
   curl -fsSL --retry 2 -O "https://github.com/civic-tech-pioneer/watane/releases/download/v$V/$a.tar.gz" &&
   echo "$D  $a.tar.gz" | sha256sum --check - >/dev/null 2>&1 && tar xzf "$a.tar.gz") &&
   ln -sf "$W/$a/bin/"* "$BIN/" && exit 0
-cargo install -q --locked --force --git https://github.com/civic-tech-pioneer/watane --rev "$C" watane-dev watane-host >/dev/null 2>&1
+cargo install -q --locked --force --git https://github.com/civic-tech-pioneer/watane --rev "$C" watane-dev watane-host >/dev/null 2>&1 &&
+  git clone -q --depth 1 --branch "v$V" https://github.com/civic-tech-pioneer/watane.git "$W/source" &&
+  [ "$(git -C "$W/source" rev-parse HEAD)" = "$C" ] &&
+  "$W/source/dev/scripts/vendor.sh" "${WATANE_DEV_CACHE:-$HOME/.cache/watane-dev}/vendor" >/dev/null 2>&1
 exit 0

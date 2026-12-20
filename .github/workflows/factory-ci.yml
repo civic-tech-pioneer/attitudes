@@ -69,8 +69,12 @@ jobs:
           set -euo pipefail
           test "$(git ls-remote https://github.com/civic-tech-pioneer/watane.git "refs/tags/v$WATANE_VERSION^{}" | cut -f1)" = "$WATANE_COMMIT"
           cargo install --locked --git https://github.com/civic-tech-pioneer/watane --rev "$WATANE_COMMIT" watane-dev watane-host
+          git clone --depth 1 --branch "v$WATANE_VERSION" https://github.com/civic-tech-pioneer/watane.git "$RUNNER_TEMP/watane-source"
+          test "$(git -C "$RUNNER_TEMP/watane-source" rev-parse HEAD)" = "$WATANE_COMMIT"
+          "$RUNNER_TEMP/watane-source/dev/scripts/vendor.sh" "$HOME/.cache/watane-dev/vendor"
           rustup target add wasm32-wasip2
           rustup target add wasm32-wasip2 --toolchain stable
+          rustup target add wasm32-wasip3
           rustup target add wasm32-wasip3 --toolchain stable
           rustup component add rustfmt --toolchain nightly
       - name: browser for owner replay test
