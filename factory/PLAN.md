@@ -6,6 +6,18 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
+### S608: the marker epoch comes from host randomness (undo of S601 A1.1)
+Upkeep (guard: closes a security limit the human accepted "until #904"). Sketched 2026-12-20 by Deputy Scissors. Builder Codex, reviewer Claude. No spec-check: it changes one store TECHNICAL paragraph and the accepted-risk line, no FUNCTIONAL text.
+Why now: watane v0.2.0-rc.3 (S603, watane#904) admits `wasi:random` 0.3 as base WASI. S601's marker epoch is derived from the clock and a sequence (store TECHNICAL, C1-SP marker), so a marker reveals when the index was made: accepted risk A1.1 against C1-SP's "must not infer the existence or activity of any other space", with the human's words "Accept until #904".
+
+Outcomes:
+1. A new v2 index (fresh home, migration, rebuild after a wipe) gets an epoch drawn from host randomness (`wasi:random`), not from the clock; two homes made in the same clock tick get different epochs, and no epoch varies with the time it was made (C1-SP, F-SAF-1).
+2. Every existing C1-SP behaviour holds: a marker from before the change still reads (or answers `reread-all` once), a rebuild still replaces the epoch, an undeclared caller still gets no spaces.
+3. attitudes builds and its gate runs against watane v0.2.0-rc.3 (`watane-dev` and host pin), and the accepted-risk line A1.1 in design TECHNICAL 10 is removed; store TECHNICAL's epoch paragraph says what the code does.
+
+Touches: attitudes `logic/` (store index epoch), `wit/deps/` or the WASI imports if needed, `.github/workflows/` (watane pin), `design/store/TECHNICAL.md`, `design/TECHNICAL.md` (10), `tests/`.
+Constraints: no WIT change to C1 or C1-SP; consumers (rating, ranking, deliberation, triage) need no change. If the release lacks something attitudes needs, BLOCKED with the evidence.
+
 ## Done
 
 ## Deputy decisions
