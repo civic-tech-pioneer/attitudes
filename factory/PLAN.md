@@ -60,6 +60,7 @@ Constraints: no WIT change to C1 or C1-SP; consumers (rating, ranking, deliberat
 - **2026-12-02 ~07:50 CET, the human (relayed by the sync session): D13 (a).** "I don't see why not." A capability's own page may replay its one-click demo into a space with no live attitudes (stamped recorded, own declared roles and kinds only, no session): relax attitudes TECHNICAL 10 for that case. Ledger: collective-stack P15 (with P14, the next attitudes slice); rating, ranking and deliberation drop the D13 known limit once it lands.
 
 ## Waiting on the human
+- S608 A1.1 residual (asked 2026-12-20 by Deputy Rock; holds S608's merge): homes whose v2 index was made by S601's code (merged 2026-12-19, about one day) keep a clock-derived marker epoch until a rebuild, so a declared reader of such a home can recover when its index was made (F-SAF-1, C1-SP). The epochs cannot be told apart from S608's random ones without a stored-shape change. Options: (a) accept the residual, recorded in TECHNICAL 10 (recommended: only homes indexed in that one day are affected, those are your own dev homes, and a rebuild clears it); (b) a follow-up slice adds an index version flag and redraws old epochs once.
 
 ## Friction
 
