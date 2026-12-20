@@ -14,6 +14,8 @@ workflow = (ROOT / ".github/workflows/factory-ci.yml").read_text()
 assert re.search(rf"WATANE_VERSION: {re.escape(VERSION)}\n", workflow), "workflow version pin"
 assert TAG_COMMIT in workflow, "workflow tag commit pin"
 assert 'cargo install --locked --git https://github.com/civic-tech-pioneer/watane' in workflow
+assert 'rustup target add wasm32-wasip3\n' in workflow, "CI needs the pinned Rust toolchain target"
+assert 'dev/scripts/vendor.sh' in workflow, "CI needs the release crate allowlist"
 assert 'watane-dev watane-host' in (ROOT / '.claude/factory/cloud-setup.sh').read_text()
 
 # AC2: the vendored host WIT is the release's, with P21's followed-read and its grant.
