@@ -148,8 +148,8 @@ Realises: F-AGT-6
 
 | Rule in force | Reason | Cost to undo |
 |---|---|---|
-| Q6 Who guarantees a statement's source: the guarantee comes from where the participant interacts, the watane app, which asks the person before each P17 signature (watane `identity-sign`, log 4.4). The host signs and verifies nothing for a mod: the mod that relies on a signature checks it, in its own code. Attitudes asks for the person's signature on each shared batch and verifies every batch it reads (8.4). Until a signature reaches a local statement, the rule of section 7 holds and other mods draft. | The participant's yes is the only source a reader can check. | High: every batch already signed and every reader's check. |
+| Q6 Who guarantees a statement's source: the guarantee comes from where the participant interacts, the watane app, which asks the person before each P17 signature (watane `identity-sign`, log 4.4). The host signs and verifies nothing for a mod: the mod that relies on a signature checks it, in its own code. Attitudes asks for the person's signature on each shared batch and verifies every batch it reads (8.4). A local statement needs no signature: attitudes records which mod stated it (F-AGT-6). | The participant's yes is the only source a reader can check. | High: every batch already signed and every reader's check. |
 
 ## Not designed yet
 
-- none.
+- F-AGT-6, a mod's statement in the participant's own voice in a local space: not designed yet; the slice that builds it designs it, with the approval's wording and what an approval given earlier allows. Today C1 refuses it (section 7, and section 10, Voice and confirmation), so other mods draft for the participant.
