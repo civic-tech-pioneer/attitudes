@@ -822,6 +822,18 @@ fn read_access_with_identity(get: &StateReader<'_>, identity: &str) -> Result<Da
     }
 }
 
+fn include_identity_grants(
+    data: &mut Data,
+    get: &StateReader<'_>,
+    identity: &str,
+) -> Result<(), String> {
+    if data["grant_keys"].is_array() {
+        let grants = read_access_with_identity(get, identity)?;
+        data["approvals"][identity] = grants["approvals"][identity].clone();
+    }
+    Ok(())
+}
+
 fn read_access_with(get: &StateReader<'_>) -> Result<Data, String> {
     if cfg!(test) {
         // Storage unit tests have no host caller import. Tests of grant
@@ -3270,6 +3282,7 @@ impl owner::Guest for Mod {
             if data["demo_spaces"][&space] != true {
                 return Err("not_demo_space".into());
             }
+            include_identity_grants(&mut data, &host_get, &identity)?;
             let role = data["roles"][&identity][&name].clone();
             if !role.is_object() {
                 return Err("role_missing".into());
@@ -6600,6 +6613,23 @@ mod tests {
         assert_eq!(one_writes.len(), 2);
         assert!(one_writes.contains_key("attitudes-v2-access"));
         assert!(one_writes.contains_key(&keyed("attitudes-v2-grants:", "local/reader")));
+    }
+
+    #[test]
+    fn s622_ac3_page_role_replay_loads_selected_identity_grant() {
+        // F-SAF-1: the page acts for the selected role identity; its own
+        // caller grant shard must not substitute for that identity's grant.
+        let mut data = two_spaces();
+        let kind = "local/reader#item.x";
+        data["declarations"]["local/reader"] = json!({"reads":[kind],"writes":[]});
+        data["approvals"]["local/reader"]["a"] = json!({"reads":[kind],"writes":[]});
+        let store: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
+        let get = |key: &str| Ok(store.get(key).cloned());
+        let mut page_data = read_write_space_with(&get, "a").unwrap();
+        assert!(!access::can_read(&page_data, "local/reader", "a", kind));
+        include_identity_grants(&mut page_data, &get, "local/reader").unwrap();
+        assert!(access::can_read(&page_data, "local/reader", "a", kind));
+        assert!(!access::can_read(&page_data, "local/reader", "b", kind));
     }
 
     #[test]
