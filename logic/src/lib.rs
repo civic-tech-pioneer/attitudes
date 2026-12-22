@@ -2319,7 +2319,7 @@ where
     use RoleFailure::Failed;
     // A failed put can leave part of the final attitude in staged host state.
     // Capture the committed pre-final state before attempting that write.
-    let base = load().map_err(|_| Failed)?;
+    let base = load().map_err(|error| role_validation_failure(&error))?;
     let write = (|| {
         let mut latest = match &result {
             Ok((_, data)) => data.clone(),
@@ -2614,7 +2614,7 @@ impl api::Guest for Mod {
                 state::put(key, bytes).map_err(|_| "state_unavailable".into())
             })
         };
-        let mut data = load_local().map_err(|_| Failed)?;
+        let mut data = load_local().map_err(|error| role_validation_failure(&error))?;
         let role = role_turn_preflight(&data, &identity, &space, &name, ttl)?;
         let ask = roles::ask(
             &data,
@@ -2675,7 +2675,8 @@ impl api::Guest for Mod {
         with_live_role_answer(answer, |answer| async {
             let result: Result<(String, Data), RoleFailure> = match answer {
                 Ok(answer) => (|| {
-                    let mut latest = load_local().map_err(|_| Failed)?;
+                    let mut latest =
+                        load_local().map_err(|error| role_validation_failure(&error))?;
                     let observed = now_ms().map_err(|_| Failed)?;
                     let live = array(&latest, "claims")
                         .map_err(|_| Failed)?
@@ -5494,6 +5495,10 @@ mod tests {
             role_validation_failure("corrupt_store"),
             RoleFailure::Failed
         ));
+        assert!(matches!(
+            role_validation_failure("state_unavailable"),
+            RoleFailure::Failed
+        ));
     }
 
     #[test]
@@ -6807,7 +6812,18 @@ mod tests {
                         );
                     }
                 }
-                Err(error) => assert_eq!(error, "corrupt_store", "prefix {prefix}"),
+                Err(error) => {
+                    assert_eq!(error, "corrupt_store", "prefix {prefix}");
+                    assert!(
+                        staged[..prefix]
+                            .iter()
+                            .any(|(key, _)| key == "attitudes-v2-index")
+                            && !staged[..prefix]
+                                .iter()
+                                .any(|(key, _)| key == "attitudes-v2-access"),
+                        "unexpected unreadable prefix {prefix}"
+                    );
+                }
             }
         }
         let mut access_only = old.clone();
@@ -6883,6 +6899,28 @@ mod tests {
         );
         assert!(
             matches!(read_space_with(&get, "s0", "local/a"), Err(ref e) if e == "corrupt_store")
+        );
+    }
+
+    #[test]
+    fn s622_r3_old_access_with_new_index_is_corrupt_for_every_reader() {
+        let old = s622_fixture_store();
+        let mut partial = old.clone();
+        let (key, bytes) = s622_staged(&old)
+            .into_iter()
+            .find(|(key, _)| key == "attitudes-v2-index")
+            .unwrap();
+        partial.insert(key, bytes);
+        let get = |key: &str| Ok(partial.get(key).cloned());
+        assert!(matches!(load_with(&get), Err(ref e) if e == "corrupt_store"));
+        assert!(
+            matches!(read_access_with_identity(&get, "local/a"), Err(ref e) if e == "corrupt_store")
+        );
+        assert!(
+            matches!(read_space_with(&get, "s0", "local/a"), Err(ref e) if e == "corrupt_store")
+        );
+        assert!(
+            matches!(read_write_space_with(&get, "s0", "local/a"), Err(ref e) if e == "corrupt_store")
         );
     }
 
@@ -6997,6 +7035,126 @@ mod tests {
                 keyed("attitudes-v2-grants:", "local/b")
             ]
         );
+    }
+
+    #[test]
+    fn s622_r3_partly_granted_writes_refuse_before_space_shard() {
+        const ITEM: &str = "local/b#item.x";
+        const SCORE: &str = "local/b#score.v";
+        const WORK: &str = "local/b#work.x";
+        let mut data = json!({"next":4,"subjects":[{"id":"x:1","space":"a","kind":ITEM}],
+            "logs":[],"claims":[],"declarations":{},"approvals":{}});
+        access::declare(
+            &mut data,
+            "local/b",
+            vec![ITEM.into(), SCORE.into(), WORK.into()],
+            vec![ITEM.into(), SCORE.into(), WORK.into()],
+        )
+        .unwrap();
+        access::approve(
+            &mut data,
+            "local/b",
+            "a",
+            vec![ITEM.into(), SCORE.into(), WORK.into()],
+            vec![ITEM.into()],
+        )
+        .unwrap();
+        let store: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
+        for call in ["append", "retract", "claim"] {
+            let asked = RefCell::new(Vec::new());
+            let get = recording(&store, &asked);
+            let put = |_: &str, _: &[u8]| panic!("refused write staged a key");
+            let result = match call {
+                "append" => append_write_with(
+                    &get,
+                    &put,
+                    "local/b",
+                    "a",
+                    "x:1",
+                    SCORE,
+                    &[1],
+                    "opinion",
+                    "probe",
+                    "agent:local/b",
+                    "stated",
+                )
+                .map(|_| ()),
+                "retract" => {
+                    retract_write_with(&get, &put, "local/b", "a", "x:1", SCORE, "agent:local/b")
+                }
+                _ => claim_write_with(&get, &put, "local/b", "a", WORK, "x:1", 10, 1),
+            };
+            assert_eq!(result, Err("not_granted".into()), "{call}");
+            drop(get);
+            assert_eq!(
+                asked.into_inner(),
+                [
+                    "attitudes-v2-access".to_string(),
+                    "attitudes-v2-index".to_string(),
+                    keyed("attitudes-v2-grants:", "local/b")
+                ],
+                "{call}"
+            );
+        }
+        data["declarations"]["local/b"]["writes"] = json!([ITEM, SCORE]);
+        let store: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
+        let asked = RefCell::new(Vec::new());
+        assert_eq!(
+            claim_write_with(
+                &recording(&store, &asked),
+                &|_, _| panic!("undeclared claim staged a key"),
+                "local/b",
+                "a",
+                WORK,
+                "x:1",
+                10,
+                1,
+            ),
+            Err("not_declared".into())
+        );
+        assert!(!asked.borrow().contains(&keyed("attitudes-v2-space:", "a")));
+    }
+
+    #[test]
+    fn s622_r3_granted_claim_refuses_invalid_ttl() {
+        const ITEM: &str = "local/b#item.x";
+        const WORK: &str = "local/b#work.x";
+        let mut data = json!({"next":4,"subjects":[{"id":"x:1","space":"a","kind":ITEM}],
+            "logs":[],"claims":[],"declarations":{},"approvals":{}});
+        access::declare(
+            &mut data,
+            "local/b",
+            vec![ITEM.into(), WORK.into()],
+            vec![WORK.into()],
+        )
+        .unwrap();
+        access::approve(
+            &mut data,
+            "local/b",
+            "a",
+            vec![ITEM.into(), WORK.into()],
+            vec![WORK.into()],
+        )
+        .unwrap();
+        let store: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
+        for ttl in [0, MAX_CLAIM_TTL_MS + 1] {
+            let staged = RefCell::new(Vec::new());
+            let result = claim_write_with(
+                &|key| Ok(store.get(key).cloned()),
+                &|key, _| {
+                    staged.borrow_mut().push(key.to_string());
+                    Ok(())
+                },
+                "local/b",
+                "a",
+                WORK,
+                "x:1",
+                ttl,
+                1,
+            );
+            assert_eq!(result, Err("invalid_ttl".into()), "{ttl}");
+            assert!(staged.borrow().is_empty());
+        }
     }
 
     #[test]
