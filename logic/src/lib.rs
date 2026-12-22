@@ -764,10 +764,10 @@ fn load_with(get: &StateReader<'_>) -> Result<Data, String> {
             data["approvals"] = json!({});
             for identity in &identities {
                 let identity = identity.as_str().ok_or("corrupt_store")?;
-                if !identity.is_empty() {
-                    if let Some(bytes) = get(&keyed("attitudes-v2-grants:", identity))? {
-                        data["approvals"][identity] = decode_state(&bytes)?;
-                    }
+                if !identity.is_empty()
+                    && let Some(bytes) = get(&keyed("attitudes-v2-grants:", identity))?
+                {
+                    data["approvals"][identity] = decode_state(&bytes)?;
                 }
             }
         }
@@ -810,10 +810,10 @@ fn read_access_with_identity(get: &StateReader<'_>, identity: &str) -> Result<Da
             let mut data = decode_state(&bytes)?;
             if data["grant_keys"].is_array() {
                 data["approvals"] = json!({});
-                if !identity.is_empty() {
-                    if let Some(bytes) = get(&keyed("attitudes-v2-grants:", identity))? {
-                        data["approvals"][identity] = decode_state(&bytes)?;
-                    }
+                if !identity.is_empty()
+                    && let Some(bytes) = get(&keyed("attitudes-v2-grants:", identity))?
+                {
+                    data["approvals"][identity] = decode_state(&bytes)?;
                 }
             }
             Ok(data)
