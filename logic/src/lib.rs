@@ -760,6 +760,17 @@ type StateWriter<'a> = dyn Fn(&str, &[u8]) -> Result<(), String> + 'a;
 fn load_with(get: &StateReader<'_>) -> Result<Data, String> {
     if let (Some(access), Some(index)) = (get("attitudes-v2-access")?, get("attitudes-v2-index")?) {
         let mut data = decode_state(&access)?;
+        if let Some(identities) = data["grant_keys"].as_array().cloned() {
+            data["approvals"] = json!({});
+            for identity in &identities {
+                let identity = identity.as_str().ok_or("corrupt_store")?;
+                if !identity.is_empty() {
+                    if let Some(bytes) = get(&keyed("attitudes-v2-grants:", identity))? {
+                        data["approvals"][identity] = decode_state(&bytes)?;
+                    }
+                }
+            }
+        }
         let index = decode_state(&index)?;
         data["space_keys"] = index["space_keys"].clone();
         data["space_revisions"] = index["space_revisions"].clone();
@@ -793,11 +804,31 @@ fn load_with(get: &StateReader<'_>) -> Result<Data, String> {
     }
 }
 
-fn read_access_with(get: &StateReader<'_>) -> Result<Data, String> {
+fn read_access_with_identity(get: &StateReader<'_>, identity: &str) -> Result<Data, String> {
     match get("attitudes-v2-access")? {
-        Some(bytes) => decode_state(&bytes),
+        Some(bytes) => {
+            let mut data = decode_state(&bytes)?;
+            if data["grant_keys"].is_array() {
+                data["approvals"] = json!({});
+                if !identity.is_empty() {
+                    if let Some(bytes) = get(&keyed("attitudes-v2-grants:", identity))? {
+                        data["approvals"][identity] = decode_state(&bytes)?;
+                    }
+                }
+            }
+            Ok(data)
+        }
         None => load_with(get), // pre-slice homes use v1 until their first write
     }
+}
+
+fn read_access_with(get: &StateReader<'_>) -> Result<Data, String> {
+    if cfg!(test) && !cfg!(target_arch = "wasm32") {
+        // Native storage tests have no host caller import. Tests of grant
+        // checks pass an explicit identity to the helper above.
+        return read_access_with_identity(get, "");
+    }
+    read_access_with_identity(get, &caller::identity())
 }
 
 fn read_access() -> Result<Data, String> {
@@ -1060,6 +1091,18 @@ fn shards(data: &Data) -> Result<Vec<(String, Vec<u8>)>, String> {
     access
         .as_object_mut()
         .ok_or("corrupt_store")?
+        .remove("approvals");
+    let grants = data["approvals"].as_object().ok_or("corrupt_store")?;
+    access["grant_keys"] = json!(grants.keys().collect::<Vec<_>>());
+    for (identity, approvals) in grants {
+        out.push((
+            keyed("attitudes-v2-grants:", identity),
+            serde_json::to_vec(approvals).map_err(|_| "encode_error")?,
+        ));
+    }
+    access
+        .as_object_mut()
+        .ok_or("corrupt_store")?
         .remove("space_keys");
     access
         .as_object_mut()
@@ -1242,6 +1285,10 @@ fn save_space_with(data: &Data, space: &str, put: &StateWriter<'_>) -> Result<()
     for field in ["subjects", "logs", "claims"] {
         access[field] = json!([]);
     }
+    access
+        .as_object_mut()
+        .ok_or("corrupt_store")?
+        .remove("approvals");
     let mut spaces: BTreeSet<String> = data["space_keys"]
         .as_array()
         .ok_or("corrupt_store")?
@@ -1283,6 +1330,8 @@ fn save_space_with(data: &Data, space: &str, put: &StateWriter<'_>) -> Result<()
             serde_json::to_vec(&shard).map_err(|_| "encode_error")?,
         ),
     ];
+    // A local write does not change approvals. The grant key read by the
+    // caller remains in the same transaction snapshot for conflict checks.
     for subject in array(data, "subjects")? {
         encoded.push((
             keyed("attitudes-v2-subject:", str_field(subject, "id")?),
@@ -1331,6 +1380,12 @@ fn check_existing_subject_keys(data: &Data, get: &StateReader<'_>) -> Result<(),
 fn read_write_space_with(get: &StateReader<'_>, space: &str) -> Result<Data, String> {
     if let Some(index) = get("attitudes-v2-index")? {
         let mut data = read_space_with(get, space)?;
+        if !data["grant_keys"].is_array() {
+            // Earlier v2 homes still keep every approval in the shared key.
+            // Migrate the full home on its first write so a local save cannot
+            // discard grants belonging to other identities.
+            return load_with(get);
+        }
         let index = decode_state(&index)?;
         data["space_keys"] = index["space_keys"].clone();
         data["space_revisions"] = index["space_revisions"].clone();
@@ -1342,7 +1397,7 @@ fn read_write_space_with(get: &StateReader<'_>, space: &str) -> Result<Data, Str
 }
 
 fn save_write_space_with(data: &Data, space: &str, put: &StateWriter<'_>) -> Result<(), String> {
-    if data["space_keys"].is_array() {
+    if data["space_keys"].is_array() && data["grant_keys"].is_array() {
         save_space_with(data, space, put)
     } else {
         save_with(data, put)
@@ -1522,6 +1577,43 @@ fn save(data: &Data) -> Result<(), String> {
     })
 }
 
+fn declare_with(
+    get: &StateReader<'_>,
+    put: &StateWriter<'_>,
+    identity: &str,
+    reads: Vec<String>,
+    writes: Vec<String>,
+) -> Result<(), String> {
+    let new_layout = get("attitudes-v2-access")?
+        .map(|bytes| decode_state(&bytes).map(|data| data["grant_keys"].is_array()))
+        .transpose()?
+        .unwrap_or(false);
+    let mut data = if new_layout {
+        read_access_with_identity(get, identity)?
+    } else {
+        load_with(get)?
+    };
+    access::declare(&mut data, identity, reads, writes)?;
+    if new_layout {
+        let approvals = data["approvals"][identity].clone();
+        data.as_object_mut()
+            .ok_or("corrupt_store")?
+            .remove("approvals");
+        let bytes = serde_json::to_vec(&data).map_err(|_| "encode_error")?;
+        if bytes.len() > 4 * 1024 * 1024 {
+            return Err("state_unavailable".into());
+        }
+        put("attitudes-v2-access", &bytes)?;
+        if !approvals.is_null() {
+            let bytes = serde_json::to_vec(&approvals).map_err(|_| "encode_error")?;
+            put(&keyed("attitudes-v2-grants:", identity), &bytes)?;
+        }
+        Ok(())
+    } else {
+        save_with(&data, put)
+    }
+}
+
 // Watane drops a conflicted transaction. Re-run the entire operation against
 // fresh state so its validation, generated IDs and access checks are current.
 fn retry_write_with<T>(
@@ -1681,7 +1773,7 @@ fn append_write_with(
     state_name: &str,
 ) -> Result<String, String> {
     access::require(
-        &read_access_with(get)?,
+        &read_access_with_identity(get, identity)?,
         identity,
         space,
         &[kind.into()],
@@ -1689,7 +1781,7 @@ fn append_write_with(
     )?;
     let mut data = read_write_space_with(get, space)?;
     access::require(
-        &read_access_with(get)?,
+        &read_access_with_identity(get, identity)?,
         identity,
         space,
         &[subject_kind(&data, space, subject)?],
@@ -1715,7 +1807,7 @@ fn retract_write_with(
     voice: &str,
 ) -> Result<(), String> {
     access::require(
-        &read_access_with(get)?,
+        &read_access_with_identity(get, identity)?,
         identity,
         space,
         &[kind.into()],
@@ -1723,7 +1815,7 @@ fn retract_write_with(
     )?;
     let mut data = read_write_space_with(get, space)?;
     access::require(
-        &read_access_with(get)?,
+        &read_access_with_identity(get, identity)?,
         identity,
         space,
         &[subject_kind(&data, space, subject)?],
@@ -1752,7 +1844,7 @@ fn claim_write_with(
     now: u64,
 ) -> Result<(), String> {
     access::require(
-        &read_access_with(get)?,
+        &read_access_with_identity(get, identity)?,
         identity,
         space,
         &[worklist.into()],
@@ -1767,7 +1859,7 @@ fn claim_write_with(
         return Err("subject_missing".into());
     }
     access::require(
-        &read_access_with(get)?,
+        &read_access_with_identity(get, identity)?,
         identity,
         space,
         &[owned(subject, "kind")?],
@@ -2510,14 +2602,14 @@ impl api::Guest for Mod {
 
     async fn declare(reads: Vec<String>, writes: Vec<String>) -> Result<(), String> {
         let write = || {
-            let mut data = load()?;
-            access::declare(
-                &mut data,
-                &caller::identity(),
+            let identity = caller::identity();
+            declare_with(
+                &host_get,
+                &|key, bytes| state::put(key, bytes).map_err(|_| "state_unavailable".into()),
+                &identity,
                 reads.clone(),
                 writes.clone(),
-            )?;
-            save(&data)
+            )
         };
         retry_write_with(&write, &state::commit)?;
         let _ = changes::changed().await;
@@ -6347,6 +6439,167 @@ mod tests {
             .unwrap();
         assert_eq!(subject["space"], "a");
         assert_eq!(asked.into_inner(), [keyed("attitudes-v2-subject:", "x:1")]);
+    }
+
+    #[test]
+    fn s622_ac1_caller_grants_are_not_in_shared_access_record() {
+        // F-SAF-1: adding approvals in other spaces does not enlarge the
+        // access record that every local call reads and stages.
+        let mut data = two_spaces();
+        data["declarations"]["local/reader"] = json!({"reads":["local/reader#item.x"],"writes":[]});
+        data["approvals"]["local/reader"]["a"] =
+            json!({"reads":["local/reader#item.x"],"writes":[]});
+        data["declarations"]["local/other"] = json!({"reads":["local/reader#item.x"],"writes":[]});
+        data["approvals"]["local/other"]["a"] =
+            json!({"reads":["local/reader#item.x"],"writes":[]});
+        let one: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
+        for n in 0..16 {
+            data["approvals"]["local/other"][format!("extra-{n}")] =
+                json!({"reads":["local/reader#item.x"],"writes":[]});
+        }
+        let many: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
+        assert_eq!(one["attitudes-v2-access"], many["attitudes-v2-access"]);
+        assert_eq!(
+            one[&keyed("attitudes-v2-grants:", "local/reader")],
+            many[&keyed("attitudes-v2-grants:", "local/reader")]
+        );
+        let asked = RefCell::new(Vec::new());
+        let access = read_access_with_identity(&recording(&many, &asked), "local/reader").unwrap();
+        assert!(access::can_read(
+            &access,
+            "local/reader",
+            "a",
+            "local/reader#item.x"
+        ));
+        assert!(!access::can_read(
+            &access,
+            "local/other",
+            "a",
+            "local/reader#item.x"
+        ));
+        assert_eq!(
+            asked.into_inner(),
+            [
+                "attitudes-v2-access".to_string(),
+                keyed("attitudes-v2-grants:", "local/reader")
+            ]
+        );
+    }
+
+    #[test]
+    fn s622_ac4_legacy_grants_migrate_atomically_with_sixteen_spaces() {
+        // F-SAF-1: the old access record stays authoritative until the whole
+        // replacement transaction commits; a failed stage grants nothing.
+        let mut data = two_spaces();
+        for n in 0..16 {
+            data["subjects"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"id":format!("extra:{n}"),
+                "space":format!("extra-{n}"),"kind":"local/reader#item.x"}));
+        }
+        data["declarations"]["local/reader"] = json!({"reads":["local/reader#item.x"],"writes":[]});
+        data["approvals"]["local/reader"]["a"] =
+            json!({"reads":["local/reader#item.x"],"writes":[]});
+        data["roles"]["local/reader"]["rater"] = json!({"profile":"p"});
+        data["claims"] = json!([{"space":"a","item":"x:1","holder":"local/reader"}]);
+        let mut old: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
+        let mut old_access = data.clone();
+        for field in ["subjects", "logs", "claims"] {
+            old_access[field] = json!([]);
+        }
+        old_access.as_object_mut().unwrap().remove("space_keys");
+        old_access
+            .as_object_mut()
+            .unwrap()
+            .remove("space_revisions");
+        old_access.as_object_mut().unwrap().remove("marker_epoch");
+        old_access.as_object_mut().unwrap().remove("grant_keys");
+        old.insert(
+            "attitudes-v2-access".into(),
+            serde_json::to_vec(&old_access).unwrap(),
+        );
+        old.retain(|key, _| !key.starts_with("attitudes-v2-grants:"));
+        let read = |store: &BTreeMap<String, Vec<u8>>| {
+            load_with(&|key| Ok(store.get(key).cloned())).unwrap()
+        };
+        assert_eq!(read(&old)["approvals"], data["approvals"]);
+        let staged = RefCell::new(old.clone());
+        let result = save_with(&read(&old), &|key, bytes| {
+            if key == "attitudes-v2-access" {
+                return Err("state_unavailable".into());
+            }
+            staged.borrow_mut().insert(key.into(), bytes.to_vec());
+            Ok(())
+        });
+        assert!(result.is_err());
+        // Simulate the host voiding the uncommitted transaction.
+        assert_eq!(read(&old)["roles"], data["roles"]);
+        assert_eq!(read(&old)["claims"], data["claims"]);
+        let migrated = RefCell::new(old.clone());
+        save_with(&read(&old), &|key, bytes| {
+            migrated.borrow_mut().insert(key.into(), bytes.to_vec());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(read(&migrated.borrow())["approvals"], data["approvals"]);
+        assert_eq!(read(&migrated.borrow())["claims"], data["claims"]);
+        let local = read_write_space_with(&|key| Ok(old.get(key).cloned()), "a").unwrap();
+        assert_eq!(local["approvals"], data["approvals"]);
+        let local_migrated = RefCell::new(old.clone());
+        save_write_space_with(&local, "a", &|key, bytes| {
+            local_migrated
+                .borrow_mut()
+                .insert(key.into(), bytes.to_vec());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            read(&local_migrated.borrow())["approvals"],
+            data["approvals"]
+        );
+    }
+
+    #[test]
+    fn s622_ac2_unchanged_declare_never_reads_or_writes_space_shards() {
+        // F-SAF-1: declaration work is the shared record and the caller's
+        // grants, independent of how many space shards the home has.
+        let mut data = two_spaces();
+        let kind = "local/reader#item.x";
+        data["declarations"]["local/reader"] = json!({"reads":[kind],"writes":[]});
+        data["approvals"]["local/reader"]["a"] = json!({"reads":[kind],"writes":[]});
+        let one: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
+        for n in 0..16 {
+            data["subjects"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"id":format!("extra:{n}"),
+                "space":format!("extra-{n}"),"kind":kind}));
+        }
+        let many: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
+        let exercise = |store: &BTreeMap<String, Vec<u8>>| {
+            let asked = RefCell::new(Vec::new());
+            let written = RefCell::new(BTreeMap::new());
+            declare_with(
+                &recording(store, &asked),
+                &|key, bytes| {
+                    written.borrow_mut().insert(key.to_string(), bytes.to_vec());
+                    Ok(())
+                },
+                "local/reader",
+                vec![kind.into()],
+                vec![],
+            )
+            .unwrap();
+            (asked.into_inner(), written.into_inner())
+        };
+        let (one_reads, one_writes) = exercise(&one);
+        let (many_reads, many_writes) = exercise(&many);
+        assert_eq!(one_reads, many_reads);
+        assert_eq!(one_writes, many_writes);
+        assert_eq!(one_writes.len(), 2);
+        assert!(one_writes.contains_key("attitudes-v2-access"));
+        assert!(one_writes.contains_key(&keyed("attitudes-v2-grants:", "local/reader")));
     }
 
     #[test]
