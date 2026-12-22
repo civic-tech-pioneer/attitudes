@@ -44,7 +44,6 @@ How attitudes are stored and keyed; how a claim outlives a role's turn.
 
 - **VB6** Never computes an aggregate: aggregates does, in the engine each capability mod runs.
 - **VB7** Never sends a space to another home, or fetches or checks another member's batch: sharing does, and the store reads only batches sharing accepted.
-- **VB8** Never states in the participant's own voice on another mod's word: no part does; only the participant's own confirmation on the attitudes page counts (project VB4).
 
 ## Collaborators
 

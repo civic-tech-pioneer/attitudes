@@ -1,5 +1,18 @@
 # Design change log
 
+## 2026-12-22: a mod needs no proof that it speaks for the person
+
+The human (Merlijn, in the project thread, on a voice call; "bot" is most likely "mod"): "a bot is in essence just a small application. You don't need a kind of generalized principle that is enforced across all bots that it has to prove that it is my voice. That could be a later addition, maybe, um, but for the most part, every mod should just offer an API or tool API so that um, mods can interact with each other. They can integrate, and it is to a human being evaluate whether a particular integration is or not." And: "so the general notion of voice is not necessary." And, earlier the same call: "why should agent evaluation be a draft state? It's just what the agent thinks, and that's fine."
+
+- F-AGT-6 changed (must, said): in a local space an approved mod states in the participant's voice or an agent's, and it counts at once. It allowed the participant's own voice only from a guaranteed source.
+- F-AGT-6, inferred: attitudes still records the voice and the stating mod, because people first needs to tell a person from an agent; and the approval says what the mod can do, because the person can only judge an integration they are told about.
+- proposed for VISION: V3's last sentence, "each attitude shows whose it is and which mod stated it. Which mods to trust with that is the person's judgment, given when they approve the mod", in place of the guaranteed source (answer: pending, this change's review)
+- proposed for VISION (store): VB8 removed (answer: pending, this change's review)
+- retired: VB8 (the changed rule on mod statements contradicts it)
+- unchanged: VB4 (an agent's own judgment stays in its own voice), drafts (F-AGT-2, F-AGT-3), and the signature on a shared batch (F-SHR-3).
+- deferred: F-AGT-6 in TECHNICAL, Not designed yet.
+- split check: none (no requirement moved).
+
 ## 2026-12-14: adopted by spec-adopt; capability split check; history out; vision proposals
 
 The human (Merlijn, project thread): "I would rather have it done consistently. So, It's fine to try it as a pilot, but then we immediately need to test it, and if it's successful, we should implement it across everything." And: "I want you to do the same what you just did now for the host module for all modules and all mods."

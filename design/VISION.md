@@ -42,8 +42,9 @@ people or agents. That is a lens over the same attitudes: people only, agents on
 - **V3 People and agents, side by side.** An agent states in its own labelled voice, or drafts for
   its person, who confirms. It states an opinion, as a participant would, or an assessment, as a
   judge. Every view can weigh or hide agent voices, and opinions or assessments. Attitudes is a
-  capability layer: other mods state attitudes as a person or as an agent, and the source a
-  statement names is guaranteed to be its real source, by a mechanism the technical design names.
+  capability layer: other mods state attitudes as a person or as an agent, and each attitude
+  shows whose it is and which mod stated it. Which mods to trust with that is the person's judgment,
+  given when they approve the mod.
 - **V4 Aggregates anyone can check.** Every aggregate is a deterministic function of the attitudes
   it reads. Two homes with the same attitudes show the same numbers.
 - **V5 Work is visible.** Each capability derives a worklist from its aggregates (what is unrated,
