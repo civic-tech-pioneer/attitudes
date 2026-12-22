@@ -36,6 +36,30 @@ pub fn declare(
     reads: Vec<String>,
     writes: Vec<String>,
 ) -> Result<(), String> {
+    let declaration = checked_declaration(identity, reads, writes)?;
+    let reads = list(&declaration["reads"]).ok_or("corrupt_store")?;
+    let writes = list(&declaration["writes"]).ok_or("corrupt_store")?;
+    if let Some(spaces) = data["approvals"][identity].as_object_mut() {
+        for approval in spaces.values_mut() {
+            for (operation, allowed) in [("reads", &reads), ("writes", &writes)] {
+                let old = list(&approval[operation]).ok_or("corrupt_store")?;
+                approval[operation] = json!(
+                    old.into_iter()
+                        .filter(|kind| allowed.contains(kind))
+                        .collect::<Vec<_>>()
+                );
+            }
+        }
+    }
+    data["declarations"][identity] = declaration;
+    Ok(())
+}
+
+pub fn checked_declaration(
+    identity: &str,
+    reads: Vec<String>,
+    writes: Vec<String>,
+) -> Result<Value, String> {
     if reads.len() + writes.len() > 128 || reads.iter().chain(&writes).any(|kind| kind.len() > 256)
     {
         return Err("declaration_too_large".into());
@@ -61,20 +85,7 @@ pub fn declare(
     reads.dedup();
     writes.sort();
     writes.dedup();
-    if let Some(spaces) = data["approvals"][identity].as_object_mut() {
-        for approval in spaces.values_mut() {
-            for (operation, allowed) in [("reads", &reads), ("writes", &writes)] {
-                let old = list(&approval[operation]).ok_or("corrupt_store")?;
-                approval[operation] = json!(
-                    old.into_iter()
-                        .filter(|kind| allowed.contains(kind))
-                        .collect::<Vec<_>>()
-                );
-            }
-        }
-    }
-    data["declarations"][identity] = json!({"reads": reads, "writes": writes});
-    Ok(())
+    Ok(json!({"reads": reads, "writes": writes}))
 }
 
 pub fn approve(
