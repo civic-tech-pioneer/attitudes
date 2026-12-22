@@ -823,8 +823,8 @@ fn read_access_with_identity(get: &StateReader<'_>, identity: &str) -> Result<Da
 }
 
 fn read_access_with(get: &StateReader<'_>) -> Result<Data, String> {
-    if cfg!(test) && !cfg!(target_arch = "wasm32") {
-        // Native storage tests have no host caller import. Tests of grant
+    if cfg!(test) {
+        // Storage unit tests have no host caller import. Tests of grant
         // checks pass an explicit identity to the helper above.
         return read_access_with_identity(get, "");
     }
