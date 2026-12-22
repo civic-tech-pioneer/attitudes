@@ -767,7 +767,7 @@ fn space_metadata(data: &Data, space: &str) -> Data {
         "shared":data["shared_spaces"][space]})
 }
 
-fn merge_space_metadata(data: &mut Data, space: &str, meta: &Data) -> Result<(), String> {
+fn merge_space_metadata(data: &mut Data, space: &str, meta: &Data) {
     if let Some(enabled) = meta["role_enabled"].as_object() {
         for (identity, roles) in enabled {
             data["role_enabled"][identity][space] = roles.clone();
@@ -779,7 +779,6 @@ fn merge_space_metadata(data: &mut Data, space: &str, meta: &Data) -> Result<(),
     if !meta["shared"].is_null() {
         data["shared_spaces"][space] = meta["shared"].clone();
     }
-    Ok(())
 }
 
 fn metadata_spaces(data: &Data) -> BTreeSet<String> {
@@ -802,22 +801,38 @@ fn metadata_spaces(data: &Data) -> BTreeSet<String> {
 type StateReader<'a> = dyn Fn(&str) -> Result<Option<Vec<u8>>, String> + 'a;
 type StateWriter<'a> = dyn Fn(&str, &[u8]) -> Result<(), String> + 'a;
 
+fn stage_encoded(encoded: Vec<(String, Vec<u8>)>, put: &StateWriter<'_>) -> Result<(), String> {
+    if encoded
+        .iter()
+        .any(|(_, bytes)| bytes.len() > 4 * 1024 * 1024)
+    {
+        return Err("state_unavailable".into());
+    }
+    for (key, bytes) in encoded {
+        put(&key, &bytes)?;
+    }
+    Ok(())
+}
+
 fn load_with(get: &StateReader<'_>) -> Result<Data, String> {
     if let (Some(access), Some(index)) = (get("attitudes-v2-access")?, get("attitudes-v2-index")?) {
         let mut data = decode_state(&access)?;
+        let index = decode_state(&index)?;
+        if data["grant_keys"].is_array() && !index["meta_keys"].is_array() {
+            return Err("corrupt_store".into());
+        }
         if let Some(identities) = data["grant_keys"].as_array().cloned() {
             data["approvals"] = json!({});
             for identity in &identities {
                 let identity = identity.as_str().ok_or("corrupt_store")?;
-                if !identity.is_empty()
-                    && let Some(bytes) = get(&keyed("attitudes-v2-grants:", identity))?
-                {
-                    data["approvals"][identity] = decode_state(&bytes)?;
-                }
+                let bytes =
+                    get(&keyed("attitudes-v2-grants:", identity))?.ok_or("corrupt_store")?;
+                data["approvals"][identity] = decode_state(&bytes)?;
             }
         }
-        let index = decode_state(&index)?;
-        if let Some(spaces) = index["meta_keys"].as_array() {
+        if data["grant_keys"].is_array()
+            && let Some(spaces) = index["meta_keys"].as_array()
+        {
             let spaces: Vec<String> = spaces
                 .iter()
                 .map(|space| {
@@ -829,7 +844,7 @@ fn load_with(get: &StateReader<'_>) -> Result<Data, String> {
                 .collect::<Result<_, String>>()?;
             for space in spaces {
                 let bytes = get(&keyed("attitudes-v2-meta:", &space))?.ok_or("corrupt_store")?;
-                merge_space_metadata(&mut data, &space, &decode_state(&bytes)?)?;
+                merge_space_metadata(&mut data, &space, &decode_state(&bytes)?);
             }
         }
         data["space_keys"] = index["space_keys"].clone();
@@ -865,20 +880,26 @@ fn load_with(get: &StateReader<'_>) -> Result<Data, String> {
     }
 }
 
+fn decoded_access_with_identity(
+    bytes: &[u8],
+    get: &StateReader<'_>,
+    identity: &str,
+) -> Result<Data, String> {
+    let mut data = decode_state(bytes)?;
+    if let Some(keys) = data["grant_keys"].as_array() {
+        let listed = keys.iter().any(|entry| entry == identity);
+        data["approvals"] = json!({});
+        if listed {
+            let bytes = get(&keyed("attitudes-v2-grants:", identity))?.ok_or("corrupt_store")?;
+            data["approvals"][identity] = decode_state(&bytes)?;
+        }
+    }
+    Ok(data)
+}
+
 fn read_access_with_identity(get: &StateReader<'_>, identity: &str) -> Result<Data, String> {
     match get("attitudes-v2-access")? {
-        Some(bytes) => {
-            let mut data = decode_state(&bytes)?;
-            if data["grant_keys"].is_array() {
-                data["approvals"] = json!({});
-                if !identity.is_empty()
-                    && let Some(bytes) = get(&keyed("attitudes-v2-grants:", identity))?
-                {
-                    data["approvals"][identity] = decode_state(&bytes)?;
-                }
-            }
-            Ok(data)
-        }
+        Some(bytes) => decoded_access_with_identity(&bytes, get, identity),
         None => load_with(get), // pre-slice homes use v1 until their first write
     }
 }
@@ -895,17 +916,8 @@ fn include_identity_grants(
     Ok(())
 }
 
-fn read_access_with(get: &StateReader<'_>) -> Result<Data, String> {
-    if cfg!(test) {
-        // Storage unit tests have no host caller import. Tests of grant
-        // checks pass an explicit identity to the helper above.
-        return read_access_with_identity(get, "");
-    }
-    read_access_with_identity(get, &caller::identity())
-}
-
 fn read_access() -> Result<Data, String> {
-    read_access_with(&host_get)
+    read_access_with_identity(&host_get, &caller::identity())
 }
 
 fn read_subject_with(get: &StateReader<'_>, id: &str) -> Result<Option<Data>, String> {
@@ -938,31 +950,30 @@ fn include_space_metadata(
     if data["grant_keys"].is_array()
         && let Some(bytes) = get(&keyed("attitudes-v2-meta:", space))?
     {
-        merge_space_metadata(data, space, &decode_state(&bytes)?)?;
+        merge_space_metadata(data, space, &decode_state(&bytes)?);
     }
     Ok(())
 }
 
-fn read_space_with(get: &StateReader<'_>, space: &str) -> Result<Data, String> {
-    let Some(bytes) = get(&keyed("attitudes-v2-space:", space))? else {
-        if get("attitudes-v2-access")?.is_some() {
-            let mut data = read_access_with(get)?;
-            data["subjects"] = json!([]);
-            data["logs"] = json!([]);
-            data["claims"] = json!([]);
-            include_space_metadata(&mut data, get, space)?;
-            return Ok(data);
-        }
+fn read_space_with(get: &StateReader<'_>, space: &str, identity: &str) -> Result<Data, String> {
+    let shard = get(&keyed("attitudes-v2-space:", space))?;
+    let Some(access_bytes) = get("attitudes-v2-access")? else {
         let mut data = load_with(get)?;
         array_mut(&mut data, "subjects")?.retain(|subject| subject["space"] == space);
         array_mut(&mut data, "logs")?.retain(|entry| entry["space"] == space);
         array_mut(&mut data, "claims")?.retain(|claim| claim["space"] == space);
         return Ok(data);
     };
-    let mut data = read_access_with(get)?;
-    let shard = decode_state(&bytes)?;
-    for field in ["subjects", "logs", "claims"] {
-        data[field] = shard[field].clone();
+    let mut data = decoded_access_with_identity(&access_bytes, get, identity)?;
+    if let Some(bytes) = shard {
+        let shard = decode_state(&bytes)?;
+        for field in ["subjects", "logs", "claims"] {
+            data[field] = shard[field].clone();
+        }
+    } else {
+        for field in ["subjects", "logs", "claims"] {
+            data[field] = json!([]);
+        }
     }
     include_space_metadata(&mut data, get, space)?;
     array_mut(&mut data, "subjects")?.retain(|subject| subject["space"] == space);
@@ -972,7 +983,7 @@ fn read_space_with(get: &StateReader<'_>, space: &str) -> Result<Data, String> {
 }
 
 fn read_space(space: &str) -> Result<Data, String> {
-    read_space_with(&host_get, space)
+    read_space_with(&host_get, space, &caller::identity())
 }
 
 fn require_role_grants(
@@ -1191,6 +1202,14 @@ fn shards(data: &Data) -> Result<Vec<(String, Vec<u8>)>, String> {
             serde_json::to_vec(approvals).map_err(|_| "encode_error")?,
         ));
     }
+    // Host state has no delete. Clear every removed identity's prior key so
+    // later declarations cannot inherit approvals from a leftover value.
+    for identity in data["grant_keys"].as_array().into_iter().flatten() {
+        let identity = identity.as_str().ok_or("corrupt_store")?;
+        if !grants.contains_key(identity) {
+            out.push((keyed("attitudes-v2-grants:", identity), b"{}".to_vec()));
+        }
+    }
     access
         .as_object_mut()
         .ok_or("corrupt_store")?
@@ -1240,14 +1259,24 @@ fn shards(data: &Data) -> Result<Vec<(String, Vec<u8>)>, String> {
             serde_json::to_vec(&space_metadata(data, space)).map_err(|_| "encode_error")?,
         ));
     }
+    for space in data["meta_keys"].as_array().into_iter().flatten() {
+        let space = space.as_str().ok_or("corrupt_store")?;
+        if !meta_keys.contains(space) {
+            out.push((
+                keyed("attitudes-v2-meta:", space),
+                serde_json::to_vec(&json!({"role_enabled":{},"demo":null,"shared":null}))
+                    .map_err(|_| "encode_error")?,
+            ));
+        }
+    }
     let index = json!({"space_keys": spaces.keys().collect::<Vec<_>>(), "space_revisions": data["space_revisions"], "marker_epoch": data["marker_epoch"], "meta_keys":meta_keys});
-    out.push((
-        "attitudes-v2-access".to_string(),
-        serde_json::to_vec(&access).map_err(|_| "encode_error")?,
-    ));
     out.push((
         "attitudes-v2-index".to_string(),
         serde_json::to_vec(&index).map_err(|_| "encode_error")?,
+    ));
+    out.push((
+        "attitudes-v2-access".to_string(),
+        serde_json::to_vec(&access).map_err(|_| "encode_error")?,
     ));
     for (space, shard) in spaces {
         out.push((
@@ -1310,16 +1339,7 @@ fn save_with(data: &Data, put: &StateWriter<'_>) -> Result<(), String> {
     // committed role claim then remains stored until a later claim
     // write prunes it. Its dead turn stops blocking a taker at once; otherwise
     // its TTL bounds how long it blocks. Reject before staging any key.
-    if encoded
-        .iter()
-        .any(|(_, bytes)| bytes.len() > 4 * 1024 * 1024)
-    {
-        return Err("state_unavailable".into());
-    }
-    for (key, bytes) in encoded {
-        put(&key, &bytes)?;
-    }
-    Ok(())
+    stage_encoded(encoded, put)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -1459,8 +1479,8 @@ fn save_space_with(data: &Data, space: &str, put: &StateWriter<'_>) -> Result<()
             serde_json::to_vec(&space_metadata(data, space)).map_err(|_| "encode_error")?,
         ));
     }
-    // A local write does not change approvals. The grant key read by the
-    // caller remains in the same transaction snapshot for conflict checks.
+    // A local write does not change approvals. Every writer stages the access
+    // key, so a concurrent withdrawal conflicts and retries the grant check.
     for subject in array(data, "subjects")? {
         encoded.push((
             keyed("attitudes-v2-subject:", str_field(subject, "id")?),
@@ -1481,16 +1501,7 @@ fn save_space_with(data: &Data, space: &str, put: &StateWriter<'_>) -> Result<()
     if cfg!(target_arch = "wasm32") && !cfg!(test) {
         check_existing_subject_keys(data, &host_get)?;
     }
-    if encoded
-        .iter()
-        .any(|(_, bytes)| bytes.len() > 4 * 1024 * 1024)
-    {
-        return Err("state_unavailable".into());
-    }
-    for (key, bytes) in encoded {
-        put(&key, &bytes)?;
-    }
-    Ok(())
+    stage_encoded(encoded, put)
 }
 
 fn check_existing_subject_keys(data: &Data, get: &StateReader<'_>) -> Result<(), String> {
@@ -1506,9 +1517,13 @@ fn check_existing_subject_keys(data: &Data, get: &StateReader<'_>) -> Result<(),
     Ok(())
 }
 
-fn read_write_space_with(get: &StateReader<'_>, space: &str) -> Result<Data, String> {
+fn read_write_space_with(
+    get: &StateReader<'_>,
+    space: &str,
+    identity: &str,
+) -> Result<Data, String> {
     if let Some(index) = get("attitudes-v2-index")? {
-        let mut data = read_space_with(get, space)?;
+        let mut data = read_space_with(get, space, identity)?;
         if !data["grant_keys"].is_array() {
             // Earlier v2 homes still keep every approval in the shared key.
             // Migrate the full home on its first write so a local save cannot
@@ -1714,12 +1729,19 @@ fn declare_with(
     reads: Vec<String>,
     writes: Vec<String>,
 ) -> Result<(), String> {
-    let new_layout = get("attitudes-v2-access")?
-        .map(|bytes| decode_state(&bytes).map(|data| data["grant_keys"].is_array()))
-        .transpose()?
-        .unwrap_or(false);
+    let requested = access::checked_declaration(identity, reads.clone(), writes.clone())?;
+    let stored = get("attitudes-v2-access")?;
+    let new_layout = stored.as_ref().is_some_and(|bytes| {
+        serde_json::from_slice::<Data>(bytes).is_ok_and(|data| data["grant_keys"].is_array())
+    });
+    if new_layout {
+        let header = decode_state(stored.as_ref().ok_or("corrupt_store")?)?;
+        if header["declarations"][identity] == requested {
+            return Ok(());
+        }
+    }
     let mut data = if new_layout {
-        read_access_with_identity(get, identity)?
+        decoded_access_with_identity(stored.as_ref().ok_or("corrupt_store")?, get, identity)?
     } else {
         load_with(get)?
     };
@@ -1729,16 +1751,15 @@ fn declare_with(
         data.as_object_mut()
             .ok_or("corrupt_store")?
             .remove("approvals");
-        let bytes = serde_json::to_vec(&data).map_err(|_| "encode_error")?;
-        if bytes.len() > 4 * 1024 * 1024 {
-            return Err("state_unavailable".into());
-        }
-        put("attitudes-v2-access", &bytes)?;
+        let mut encoded = vec![(
+            "attitudes-v2-access".to_string(),
+            serde_json::to_vec(&data).map_err(|_| "encode_error")?,
+        )];
         if !approvals.is_null() {
             let bytes = serde_json::to_vec(&approvals).map_err(|_| "encode_error")?;
-            put(&keyed("attitudes-v2-grants:", identity), &bytes)?;
+            encoded.push((keyed("attitudes-v2-grants:", identity), bytes));
         }
-        Ok(())
+        stage_encoded(encoded, put)
     } else {
         save_with(&data, put)
     }
@@ -1902,16 +1923,10 @@ fn append_write_with(
     voice: &str,
     state_name: &str,
 ) -> Result<String, String> {
+    let mut data = read_write_space_with(get, space, identity)?;
+    access::require(&data, identity, space, &[kind.into()], true)?;
     access::require(
-        &read_access_with_identity(get, identity)?,
-        identity,
-        space,
-        &[kind.into()],
-        true,
-    )?;
-    let mut data = read_write_space_with(get, space)?;
-    access::require(
-        &read_access_with_identity(get, identity)?,
+        &data,
         identity,
         space,
         &[subject_kind(&data, space, subject)?],
@@ -1936,16 +1951,10 @@ fn retract_write_with(
     kind: &str,
     voice: &str,
 ) -> Result<(), String> {
+    let mut data = read_write_space_with(get, space, identity)?;
+    access::require(&data, identity, space, &[kind.into()], true)?;
     access::require(
-        &read_access_with_identity(get, identity)?,
-        identity,
-        space,
-        &[kind.into()],
-        true,
-    )?;
-    let mut data = read_write_space_with(get, space)?;
-    access::require(
-        &read_access_with_identity(get, identity)?,
+        &data,
         identity,
         space,
         &[subject_kind(&data, space, subject)?],
@@ -1973,14 +1982,8 @@ fn claim_write_with(
     ttl: u64,
     now: u64,
 ) -> Result<(), String> {
-    access::require(
-        &read_access_with_identity(get, identity)?,
-        identity,
-        space,
-        &[worklist.into()],
-        true,
-    )?;
-    let mut data = read_write_space_with(get, space)?;
+    let mut data = read_write_space_with(get, space, identity)?;
+    access::require(&data, identity, space, &[worklist.into()], true)?;
     let subject = array(&data, "subjects")?
         .iter()
         .find(|entry| entry["id"] == item)
@@ -1988,13 +1991,7 @@ fn claim_write_with(
     if subject["space"] != space {
         return Err("subject_missing".into());
     }
-    access::require(
-        &read_access_with_identity(get, identity)?,
-        identity,
-        space,
-        &[owned(subject, "kind")?],
-        false,
-    )?;
+    access::require(&data, identity, space, &[owned(subject, "kind")?], false)?;
     if array(&data, "claims")?
         .iter()
         .any(|c| c["space"] == space && c["item"] == item && claim_active(c, now))
@@ -2021,7 +2018,9 @@ async fn append(
     voice: String,
     state_name: &str,
 ) -> Result<String, String> {
-    authorize(&space, std::slice::from_ref(&kind), true)?;
+    if space.starts_with("shared:") {
+        authorize(&space, std::slice::from_ref(&kind), true)?;
+    }
     let voice = validate_voice(
         &caller::who(),
         &caller::identity(),
@@ -2454,7 +2453,7 @@ impl api::Guest for Mod {
             return Err("caller_not_mod".into());
         }
         let write = || {
-            let mut data = read_write_space_with(&host_get, &space)?;
+            let mut data = read_write_space_with(&host_get, &space, &caller::identity())?;
             let id = capability_replay(&mut data, &identity, &space, &name, &item, value.clone())?;
             save_write_space_with(&data, &space, &|key, bytes| {
                 state::put(key, bytes).map_err(|_| "state_unavailable".into())
@@ -2552,7 +2551,7 @@ impl api::Guest for Mod {
     ) -> Result<String, RoleFailure> {
         use RoleFailure::{Failed, Refused};
         let identity = caller::identity();
-        let load_local = || read_write_space_with(&host_get, &space);
+        let load_local = || read_write_space_with(&host_get, &space, &caller::identity());
         let save_local = |data: &Data| {
             save_write_space_with(data, &space, &|key, bytes| {
                 state::put(key, bytes).map_err(|_| "state_unavailable".into())
@@ -2680,7 +2679,7 @@ impl api::Guest for Mod {
         request: String,
     ) -> Result<String, String> {
         let write = || {
-            let mut data = read_write_space_with(&host_get, &space)?;
+            let mut data = read_write_space_with(&host_get, &space, &caller::identity())?;
             let id = relay(
                 &mut data,
                 &caller::identity(),
@@ -2709,7 +2708,7 @@ impl api::Guest for Mod {
         label: String,
     ) -> Result<String, String> {
         let write = || {
-            let mut data = read_write_space_with(&host_get, &space)?;
+            let mut data = read_write_space_with(&host_get, &space, &caller::identity())?;
             let id = relay_labelled(
                 &mut data,
                 &caller::identity(),
@@ -2764,7 +2763,6 @@ impl api::Guest for Mod {
             } else {
                 None
             };
-            authorize(&space, std::slice::from_ref(&kind), true)?;
             if title.len() > 1024 || body.len() > 8192 {
                 return Err("text_too_large".into());
             }
@@ -2775,7 +2773,14 @@ impl api::Guest for Mod {
             {
                 return Err("invalid_type".into());
             }
-            let mut data = read_write_space_with(&host_get, &space)?;
+            let mut data = read_write_space_with(&host_get, &space, &caller::identity())?;
+            access::require(
+                &data,
+                &caller::identity(),
+                &space,
+                std::slice::from_ref(&kind),
+                true,
+            )?;
             for reference in &refs {
                 if let Some(item) = array(&data, "subjects")?
                     .iter()
@@ -2784,7 +2789,13 @@ impl api::Guest for Mod {
                     if item["space"] != space {
                         return Err("reference_missing".into());
                     }
-                    authorize(&space, &[owned(item, "kind")?], false)?;
+                    access::require(
+                        &data,
+                        &caller::identity(),
+                        &space,
+                        &[owned(item, "kind")?],
+                        false,
+                    )?;
                 } else if space.starts_with("shared:") {
                     let item = get_subject(reference.clone())?.ok_or("reference_missing")?;
                     if item.space != space {
@@ -2850,7 +2861,9 @@ impl api::Guest for Mod {
         if space.starts_with("shared:") && voice != "self" {
             return Err("agent_voice_not_shared".into());
         }
-        authorize(&space, std::slice::from_ref(&kind), true)?;
+        if space.starts_with("shared:") {
+            authorize(&space, std::slice::from_ref(&kind), true)?;
+        }
         let write = || {
             retract_write_with(
                 &host_get,
@@ -2875,8 +2888,8 @@ impl api::Guest for Mod {
         if space.starts_with("shared:") {
             return shared_current(&space, &kinds, subjects.as_deref());
         }
-        authorize(&space, &kinds, false)?;
         let data = read_space(&space)?;
+        access::require(&data, &caller::identity(), &space, &kinds, false)?;
         if let Some(selected) = &subjects {
             for id in selected {
                 let subject = array(&data, "subjects")?
@@ -2886,7 +2899,13 @@ impl api::Guest for Mod {
                 if subject["space"] != space {
                     return Err("subject_missing".into());
                 }
-                authorize(&space, &[owned(subject, "kind")?], false)?;
+                access::require(
+                    &data,
+                    &caller::identity(),
+                    &space,
+                    &[owned(subject, "kind")?],
+                    false,
+                )?;
             }
         }
         let mut seen = std::collections::BTreeSet::new();
@@ -2955,8 +2974,8 @@ impl api::Guest for Mod {
     }
 
     async fn drafts(space: String) -> Result<Vec<api::Attitude>, String> {
-        authorize(&space, &[], false)?;
         let data = read_space(&space)?;
+        access::require(&data, &caller::identity(), &space, &[], false)?;
         array(&data, "logs")?
             .iter()
             .filter(|e| e["state"] == "draft" && visible(&data, &caller::identity(), &space, e))
@@ -2965,7 +2984,6 @@ impl api::Guest for Mod {
     }
 
     async fn claim(space: String, worklist: String, item: String, ttl: u64) -> Result<(), String> {
-        authorize(&space, std::slice::from_ref(&worklist), true)?;
         if !valid_claim_ttl(ttl) {
             return Err("invalid_ttl".into());
         }
@@ -2987,8 +3005,8 @@ impl api::Guest for Mod {
     }
 
     async fn claims(space: String) -> Result<Vec<api::ClaimRecord>, String> {
-        authorize(&space, &[], false)?;
         let data = read_space(&space)?;
+        access::require(&data, &caller::identity(), &space, &[], false)?;
         let now = now_ms()?;
         array(&data, "claims")?
             .iter()
@@ -3287,7 +3305,7 @@ impl owner::Guest for Mod {
             return Err("owner_only".into());
         }
         let write = || {
-            let mut data = read_write_space_with(&host_get, &space)?;
+            let mut data = read_write_space_with(&host_get, &space, &caller::identity())?;
             let logs = array(&data, "logs")?;
             let entry = logs
                 .iter()
@@ -3396,7 +3414,7 @@ impl owner::Guest for Mod {
             return Err("owner_only".into());
         }
         let write = || {
-            let mut data = read_write_space_with(&host_get, &space)?;
+            let mut data = read_write_space_with(&host_get, &space, &caller::identity())?;
             if data["demo_spaces"][&space] != true {
                 return Err("not_demo_space".into());
             }
@@ -3502,7 +3520,7 @@ impl owner::Guest for Mod {
             return Err("owner_only".into());
         }
         let write = || {
-            let mut data = read_write_space_with(&host_get, &space)?;
+            let mut data = read_write_space_with(&host_get, &space, &caller::identity())?;
             resolve_drafts(&mut data, &space, decisions.clone())?;
             save_write_space_with(&data, &space, &|key, bytes| {
                 state::put(key, bytes).map_err(|_| "state_unavailable".into())
@@ -6006,7 +6024,7 @@ mod tests {
         let asked = RefCell::new(Vec::new());
         let staged = RefCell::new(Vec::new());
         let get = recording(&store, &asked);
-        let mut local = read_write_space_with(&get, "a").unwrap();
+        let mut local = read_write_space_with(&get, "a", "").unwrap();
         local["next"] = json!(7);
         local["subjects"]
             .as_array_mut()
@@ -6163,6 +6181,7 @@ mod tests {
                         Ok(value)
                     },
                     "a",
+                    "",
                 )
                 .unwrap();
                 let seq = next(&mut data).unwrap();
@@ -6175,7 +6194,7 @@ mod tests {
                 .unwrap();
             }
             // Ensure the loop's results were retained, including all 30 rows.
-            seed = read_space_with(&|key| Ok(store.borrow().get(key).cloned()), "a").unwrap();
+            seed = read_space_with(&|key| Ok(store.borrow().get(key).cloned()), "a", "").unwrap();
             assert_eq!(array(&seed, "logs").unwrap().len(), 30);
             moved.get()
         }
@@ -6598,7 +6617,7 @@ mod tests {
         );
         let measure = |store: &BTreeMap<String, Vec<u8>>| {
             let asked = RefCell::new(Vec::new());
-            let _ = read_space_with(&recording(store, &asked), "a").unwrap();
+            let _ = read_space_with(&recording(store, &asked), "a", "").unwrap();
             let keys = asked.into_inner();
             let bytes = keys
                 .iter()
@@ -6631,104 +6650,100 @@ mod tests {
     }
 
     #[test]
-    fn s622_ac4_legacy_grants_migrate_atomically_with_sixteen_spaces() {
-        // F-SAF-1: the old access record stays authoritative until the whole
-        // replacement transaction commits; a failed stage grants nothing.
-        let mut data = two_spaces();
-        for n in 0..16 {
-            data["subjects"]
-                .as_array_mut()
-                .unwrap()
-                .push(json!({"id":format!("extra:{n}"),
-                "space":format!("extra-{n}"),"kind":"local/reader#item.x"}));
-        }
-        data["declarations"]["local/reader"] = json!({"reads":["local/reader#item.x"],"writes":[]});
-        data["approvals"]["local/reader"]["a"] =
-            json!({"reads":["local/reader#item.x"],"writes":[]});
-        data["roles"]["local/reader"]["rater"] = json!({"profile":"p"});
-        data["role_enabled"]["local/reader"]["a"]["rater"] = json!(true);
-        data["demo_spaces"]["a"] = json!(true);
-        data["shared_spaces"]["extra-0"] = json!({"title":"kept"});
-        data["claims"] = json!([{"space":"a","item":"x:1","holder":"local/reader"}]);
-        let mut old: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
-        let mut old_access = data.clone();
-        for field in ["subjects", "logs", "claims"] {
-            old_access[field] = json!([]);
-        }
-        old_access.as_object_mut().unwrap().remove("space_keys");
-        old_access
-            .as_object_mut()
-            .unwrap()
-            .remove("space_revisions");
-        old_access.as_object_mut().unwrap().remove("marker_epoch");
-        old_access.as_object_mut().unwrap().remove("grant_keys");
-        old.insert(
-            "attitudes-v2-access".into(),
-            serde_json::to_vec(&old_access).unwrap(),
-        );
-        old.retain(|key, _| {
-            !key.starts_with("attitudes-v2-grants:") && !key.starts_with("attitudes-v2-meta:")
-        });
-        let mut old_index = decode_state(&old["attitudes-v2-index"]).unwrap();
-        old_index.as_object_mut().unwrap().remove("meta_keys");
-        old.insert(
-            "attitudes-v2-index".into(),
-            serde_json::to_vec(&old_index).unwrap(),
-        );
-        let read = |store: &BTreeMap<String, Vec<u8>>| {
-            load_with(&|key| Ok(store.get(key).cloned())).unwrap()
-        };
-        assert_eq!(read(&old)["approvals"], data["approvals"]);
-        let staged = RefCell::new(old.clone());
-        let result = save_with(&read(&old), &|key, bytes| {
-            if key == "attitudes-v2-access" {
-                return Err("state_unavailable".into());
+    fn s622_ac4_origin_main_home_survives_every_migration_prefix() {
+        // F-SAF-1: tests/fixtures/s622/origin-main-home.json was written by
+        // origin/main 88c1b1c's save_with in a temporary unit test. It holds
+        // sixteen spaces, three identities, stated and draft logs, a claim,
+        // a role and its enablement, a demo flag and a shared-space record.
+        let encoded: BTreeMap<String, String> = serde_json::from_str(include_str!(
+            "../../tests/fixtures/s622/origin-main-home.json"
+        ))
+        .unwrap();
+        let old: BTreeMap<String, Vec<u8>> = encoded
+            .into_iter()
+            .map(|(key, value)| (key, value.into_bytes()))
+            .collect();
+        let expected = decode_state(&old["attitudes-v1"]).unwrap();
+        let semantic = |value: &Data| {
+            let mut value = value.clone();
+            for field in [
+                "space_keys",
+                "space_revisions",
+                "marker_epoch",
+                "meta_keys",
+                "grant_keys",
+            ] {
+                value.as_object_mut().unwrap().remove(field);
             }
-            staged.borrow_mut().insert(key.into(), bytes.to_vec());
-            Ok(())
-        });
-        assert!(result.is_err());
-        // Simulate the host voiding the uncommitted transaction.
-        assert_eq!(read(&old)["roles"], data["roles"]);
-        assert_eq!(read(&old)["claims"], data["claims"]);
+            for field in ["subjects", "logs", "claims"] {
+                value[field]
+                    .as_array_mut()
+                    .unwrap()
+                    .sort_by_key(|row| row["id"].as_str().unwrap_or("").to_string());
+            }
+            value
+        };
+        let read =
+            |store: &BTreeMap<String, Vec<u8>>| load_with(&|key| Ok(store.get(key).cloned()));
+        let before = read(&old).unwrap();
+        assert_eq!(semantic(&before), semantic(&expected));
+        let local =
+            read_write_space_with(&|key| Ok(old.get(key).cloned()), "s0", "local/a").unwrap();
         let migrated = RefCell::new(old.clone());
-        save_with(&read(&old), &|key, bytes| {
+        save_write_space_with(&local, "s0", &|key, bytes| {
             migrated.borrow_mut().insert(key.into(), bytes.to_vec());
             Ok(())
         })
         .unwrap();
-        assert_eq!(read(&migrated.borrow())["approvals"], data["approvals"]);
-        assert_eq!(read(&migrated.borrow())["claims"], data["claims"]);
-        assert_eq!(read(&migrated.borrow())["roles"], data["roles"]);
         assert_eq!(
-            read(&migrated.borrow())["role_enabled"],
-            data["role_enabled"]
+            semantic(&read(&migrated.borrow()).unwrap()),
+            semantic(&expected)
         );
-        assert_eq!(read(&migrated.borrow())["demo_spaces"], data["demo_spaces"]);
-        assert_eq!(
-            read(&migrated.borrow())["shared_spaces"],
-            data["shared_spaces"]
-        );
-        let local = read_write_space_with(&|key| Ok(old.get(key).cloned()), "a").unwrap();
-        assert_eq!(local["approvals"], data["approvals"]);
-        let local_migrated = RefCell::new(old.clone());
-        save_write_space_with(&local, "a", &|key, bytes| {
-            local_migrated
-                .borrow_mut()
-                .insert(key.into(), bytes.to_vec());
+        let staged = RefCell::new(Vec::<(String, Vec<u8>)>::new());
+        save_with(&before, &|key, bytes| {
+            staged.borrow_mut().push((key.into(), bytes.to_vec()));
             Ok(())
         })
         .unwrap();
-        assert_eq!(
-            read(&local_migrated.borrow())["approvals"],
-            data["approvals"]
+        let staged = staged.into_inner();
+        for prefix in 0..=staged.len() {
+            let mut partial = old.clone();
+            for (key, bytes) in staged.iter().take(prefix) {
+                partial.insert(key.clone(), bytes.clone());
+            }
+            assert_eq!(
+                semantic(&read(&partial).unwrap()),
+                semantic(&expected),
+                "prefix {prefix}"
+            );
+        }
+        let mut access_only = old.clone();
+        let new_access = staged
+            .iter()
+            .find(|(key, _)| key == "attitudes-v2-access")
+            .unwrap();
+        access_only.insert(new_access.0.clone(), new_access.1.clone());
+        assert!(matches!(read(&access_only), Err(ref error) if error == "corrupt_store"));
+        let mut missing_grant = migrated.into_inner();
+        missing_grant.remove(&keyed("attitudes-v2-grants:", "local/a"));
+        assert!(matches!(read(&missing_grant), Err(ref error) if error == "corrupt_store"));
+        let mut missing_meta = missing_grant.clone();
+        missing_meta.insert(
+            keyed("attitudes-v2-grants:", "local/a"),
+            staged
+                .iter()
+                .find(|(key, _)| key == &keyed("attitudes-v2-grants:", "local/a"))
+                .unwrap()
+                .1
+                .clone(),
         );
+        missing_meta.remove(&keyed("attitudes-v2-meta:", "s0"));
+        assert!(matches!(read(&missing_meta), Err(ref error) if error == "corrupt_store"));
     }
 
     #[test]
     fn s622_ac2_unchanged_declare_never_reads_or_writes_space_shards() {
-        // F-SAF-1: declaration work is the shared record and the caller's
-        // grants, independent of how many space shards the home has.
+        // F-SAF-1: an unchanged declaration reads the shared record only.
         let mut data = two_spaces();
         let kind = "local/reader#item.x";
         data["declarations"]["local/reader"] = json!({"reads":[kind],"writes":[]});
@@ -6762,9 +6777,8 @@ mod tests {
         let (many_reads, many_writes) = exercise(&many);
         assert_eq!(one_reads, many_reads);
         assert_eq!(one_writes, many_writes);
-        assert_eq!(one_writes.len(), 2);
-        assert!(one_writes.contains_key("attitudes-v2-access"));
-        assert!(one_writes.contains_key(&keyed("attitudes-v2-grants:", "local/reader")));
+        assert_eq!(one_reads, ["attitudes-v2-access".to_string()]);
+        assert!(one_writes.is_empty());
     }
 
     #[test]
@@ -6777,7 +6791,7 @@ mod tests {
         data["approvals"]["local/reader"]["a"] = json!({"reads":[kind],"writes":[]});
         let store: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
         let get = |key: &str| Ok(store.get(key).cloned());
-        let mut page_data = read_write_space_with(&get, "a").unwrap();
+        let mut page_data = read_write_space_with(&get, "a", "").unwrap();
         assert!(!access::can_read(&page_data, "local/reader", "a", kind));
         include_identity_grants(&mut page_data, &get, "local/reader").unwrap();
         assert!(access::can_read(&page_data, "local/reader", "a", kind));
@@ -6793,7 +6807,10 @@ mod tests {
         access::declare(&mut data, "local/b", vec![K.into()], vec![]).unwrap();
         access::approve(&mut data, "local/b", "a", vec![K.into()], vec![]).unwrap();
         let store = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
-        let put = |k: &str, b: &[u8]| { store.borrow_mut().insert(k.into(), b.to_vec()); Ok(()) };
+        let put = |k: &str, b: &[u8]| {
+            store.borrow_mut().insert(k.into(), b.to_vec());
+            Ok(())
+        };
         save_with(&data, &put).unwrap();
         let get = |k: &str| Ok(store.borrow().get(k).cloned());
         let mut d = load_with(&get).unwrap();
@@ -6802,9 +6819,15 @@ mod tests {
         save_with(&d, &put).unwrap();
         declare_with(&get, &put, "local/b", vec![K.into()], vec![]).unwrap();
         assert_eq!(
-            access::require(&read_access_with_identity(&get, "local/b").unwrap(),
-                "local/b", "a", &[K.into()], false),
-            Err("not_granted".into()));
+            access::require(
+                &read_access_with_identity(&get, "local/b").unwrap(),
+                "local/b",
+                "a",
+                &[K.into()],
+                false
+            ),
+            Err("not_granted".into())
+        );
     }
 
     #[test]
@@ -6818,17 +6841,299 @@ mod tests {
         data["roles"]["local/b"]["rater"] = json!({"profile":"p"});
         data["role_enabled"]["local/b"]["a"]["rater"] = json!(true);
         let store = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
-        let put = |k: &str, b: &[u8]| { store.borrow_mut().insert(k.into(), b.to_vec()); Ok(()) };
+        let put = |k: &str, b: &[u8]| {
+            store.borrow_mut().insert(k.into(), b.to_vec());
+            Ok(())
+        };
         save_with(&data, &put).unwrap();
         let get = |k: &str| Ok(store.borrow().get(k).cloned());
         let mut d = load_with(&get).unwrap();
-        d["approvals"]["local/b"].as_object_mut().unwrap().remove("a");
+        d["approvals"]["local/b"]
+            .as_object_mut()
+            .unwrap()
+            .remove("a");
         roles::withdraw(&mut d, "local/b", "a");
         save_with(&d, &put).unwrap();
         let mut d = load_with(&get).unwrap();
         access::approve(&mut d, "local/b", "a", vec![K.into()], vec![]).unwrap();
         save_with(&d, &put).unwrap();
-        assert_ne!(read_space_with(&get, "a").unwrap()["role_enabled"]["local/b"]["a"]["rater"], json!(true));
+        assert_ne!(
+            read_space_with(&get, "a", "").unwrap()["role_enabled"]["local/b"]["a"]["rater"],
+            json!(true)
+        );
+    }
+
+    #[test]
+    fn s622_r1_removed_then_approved_only_in_new_space() {
+        // F-SAF-1: the page and the caller agree after removal, redeclare,
+        // and a fresh approval for one of two formerly approved spaces.
+        const K: &str = "local/b#item.x";
+        let mut data = json!({"next":1,"subjects":[],"logs":[],"claims":[],
+            "declarations":{},"approvals":{}});
+        access::declare(&mut data, "local/b", vec![K.into()], vec![]).unwrap();
+        for space in ["a", "b"] {
+            access::approve(&mut data, "local/b", space, vec![K.into()], vec![]).unwrap();
+        }
+        let store = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
+        let put = |key: &str, bytes: &[u8]| {
+            store.borrow_mut().insert(key.into(), bytes.to_vec());
+            Ok(())
+        };
+        save_with(&data, &put).unwrap();
+        let get = |key: &str| Ok(store.borrow().get(key).cloned());
+        let mut removed = load_with(&get).unwrap();
+        access::remove(&mut removed, "local/b").unwrap();
+        roles::remove(&mut removed, "local/b");
+        save_with(&removed, &put).unwrap();
+        declare_with(&get, &put, "local/b", vec![K.into()], vec![]).unwrap();
+        let mut approved = load_with(&get).unwrap();
+        access::approve(&mut approved, "local/b", "b", vec![K.into()], vec![]).unwrap();
+        save_with(&approved, &put).unwrap();
+        let caller = read_access_with_identity(&get, "local/b").unwrap();
+        let page = load_with(&get).unwrap();
+        assert_eq!(caller["approvals"], page["approvals"]);
+        assert_eq!(
+            access::require(&caller, "local/b", "a", &[K.into()], false),
+            Err("not_granted".into())
+        );
+        assert_eq!(
+            access::require(&caller, "local/b", "b", &[K.into()], false),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn s622_r1_withdraw_then_approve_keeps_role_disabled() {
+        const K: &str = "local/b#item.x";
+        let mut data = json!({"next":1,"subjects":[],"logs":[],"claims":[],
+            "declarations":{},"approvals":{}});
+        access::declare(&mut data, "local/b", vec![K.into()], vec![]).unwrap();
+        access::approve(&mut data, "local/b", "a", vec![K.into()], vec![]).unwrap();
+        data["roles"]["local/b"]["rater"] = json!({"profile":"p"});
+        data["role_enabled"]["local/b"]["a"]["rater"] = json!(true);
+        let store = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
+        let put = |key: &str, bytes: &[u8]| {
+            store.borrow_mut().insert(key.into(), bytes.to_vec());
+            Ok(())
+        };
+        save_with(&data, &put).unwrap();
+        let get = |key: &str| Ok(store.borrow().get(key).cloned());
+        let mut withdrawn = load_with(&get).unwrap();
+        withdrawn["approvals"]["local/b"]
+            .as_object_mut()
+            .unwrap()
+            .remove("a");
+        roles::withdraw(&mut withdrawn, "local/b", "a");
+        save_with(&withdrawn, &put).unwrap();
+        let mut approved = load_with(&get).unwrap();
+        access::approve(&mut approved, "local/b", "a", vec![K.into()], vec![]).unwrap();
+        save_with(&approved, &put).unwrap();
+        let caller = read_space_with(&get, "a", "local/b").unwrap();
+        assert!(matches!(roles::enabled(&caller, "local/b", "a", "rater"),
+            Err(ref error) if error == "role_disabled"));
+        let mut enabled = load_with(&get).unwrap();
+        enabled["role_enabled"]["local/b"]["a"]["rater"] = json!(true);
+        save_with(&enabled, &put).unwrap();
+        roles::enabled(
+            &read_space_with(&get, "a", "local/b").unwrap(),
+            "local/b",
+            "a",
+            "rater",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn regress_s622_unchanged_declare_cost_independent_of_approved_spaces() {
+        // F-SAF-1: an unchanged proposal is free of per-space grant I/O.
+        let kind = "local/reader#item.x";
+        let home = |spaces: usize| {
+            let mut data = json!({"next":1,"subjects":[],"logs":[],"claims":[],
+                "declarations":{"local/reader":{"reads":[kind],"writes":[]}},"approvals":{}});
+            for n in 0..spaces {
+                data["subjects"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({"id":format!("{kind}:{n}"),"space":format!("s{n}"),"kind":kind}));
+                data["approvals"]["local/reader"][format!("s{n}")] =
+                    json!({"reads":[kind],"writes":[]});
+            }
+            shards(&data)
+                .unwrap()
+                .into_iter()
+                .collect::<BTreeMap<_, _>>()
+        };
+        let cost = |store: &BTreeMap<String, Vec<u8>>| {
+            let (read, written) = (RefCell::new(0usize), RefCell::new(0usize));
+            declare_with(
+                &|key| {
+                    let v = store.get(key).cloned();
+                    *read.borrow_mut() += v.as_ref().map_or(0, Vec::len);
+                    Ok(v)
+                },
+                &|_, bytes| {
+                    *written.borrow_mut() += bytes.len();
+                    Ok(())
+                },
+                "local/reader",
+                vec![kind.into()],
+                vec![],
+            )
+            .unwrap();
+            (read.into_inner(), written.into_inner())
+        };
+        assert_eq!(cost(&home(1)), cost(&home(16)));
+        assert_eq!(cost(&home(16)).1, 0);
+    }
+
+    #[test]
+    fn s622_r1_named_calls_count_one_and_sixteen_spaces() {
+        // V6 / F-SAF-1: get, current, subject, state and draft use identical
+        // key sets. Only the revision index grows with the home on writes.
+        const ITEM: &str = "local/a#item.x";
+        const SCORE: &str = "local/a#score.v";
+        let home = |spaces: usize| {
+            let mut data = json!({"next":500,"subjects":[],"logs":[],"claims":[],
+                "declarations":{},"approvals":{}});
+            for identity in ["local/a", "local/b", "local/c"] {
+                data["declarations"][identity] = json!({"reads":[ITEM, SCORE],
+                    "writes":if identity == "local/a" {vec![ITEM, SCORE]} else {vec![]}});
+            }
+            for n in 0..spaces {
+                let space = format!("s{n}");
+                for id in 0..2 {
+                    let subject = format!("{ITEM}:{n}:{id}");
+                    data["subjects"]
+                        .as_array_mut()
+                        .unwrap()
+                        .push(json!({"id":subject,
+                        "space":space,"kind":ITEM,"title":"Item","body":"", "refs":[],
+                        "origin":{"capability":"local/a","space":space}}));
+                    data["logs"]
+                        .as_array_mut()
+                        .unwrap()
+                        .push(json!({"id":format!("a:{n}:{id}"),
+                        "space":space,"subject":subject,"kind":SCORE,"state":"stated",
+                        "author":"self","voice":"agent:local/a","seq":id,
+                        "value":[1],"basis":"opinion","prov":{"capability":"local/a",
+                        "space":space,"source":"fixture"}}));
+                }
+                for identity in ["local/b", "local/c"] {
+                    data["approvals"][identity][&space] =
+                        json!({"reads":[ITEM, SCORE],"writes":[]});
+                }
+            }
+            data["approvals"]["local/a"]["s0"] =
+                json!({"reads":[ITEM, SCORE],"writes":[ITEM, SCORE]});
+            shards(&data)
+                .unwrap()
+                .into_iter()
+                .collect::<BTreeMap<_, _>>()
+        };
+        let measure = |store: &BTreeMap<String, Vec<u8>>, call: &str| {
+            let reads = RefCell::new(Vec::<(String, usize)>::new());
+            let writes = RefCell::new(Vec::<(String, usize)>::new());
+            let get = |key: &str| {
+                let value = store.get(key).cloned();
+                reads
+                    .borrow_mut()
+                    .push((key.into(), value.as_ref().map_or(0, Vec::len)));
+                Ok(value)
+            };
+            let put = |key: &str, bytes: &[u8]| {
+                writes.borrow_mut().push((key.into(), bytes.len()));
+                Ok(())
+            };
+            let subject = format!("{ITEM}:0:0");
+            match call {
+                "get" => {
+                    assert!(read_subject_with(&get, &subject).unwrap().is_some());
+                    access::require(
+                        &read_access_with_identity(&get, "local/a").unwrap(),
+                        "local/a",
+                        "s0",
+                        &[ITEM.into()],
+                        false,
+                    )
+                    .unwrap();
+                }
+                "current" => {
+                    let data = read_space_with(&get, "s0", "local/a").unwrap();
+                    access::require(&data, "local/a", "s0", &[SCORE.into()], false).unwrap();
+                    assert_eq!(
+                        array(&data, "logs")
+                            .unwrap()
+                            .iter()
+                            .filter(|row| visible(&data, "local/a", "s0", row))
+                            .count(),
+                        2
+                    );
+                }
+                "subject" => {
+                    let mut data = read_write_space_with(&get, "s0", "local/a").unwrap();
+                    access::require(&data, "local/a", "s0", &[ITEM.into()], true).unwrap();
+                    let id = format!("{ITEM}:{}", next(&mut data).unwrap());
+                    array_mut(&mut data, "subjects")
+                        .unwrap()
+                        .push(json!({"id":id,"space":"s0",
+                        "kind":ITEM,"title":"New","body":"", "refs":[],
+                        "origin":{"capability":"local/a","space":"s0"}}));
+                    save_write_space_with(&data, "s0", &put).unwrap();
+                }
+                "state" | "draft" => {
+                    let state = if call == "state" { "stated" } else { "draft" };
+                    append_write_with(
+                        &get,
+                        &put,
+                        "local/a",
+                        "s0",
+                        &subject,
+                        SCORE,
+                        &[2],
+                        "opinion",
+                        "test",
+                        "agent:local/a",
+                        state,
+                    )
+                    .unwrap();
+                }
+                _ => panic!("unknown case"),
+            }
+            (reads.into_inner(), writes.into_inner())
+        };
+        let small = home(1);
+        let large = home(16);
+        for call in ["get", "current", "subject", "state", "draft"] {
+            let (small_reads, small_writes) = measure(&small, call);
+            let (large_reads, large_writes) = measure(&large, call);
+            assert_eq!(
+                small_reads.iter().map(|(key, _)| key).collect::<Vec<_>>(),
+                large_reads.iter().map(|(key, _)| key).collect::<Vec<_>>(),
+                "{call} reads"
+            );
+            assert_eq!(
+                small_writes.iter().map(|(key, _)| key).collect::<Vec<_>>(),
+                large_writes.iter().map(|(key, _)| key).collect::<Vec<_>>(),
+                "{call} writes"
+            );
+            for key in [
+                "attitudes-v2-access",
+                &keyed("attitudes-v2-grants:", "local/a"),
+            ] {
+                assert_eq!(
+                    small_reads.iter().filter(|(name, _)| name == key).count(),
+                    1
+                );
+            }
+            for (small, large) in [(small_reads, large_reads), (small_writes, large_writes)] {
+                for ((key, bytes), (other, other_bytes)) in small.iter().zip(&large) {
+                    assert_eq!(key, other);
+                    if key != "attitudes-v2-index" {
+                        assert_eq!(bytes, other_bytes, "{call} {key}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -6836,7 +7141,7 @@ mod tests {
         let data = two_spaces();
         let store: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
         let asked = RefCell::new(Vec::new());
-        let read = read_space_with(&recording(&store, &asked), "a").unwrap();
+        let read = read_space_with(&recording(&store, &asked), "a", "").unwrap();
         assert_eq!(read["subjects"], json!([data["subjects"][0]]));
         assert_eq!(read["logs"], json!([]));
         assert_eq!(
@@ -6868,15 +7173,15 @@ mod tests {
             "b"
         );
         assert_eq!(
-            read_space_with(&get, "b").unwrap()["logs"],
+            read_space_with(&get, "b", "").unwrap()["logs"],
             json!([data["logs"][0]])
         );
         assert_eq!(
-            read_space_with(&get, "b").unwrap()["subjects"],
+            read_space_with(&get, "b", "").unwrap()["subjects"],
             json!([data["subjects"][1]])
         );
         assert_eq!(
-            read_space_with(&get, "b").unwrap()["claims"],
+            read_space_with(&get, "b", "").unwrap()["claims"],
             json!([data["claims"][0]])
         );
         assert!(asked.borrow().contains(&"attitudes-v1".to_string()));
@@ -6889,11 +7194,11 @@ mod tests {
             "b"
         );
         assert_eq!(
-            read_space_with(&get, "b").unwrap()["logs"],
+            read_space_with(&get, "b", "").unwrap()["logs"],
             json!([data["logs"][0]])
         );
         assert_eq!(
-            read_space_with(&get, "b").unwrap()["claims"],
+            read_space_with(&get, "b", "").unwrap()["claims"],
             json!([data["claims"][0]])
         );
         assert!(!asked.borrow().contains(&"attitudes-v1".to_string()));
@@ -6925,7 +7230,7 @@ mod tests {
                 "a"
             );
             assert_eq!(
-                read_space_with(&get, "a").unwrap()["subjects"]
+                read_space_with(&get, "a", "").unwrap()["subjects"]
                     .as_array()
                     .unwrap()
                     .len(),
@@ -6956,7 +7261,7 @@ mod tests {
             serde_json::to_vec(&data).unwrap(),
         )]);
         assert_eq!(
-            read_space_with(&|key| Ok(old.get(key).cloned()), &space).unwrap()["subjects"]
+            read_space_with(&|key| Ok(old.get(key).cloned()), &space, "").unwrap()["subjects"]
                 .as_array()
                 .unwrap()
                 .len(),
@@ -6965,7 +7270,7 @@ mod tests {
         let new: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
         assert!(new.keys().all(|key| key.len() <= 1024));
         assert_eq!(
-            read_space_with(&|key| Ok(new.get(key).cloned()), &space).unwrap()["subjects"]
+            read_space_with(&|key| Ok(new.get(key).cloned()), &space, "").unwrap()["subjects"]
                 .as_array()
                 .unwrap()
                 .len(),
@@ -6990,8 +7295,8 @@ mod tests {
             "subjects":[{"id":"x:1","space":long,"kind":"k"},{"id":"x:2","space":short,"kind":"k"}],
             "logs":[],"claims":[],"declarations":{},"approvals":{}});
         let store: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
-        let in_long = read_space_with(&|key| Ok(store.get(key).cloned()), &long).unwrap();
-        let in_short = read_space_with(&|key| Ok(store.get(key).cloned()), &short).unwrap();
+        let in_long = read_space_with(&|key| Ok(store.get(key).cloned()), &long, "").unwrap();
+        let in_short = read_space_with(&|key| Ok(store.get(key).cloned()), &short, "").unwrap();
         let mine = |read: &Data, space: &str| {
             read["subjects"]
                 .as_array()
@@ -7023,15 +7328,15 @@ mod tests {
             serde_json::to_vec(&wrong).unwrap(),
         );
         assert_eq!(
-            read_space_with(&|key| Ok(store.get(key).cloned()), "a").unwrap()["subjects"],
+            read_space_with(&|key| Ok(store.get(key).cloned()), "a", "").unwrap()["subjects"],
             json!([])
         );
         assert_eq!(
-            read_space_with(&|key| Ok(store.get(key).cloned()), "a").unwrap()["logs"],
+            read_space_with(&|key| Ok(store.get(key).cloned()), "a", "").unwrap()["logs"],
             json!([])
         );
         assert_eq!(
-            read_space_with(&|key| Ok(store.get(key).cloned()), "a").unwrap()["claims"],
+            read_space_with(&|key| Ok(store.get(key).cloned()), "a", "").unwrap()["claims"],
             json!([])
         );
     }
@@ -7060,7 +7365,10 @@ mod tests {
         let asked = RefCell::new(Vec::new());
         let get = recording(&store, &asked);
         assert_eq!(read_subject_with(&get, "x:9").unwrap(), None);
-        assert_eq!(read_space_with(&get, "c").unwrap()["subjects"], json!([]));
+        assert_eq!(
+            read_space_with(&get, "c", "").unwrap()["subjects"],
+            json!([])
+        );
         drop(get);
         assert!(!asked.into_inner().contains(&"attitudes-v1".to_string()));
     }
