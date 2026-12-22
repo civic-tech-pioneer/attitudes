@@ -6785,6 +6785,53 @@ mod tests {
     }
 
     #[test]
+    fn s622_removed_identity_redeclare_has_no_grant() {
+        const K: &str = "local/b#item.x";
+        let mut data = json!({"next":4,"subjects":[{"id":"x:1","space":"a","kind":K}],
+            "logs":[],"claims":[],"declarations":{},"approvals":{},
+            "space_keys":[],"space_revisions":{},"marker_epoch":"e"});
+        access::declare(&mut data, "local/b", vec![K.into()], vec![]).unwrap();
+        access::approve(&mut data, "local/b", "a", vec![K.into()], vec![]).unwrap();
+        let store = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
+        let put = |k: &str, b: &[u8]| { store.borrow_mut().insert(k.into(), b.to_vec()); Ok(()) };
+        save_with(&data, &put).unwrap();
+        let get = |k: &str| Ok(store.borrow().get(k).cloned());
+        let mut d = load_with(&get).unwrap();
+        access::remove(&mut d, "local/b").unwrap();
+        roles::remove(&mut d, "local/b");
+        save_with(&d, &put).unwrap();
+        declare_with(&get, &put, "local/b", vec![K.into()], vec![]).unwrap();
+        assert_eq!(
+            access::require(&read_access_with_identity(&get, "local/b").unwrap(),
+                "local/b", "a", &[K.into()], false),
+            Err("not_granted".into()));
+    }
+
+    #[test]
+    fn s622_withdrawn_role_setting_does_not_survive() {
+        const K: &str = "local/b#item.x";
+        let mut data = json!({"next":4,"subjects":[{"id":"x:1","space":"a","kind":K}],
+            "logs":[],"claims":[],"declarations":{},"approvals":{},
+            "space_keys":[],"space_revisions":{},"marker_epoch":"e"});
+        access::declare(&mut data, "local/b", vec![K.into()], vec![]).unwrap();
+        access::approve(&mut data, "local/b", "a", vec![K.into()], vec![]).unwrap();
+        data["roles"]["local/b"]["rater"] = json!({"profile":"p"});
+        data["role_enabled"]["local/b"]["a"]["rater"] = json!(true);
+        let store = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
+        let put = |k: &str, b: &[u8]| { store.borrow_mut().insert(k.into(), b.to_vec()); Ok(()) };
+        save_with(&data, &put).unwrap();
+        let get = |k: &str| Ok(store.borrow().get(k).cloned());
+        let mut d = load_with(&get).unwrap();
+        d["approvals"]["local/b"].as_object_mut().unwrap().remove("a");
+        roles::withdraw(&mut d, "local/b", "a");
+        save_with(&d, &put).unwrap();
+        let mut d = load_with(&get).unwrap();
+        access::approve(&mut d, "local/b", "a", vec![K.into()], vec![]).unwrap();
+        save_with(&d, &put).unwrap();
+        assert_ne!(read_space_with(&get, "a").unwrap()["role_enabled"]["local/b"]["a"]["rater"], json!(true));
+    }
+
+    #[test]
     fn s282_ac2_space_fetches_only_its_shard_and_access() {
         let data = two_spaces();
         let store: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
