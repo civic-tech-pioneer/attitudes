@@ -6,18 +6,6 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## Sketched
 
-### S608: the marker epoch comes from host randomness (undo of S601 A1.1)
-Upkeep (guard: closes a security limit the human accepted "until #904"). Sketched 2026-12-20 by Deputy Scissors. Builder Codex, reviewer Claude. No spec-check: it changes one store TECHNICAL paragraph and the accepted-risk line, no FUNCTIONAL text.
-Why now: watane v0.2.0-rc.3 (S603, watane#904) admits `wasi:random` 0.3 as base WASI. S601's marker epoch is derived from the clock and a sequence (store TECHNICAL, C1-SP marker), so a marker reveals when the index was made: accepted risk A1.1 against C1-SP's "must not infer the existence or activity of any other space", with the human's words "Accept until #904".
-
-Outcomes:
-1. A new v2 index (fresh home, migration, rebuild after a wipe) gets an epoch drawn from host randomness (`wasi:random`), not from the clock; two homes made in the same clock tick get different epochs, and no epoch varies with the time it was made (C1-SP, F-SAF-1).
-2. Every existing C1-SP behaviour holds: a marker from before the change still reads (or answers `reread-all` once), a rebuild still replaces the epoch, an undeclared caller still gets no spaces.
-3. attitudes builds and its gate runs against watane v0.2.0-rc.3 (`watane-dev` and host pin), and the accepted-risk line A1.1 in design TECHNICAL 10 is removed; store TECHNICAL's epoch paragraph says what the code does.
-
-Touches: attitudes `logic/` (store index epoch), `wit/deps/` or the WASI imports if needed, `.github/workflows/` (watane pin), `design/store/TECHNICAL.md`, `design/TECHNICAL.md` (10), `tests/`.
-Constraints: no WIT change to C1 or C1-SP; consumers (rating, ranking, deliberation, triage) need no change. If the release lacks something attitudes needs, BLOCKED with the evidence.
-
 ## Done
 
 ## Deputy decisions
@@ -56,11 +44,11 @@ Constraints: no WIT change to C1 or C1-SP; consumers (rating, ranking, deliberat
 - 2026-12-01 (Deputy Rock, rung 2, Door C, [D001](decisions/D001-fsaf1-declare-and-grant.md)): F-SAF-1 is enforced by a `declare` call in C1 bound to the host caller identity, approved per space by the participant on the attitudes page; kinds owned by full identity; `changed` carries no space or kind. Codex and Claude agreed blind. Undo: cheap until S236 merges, costly once consumers call `declare`.
 
 ## Human answers
+- 2026-12-22 (the human, to Deputy Paper, on S608 A1.1, asked "accept the S601 residual and merge?"): "Accept and merge". The residual stands as design/TECHNICAL.md 10 records it (homes indexed by S601's code keep a clock-derived epoch until a rebuild). Undo: a stored epoch-source field that triggers one redraw.
 
 - **2026-12-02 ~07:50 CET, the human (relayed by the sync session): D13 (a).** "I don't see why not." A capability's own page may replay its one-click demo into a space with no live attitudes (stamped recorded, own declared roles and kinds only, no session): relax attitudes TECHNICAL 10 for that case. Ledger: collective-stack P15 (with P14, the next attitudes slice); rating, ranking and deliberation drop the D13 known limit once it lands.
 
 ## Waiting on the human
-- S608 A1.1 residual (asked 2026-12-20 by Deputy Rock; holds S608's merge): homes whose v2 index was made by S601's code (merged 2026-12-19, about one day) keep a clock-derived marker epoch until a rebuild, so a declared reader of such a home can recover when its index was made (F-SAF-1, C1-SP). The epochs cannot be told apart from S608's random ones without a stored-shape change. Options: (a) accept the residual, recorded in TECHNICAL 10 (recommended: only homes indexed in that one day are affected, those are your own dev homes, and a rebuild clears it); (b) a follow-up slice adds an index version flag and redraws old epochs once.
 
 ## Friction
 
