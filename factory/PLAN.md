@@ -4,6 +4,22 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## In flight
 
+### S622: a call costs attitudes work for its own space, not for every space in the home (Initiative part: collective-stack / P35)
+Main line (story ST14). Sketched 2026-12-22 by Deputy Scissors. Builder Codex, reviewer Claude. The adversary runs: it changes how grants are stored and checked (design/TECHNICAL.md 10, Caller grants). No spec-check of its own: the deputy read store TECHNICAL 2 and the C1-SP section; outcome 5 is the spec edit.
+Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md. Part P35, verbatim: "a call that reads or writes in one space costs attitudes work in proportion to that space and the caller's own grants, not to every space the home holds; declaring kinds costs work in proportion to the declarations, not to every space (D28; C1 and C1-SP keep their shape; the C1-SP and per-identity, per-space enforcement rules hold)". Builds on P34 (done). Demand D28: "a call that reads or writes in one space costs attitudes work in proportion to that space and the caller's grants; declare in proportion to declarations (D24's second half, which the access record and declare still break)".
+Story and demo: Alice imports a 30-item backlog into triage on an app she has used for weeks (16 or more spaces), and it finishes about as fast as on a fresh app. The demo itself is P38, in triage, after this slice.
+Evidence (triage#161, S607 write-up): every authorized call reads the whole `attitudes-v2-access` record (3.1 KB fresh, 28.5 KB at 16 spaces, about 2,400 reads per import); every write rewrites it; `declare` loads every space's shard (4 ms fresh, 472 ms at 16 spaces). Line numbers there are for commit 5d0e9c0.
+
+Outcomes:
+1. With one space and with 16 or more populated spaces and several approved identities, the same `get`, `current`, `subject`, `state` and draft in one space read and write the same state keys and about the same bytes. A test counts keys and bytes, not time (V6, F-SAF-1).
+2. `declare` reads and writes no space shard, and an unchanged declaration costs the same at 1 and at 16 spaces (F-SAF-1).
+3. Grants hold exactly as before, per identity and per space: a declaration alone gives no access; an approval in one space gives none in another; a withdrawal holds from the next call; the Attitudes page lists the same grants (F-SAF-1). C1-SP answers and markers reveal only readable spaces.
+4. A home made by the current release opens with every subject, attitude, draft, role, declaration, grant and claim intact, and a migration that fails part way loses nothing and grants nothing. Tested from a stored state written by the current code, with 16 spaces.
+5. store TECHNICAL says which keys hold what and what each kind of call reads and writes; the Caller grants entry in design/TECHNICAL.md 10 still names the files that hold the check.
+
+- Touches: `logic/src/` (`access.rs`, `lib.rs`, `history.rs`, `roles.rs` as needed), `tests/`, `design/store/TECHNICAL.md`, `design/TECHNICAL.md` 10. No page change. No interface change: C1 and C1-SP keep their shape, and rating, ranking, deliberation and triage need no change.
+- Constraints: real people's homes hold this data, so the migration is part of the slice. If the per-space revision index or the sequence counter still grows with the number of spaces, measure it and say in the PR what remains, since P38 reads that. Owner calls that list everything (the page's grant list, rebuild) may still read everything. Leaves out per-subject log shards (store TECHNICAL, "Not designed yet") and the voice changes proposed in attitudes#231, which wait on the human: do not build toward them.
+
 ## Sketched
 
 ## Done
