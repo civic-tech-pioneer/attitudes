@@ -754,6 +754,51 @@ fn decode_state(bytes: &[u8]) -> Result<Data, String> {
     serde_json::from_slice(bytes).map_err(|_| "corrupt_store".into())
 }
 
+fn space_metadata(data: &Data, space: &str) -> Data {
+    let mut enabled = serde_json::Map::new();
+    if let Some(identities) = data["role_enabled"].as_object() {
+        for (identity, spaces) in identities {
+            if let Some(roles) = spaces.get(space) {
+                enabled.insert(identity.clone(), roles.clone());
+            }
+        }
+    }
+    json!({"role_enabled":enabled,"demo":data["demo_spaces"][space],
+        "shared":data["shared_spaces"][space]})
+}
+
+fn merge_space_metadata(data: &mut Data, space: &str, meta: &Data) -> Result<(), String> {
+    if let Some(enabled) = meta["role_enabled"].as_object() {
+        for (identity, roles) in enabled {
+            data["role_enabled"][identity][space] = roles.clone();
+        }
+    }
+    if !meta["demo"].is_null() {
+        data["demo_spaces"][space] = meta["demo"].clone();
+    }
+    if !meta["shared"].is_null() {
+        data["shared_spaces"][space] = meta["shared"].clone();
+    }
+    Ok(())
+}
+
+fn metadata_spaces(data: &Data) -> BTreeSet<String> {
+    let mut spaces = BTreeSet::new();
+    for field in ["demo_spaces", "shared_spaces"] {
+        if let Some(entries) = data[field].as_object() {
+            spaces.extend(entries.keys().cloned());
+        }
+    }
+    if let Some(identities) = data["role_enabled"].as_object() {
+        for entries in identities.values() {
+            if let Some(entries) = entries.as_object() {
+                spaces.extend(entries.keys().cloned());
+            }
+        }
+    }
+    spaces
+}
+
 type StateReader<'a> = dyn Fn(&str) -> Result<Option<Vec<u8>>, String> + 'a;
 type StateWriter<'a> = dyn Fn(&str, &[u8]) -> Result<(), String> + 'a;
 
@@ -772,9 +817,25 @@ fn load_with(get: &StateReader<'_>) -> Result<Data, String> {
             }
         }
         let index = decode_state(&index)?;
+        if let Some(spaces) = index["meta_keys"].as_array() {
+            let spaces: Vec<String> = spaces
+                .iter()
+                .map(|space| {
+                    space
+                        .as_str()
+                        .map(str::to_string)
+                        .ok_or("corrupt_store".into())
+                })
+                .collect::<Result<_, String>>()?;
+            for space in spaces {
+                let bytes = get(&keyed("attitudes-v2-meta:", &space))?.ok_or("corrupt_store")?;
+                merge_space_metadata(&mut data, &space, &decode_state(&bytes)?)?;
+            }
+        }
         data["space_keys"] = index["space_keys"].clone();
         data["space_revisions"] = index["space_revisions"].clone();
         data["marker_epoch"] = index["marker_epoch"].clone();
+        data["meta_keys"] = index["meta_keys"].clone();
         let spaces: Vec<String> = data["space_keys"]
             .as_array()
             .ok_or("corrupt_store")?
@@ -869,6 +930,19 @@ fn read_subject(id: &str) -> Result<Option<Data>, String> {
     read_subject_with(&host_get, id)
 }
 
+fn include_space_metadata(
+    data: &mut Data,
+    get: &StateReader<'_>,
+    space: &str,
+) -> Result<(), String> {
+    if data["grant_keys"].is_array()
+        && let Some(bytes) = get(&keyed("attitudes-v2-meta:", space))?
+    {
+        merge_space_metadata(data, space, &decode_state(&bytes)?)?;
+    }
+    Ok(())
+}
+
 fn read_space_with(get: &StateReader<'_>, space: &str) -> Result<Data, String> {
     let Some(bytes) = get(&keyed("attitudes-v2-space:", space))? else {
         if get("attitudes-v2-access")?.is_some() {
@@ -876,6 +950,7 @@ fn read_space_with(get: &StateReader<'_>, space: &str) -> Result<Data, String> {
             data["subjects"] = json!([]);
             data["logs"] = json!([]);
             data["claims"] = json!([]);
+            include_space_metadata(&mut data, get, space)?;
             return Ok(data);
         }
         let mut data = load_with(get)?;
@@ -889,6 +964,7 @@ fn read_space_with(get: &StateReader<'_>, space: &str) -> Result<Data, String> {
     for field in ["subjects", "logs", "claims"] {
         data[field] = shard[field].clone();
     }
+    include_space_metadata(&mut data, get, space)?;
     array_mut(&mut data, "subjects")?.retain(|subject| subject["space"] == space);
     array_mut(&mut data, "logs")?.retain(|entry| entry["space"] == space);
     array_mut(&mut data, "claims")?.retain(|claim| claim["space"] == space);
@@ -1104,6 +1180,9 @@ fn shards(data: &Data) -> Result<Vec<(String, Vec<u8>)>, String> {
         .as_object_mut()
         .ok_or("corrupt_store")?
         .remove("approvals");
+    for field in ["role_enabled", "demo_spaces", "shared_spaces"] {
+        access.as_object_mut().ok_or("corrupt_store")?.remove(field);
+    }
     let grants = data["approvals"].as_object().ok_or("corrupt_store")?;
     access["grant_keys"] = json!(grants.keys().collect::<Vec<_>>());
     for (identity, approvals) in grants {
@@ -1124,6 +1203,10 @@ fn shards(data: &Data) -> Result<Vec<(String, Vec<u8>)>, String> {
         .as_object_mut()
         .ok_or("corrupt_store")?
         .remove("marker_epoch");
+    access
+        .as_object_mut()
+        .ok_or("corrupt_store")?
+        .remove("meta_keys");
     let mut spaces: std::collections::BTreeMap<String, Data> = std::collections::BTreeMap::new();
     for subject in array(data, "subjects")? {
         let id = str_field(subject, "id")?;
@@ -1150,7 +1233,14 @@ fn shards(data: &Data) -> Result<Vec<(String, Vec<u8>)>, String> {
                 .push(entry.clone());
         }
     }
-    let index = json!({"space_keys": spaces.keys().collect::<Vec<_>>(), "space_revisions": data["space_revisions"], "marker_epoch": data["marker_epoch"]});
+    let meta_keys = metadata_spaces(data);
+    for space in &meta_keys {
+        out.push((
+            keyed("attitudes-v2-meta:", space),
+            serde_json::to_vec(&space_metadata(data, space)).map_err(|_| "encode_error")?,
+        ));
+    }
+    let index = json!({"space_keys": spaces.keys().collect::<Vec<_>>(), "space_revisions": data["space_revisions"], "marker_epoch": data["marker_epoch"], "meta_keys":meta_keys});
     out.push((
         "attitudes-v2-access".to_string(),
         serde_json::to_vec(&access).map_err(|_| "encode_error")?,
@@ -1301,6 +1391,9 @@ fn save_space_with(data: &Data, space: &str, put: &StateWriter<'_>) -> Result<()
         .as_object_mut()
         .ok_or("corrupt_store")?
         .remove("approvals");
+    for field in ["role_enabled", "demo_spaces", "shared_spaces"] {
+        access.as_object_mut().ok_or("corrupt_store")?.remove(field);
+    }
     let mut spaces: BTreeSet<String> = data["space_keys"]
         .as_array()
         .ok_or("corrupt_store")?
@@ -1325,7 +1418,25 @@ fn save_space_with(data: &Data, space: &str, put: &StateWriter<'_>) -> Result<()
         .as_object_mut()
         .ok_or("corrupt_store")?
         .remove("marker_epoch");
-    let mut index = json!({"space_keys": spaces, "space_revisions": data["space_revisions"], "marker_epoch": data["marker_epoch"]});
+    access
+        .as_object_mut()
+        .ok_or("corrupt_store")?
+        .remove("meta_keys");
+    let mut meta_keys: BTreeSet<String> = data["meta_keys"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|value| {
+            value
+                .as_str()
+                .map(str::to_string)
+                .ok_or("corrupt_store".into())
+        })
+        .collect::<Result<_, String>>()?;
+    if metadata_spaces(data).contains(space) {
+        meta_keys.insert(space.to_string());
+    }
+    let mut index = json!({"space_keys": spaces, "space_revisions": data["space_revisions"], "marker_epoch": data["marker_epoch"], "meta_keys":meta_keys});
     bump_space(&mut index, space)?;
     let shard = json!({"subjects":data["subjects"],"logs":data["logs"],"claims":data["claims"]});
     let mut encoded = vec![
@@ -1342,6 +1453,12 @@ fn save_space_with(data: &Data, space: &str, put: &StateWriter<'_>) -> Result<()
             serde_json::to_vec(&shard).map_err(|_| "encode_error")?,
         ),
     ];
+    if meta_keys.contains(space) {
+        encoded.push((
+            keyed("attitudes-v2-meta:", space),
+            serde_json::to_vec(&space_metadata(data, space)).map_err(|_| "encode_error")?,
+        ));
+    }
     // A local write does not change approvals. The grant key read by the
     // caller remains in the same transaction snapshot for conflict checks.
     for subject in array(data, "subjects")? {
@@ -1402,6 +1519,7 @@ fn read_write_space_with(get: &StateReader<'_>, space: &str) -> Result<Data, Str
         data["space_keys"] = index["space_keys"].clone();
         data["space_revisions"] = index["space_revisions"].clone();
         data["marker_epoch"] = index["marker_epoch"].clone();
+        data["meta_keys"] = index["meta_keys"].clone();
         Ok(data)
     } else {
         load_with(get)
@@ -6469,6 +6587,8 @@ mod tests {
         for n in 0..16 {
             data["approvals"]["local/other"][format!("extra-{n}")] =
                 json!({"reads":["local/reader#item.x"],"writes":[]});
+            data["role_enabled"]["local/other"][format!("extra-{n}")]["rater"] = json!(true);
+            data["demo_spaces"][format!("extra-{n}")] = json!(true);
         }
         let many: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
         assert_eq!(one["attitudes-v2-access"], many["attitudes-v2-access"]);
@@ -6476,6 +6596,17 @@ mod tests {
             one[&keyed("attitudes-v2-grants:", "local/reader")],
             many[&keyed("attitudes-v2-grants:", "local/reader")]
         );
+        let measure = |store: &BTreeMap<String, Vec<u8>>| {
+            let asked = RefCell::new(Vec::new());
+            let _ = read_space_with(&recording(store, &asked), "a").unwrap();
+            let keys = asked.into_inner();
+            let bytes = keys
+                .iter()
+                .map(|key| store.get(key).map_or(0, Vec::len))
+                .sum::<usize>();
+            (keys, bytes)
+        };
+        assert_eq!(measure(&one), measure(&many));
         let asked = RefCell::new(Vec::new());
         let access = read_access_with_identity(&recording(&many, &asked), "local/reader").unwrap();
         assert!(access::can_read(
@@ -6515,6 +6646,9 @@ mod tests {
         data["approvals"]["local/reader"]["a"] =
             json!({"reads":["local/reader#item.x"],"writes":[]});
         data["roles"]["local/reader"]["rater"] = json!({"profile":"p"});
+        data["role_enabled"]["local/reader"]["a"]["rater"] = json!(true);
+        data["demo_spaces"]["a"] = json!(true);
+        data["shared_spaces"]["extra-0"] = json!({"title":"kept"});
         data["claims"] = json!([{"space":"a","item":"x:1","holder":"local/reader"}]);
         let mut old: BTreeMap<_, _> = shards(&data).unwrap().into_iter().collect();
         let mut old_access = data.clone();
@@ -6532,7 +6666,15 @@ mod tests {
             "attitudes-v2-access".into(),
             serde_json::to_vec(&old_access).unwrap(),
         );
-        old.retain(|key, _| !key.starts_with("attitudes-v2-grants:"));
+        old.retain(|key, _| {
+            !key.starts_with("attitudes-v2-grants:") && !key.starts_with("attitudes-v2-meta:")
+        });
+        let mut old_index = decode_state(&old["attitudes-v2-index"]).unwrap();
+        old_index.as_object_mut().unwrap().remove("meta_keys");
+        old.insert(
+            "attitudes-v2-index".into(),
+            serde_json::to_vec(&old_index).unwrap(),
+        );
         let read = |store: &BTreeMap<String, Vec<u8>>| {
             load_with(&|key| Ok(store.get(key).cloned())).unwrap()
         };
@@ -6557,6 +6699,16 @@ mod tests {
         .unwrap();
         assert_eq!(read(&migrated.borrow())["approvals"], data["approvals"]);
         assert_eq!(read(&migrated.borrow())["claims"], data["claims"]);
+        assert_eq!(read(&migrated.borrow())["roles"], data["roles"]);
+        assert_eq!(
+            read(&migrated.borrow())["role_enabled"],
+            data["role_enabled"]
+        );
+        assert_eq!(read(&migrated.borrow())["demo_spaces"], data["demo_spaces"]);
+        assert_eq!(
+            read(&migrated.borrow())["shared_spaces"],
+            data["shared_spaces"]
+        );
         let local = read_write_space_with(&|key| Ok(old.get(key).cloned()), "a").unwrap();
         assert_eq!(local["approvals"], data["approvals"]);
         let local_migrated = RefCell::new(old.clone());
@@ -6644,7 +6796,8 @@ mod tests {
             asked.into_inner(),
             [
                 keyed("attitudes-v2-space:", "a"),
-                "attitudes-v2-access".to_string()
+                "attitudes-v2-access".to_string(),
+                keyed("attitudes-v2-meta:", "a")
             ]
         );
     }
@@ -6733,7 +6886,7 @@ mod tests {
             );
             drop(get);
             let keys = asked.into_inner();
-            assert_eq!(keys.len(), 3);
+            assert_eq!(keys.len(), 4);
             keys.iter()
                 .map(|key| store.get(key).map_or(0, Vec::len))
                 .sum::<usize>()
