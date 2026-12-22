@@ -380,6 +380,25 @@ def main():
             retry = mcp(preview, 'role-turn', {'space': SPACE, 'item': dropped_item})
             assert all(claim['item'] != dropped_item for claim in claims), (claims, retry)
             assert retry and not retry.startswith('error:'), retry  # S565 AC1 / F-WRK-4: retry must settle with a real result
+            # F3.1 / F-WRK-4: a grant lost while C5 waits, or absent on entry,
+            # is a refusal for both role-turn interfaces.
+            withdrawn_item = mcp(preview, 'role-item', {'space': SPACE})
+            page(preview, 'agent', 'script.hold', {'profile': CASSETTE['profile'], 'subject': subject})
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                turn = pool.submit(mcp, preview, 'role-turn-detailed', {'space': SPACE, 'item': withdrawn_item})
+                try:
+                    for _ in range(100):
+                        claims = page(preview, 'attitudes', 'api.claims', {'space': SPACE})
+                        if any(claim['item'] == withdrawn_item for claim in claims):
+                            break
+                        time.sleep(0.05)
+                    assert any(claim['item'] == withdrawn_item for claim in claims), claims
+                    page(preview, 'attitudes', 'owner.withdraw', {'space': SPACE, 'identity': IDENTITY})
+                finally:
+                    page(preview, 'agent', 'script.release', {'profile': CASSETTE['profile'], 'subject': subject})
+                assert turn.result(timeout=20) == 'error:refused'
+            assert mcp(preview, 'role-turn', {'space': SPACE, 'item': withdrawn_item}) == 'error:refused'
+            assert mcp(preview, 'role-turn-detailed', {'space': SPACE, 'item': withdrawn_item}) == 'error:refused'
             print('role mock: recorded cassette and one-call C5 turn passed')
         finally:
             if preview is not None:
