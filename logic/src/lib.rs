@@ -6741,6 +6741,57 @@ mod tests {
         assert!(matches!(read(&missing_meta), Err(ref error) if error == "corrupt_store"));
     }
 
+    fn s622_fixture_store() -> BTreeMap<String, Vec<u8>> {
+        let encoded: BTreeMap<String, String> =
+            serde_json::from_str(s622_fixture::ORIGIN_MAIN_HOME).unwrap();
+        encoded.into_iter().map(|(k, v)| (k, v.into_bytes())).collect()
+    }
+
+    fn s622_staged(old: &BTreeMap<String, Vec<u8>>) -> Vec<(String, Vec<u8>)> {
+        let before = load_with(&|key| Ok(old.get(key).cloned())).unwrap();
+        let staged = RefCell::new(Vec::new());
+        save_with(&before, &|key, bytes| { staged.borrow_mut().push((key.into(), bytes.to_vec())); Ok(()) }).unwrap();
+        staged.into_inner()
+    }
+
+    #[test]
+    fn s622_r2_new_access_with_old_index_is_corrupt_for_local_write() {
+        let old = s622_fixture_store();
+        let mut partial = old.clone();
+        for (key, bytes) in s622_staged(&old) {
+            if key != "attitudes-v2-index" { partial.insert(key, bytes); }
+        }
+        let read = read_write_space_with(&|key| Ok(partial.get(key).cloned()), "s0", "local/a");
+        assert!(matches!(read, Err(ref e) if e == "corrupt_store"), "{:?}", read.map(|_| ()));
+    }
+
+    #[test]
+    fn adv_s622_failed_migration_meta_revives_role() {
+        const K: &str = "local/b#item.x";
+        let mut data = json!({"next":4,"subjects":[{"id":"x:1","space":"a","kind":K}],
+            "logs":[],"claims":[],"declarations":{},"approvals":{}});
+        access::declare(&mut data, "local/b", vec![K.into()], vec![]).unwrap();
+        access::approve(&mut data, "local/b", "a", vec![K.into()], vec![]).unwrap();
+        data["roles"]["local/b"]["rater"] = json!({"profile":"p"});
+        data["role_enabled"]["local/b"]["a"]["rater"] = json!(true);
+        let store = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
+        let put = |k: &str, b: &[u8]| { store.borrow_mut().insert(k.into(), b.to_vec()); Ok(()) };
+        let get = |k: &str| Ok(store.borrow().get(k).cloned());
+        store.borrow_mut().insert("attitudes-v1".into(), serde_json::to_vec(&data).unwrap());
+        let meta = keyed("attitudes-v2-meta:", "a");
+        let only_meta = |k: &str, b: &[u8]| if k == meta { put(k, b) } else { Ok(()) };
+        save_with(&load_with(&get).unwrap(), &only_meta).unwrap();
+        let mut d = load_with(&get).unwrap();
+        d["approvals"]["local/b"].as_object_mut().unwrap().remove("a");
+        roles::withdraw(&mut d, "local/b", "a");
+        save_with(&d, &put).unwrap();
+        let mut d = load_with(&get).unwrap();
+        access::approve(&mut d, "local/b", "a", vec![K.into()], vec![]).unwrap();
+        save_with(&d, &put).unwrap();
+        assert_ne!(load_with(&get).unwrap()["role_enabled"]["local/b"]["a"]["rater"], json!(true));
+        assert_ne!(read_space_with(&get, "a", "local/b").unwrap()["role_enabled"]["local/b"]["a"]["rater"], json!(true));
+    }
+
     #[test]
     fn s622_ac2_unchanged_declare_never_reads_or_writes_space_shards() {
         // F-SAF-1: an unchanged declaration reads the shared record only.
