@@ -5,6 +5,8 @@ wit_bindgen::generate!({ path: "../wit", world: "attitudes", generate_all });
 mod access;
 mod history;
 mod roles;
+#[cfg(test)]
+mod s622_fixture;
 mod sharing;
 
 use api::RoleFailureDetailed as RoleFailure;
@@ -6651,14 +6653,12 @@ mod tests {
 
     #[test]
     fn s622_ac4_origin_main_home_survives_every_migration_prefix() {
-        // F-SAF-1: tests/fixtures/s622/origin-main-home.json was written by
+        // F-SAF-1: s622_fixture::ORIGIN_MAIN_HOME was written by
         // origin/main 88c1b1c's save_with in a temporary unit test. It holds
         // sixteen spaces, three identities, stated and draft logs, a claim,
         // a role and its enablement, a demo flag and a shared-space record.
-        let encoded: BTreeMap<String, String> = serde_json::from_str(include_str!(
-            "../../tests/fixtures/s622/origin-main-home.json"
-        ))
-        .unwrap();
+        let encoded: BTreeMap<String, String> =
+            serde_json::from_str(s622_fixture::ORIGIN_MAIN_HOME).unwrap();
         let old: BTreeMap<String, Vec<u8>> = encoded
             .into_iter()
             .map(|(key, value)| (key, value.into_bytes()))
