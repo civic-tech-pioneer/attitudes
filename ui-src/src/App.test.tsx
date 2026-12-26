@@ -126,6 +126,24 @@ test('F-ATT-2 F-APP-4 s329_ac1_ac2 opens a linked own attitude and retracts it',
   history.replaceState(null, '', '/');
 });
 
+test('s626 statement rows keep role, profile and judge apart', async () => {
+  const row = (id: string, voice: string) => ({ id, space: 'default', subject: 'x:1', kind: 'local/delib#rating.score', author: 'self', voice, basis: 'assessment', value: [8], seq: 1, state: 'stated', prov: { capability: 'local/delib', space: 'default', source: 'role' } });
+  window.watane = { call: async (name: string) => {
+    if (name === 'owner.access') return { ok: [{ identity: 'local/delib', 'declared-reads': ['local/delib#rating.score'], 'declared-writes': [], 'approved-reads': ['local/delib#rating.score'], 'approved-writes': [] }] };
+    if (name === 'api.current') return { ok: [row('a:1', 'agent:local/delib/rater/careful'), row('a:2', 'agent:local/delib/rater/quick'), row('a:3', 'agent:local/delib/rater/careful/judge/jev'), row('a:4', 'agent:local/delib/rater/careful/judge/kim')] };
+    if (name === 'api.attributions') return { ok: [] };
+    if (name === 'api.get') return { ok: { title: 'T' } };
+    return { ok: [] };
+  }, on: () => {} } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.querySelectorAll('.attitude-list .author-line').length).toBe(4));
+  const lines = Array.from(host.querySelectorAll('.attitude-list .author-line'), node => node.textContent);
+  expect(new Set(lines).size).toBe(4);
+  expect(lines.join('\n')).toContain('careful/judge/jev');
+  dispose();
+});
+
 test('ac2 owner review uses kit while actions stay bound to the loaded space', async () => {
   const calls: { name: string; args: unknown }[] = [];
   window.watane = {
