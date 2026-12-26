@@ -51,6 +51,31 @@
       }
     },
     {
+      "call": "owner.self-state-access",
+      "args": {"space": "demo"},
+      "returns": {"ok": []}
+    },
+    {
+      "call": "owner.allow-self-state",
+      "args": {"space": "demo", "identity": "local/rating"},
+      "returns": {"err": "not_granted"}
+    },
+    {
+      "call": "api.state-as",
+      "args": {"space": "demo", "subject": "x:1", "kind": "local/rating#rating.score", "value": [1], "basis": "opinion", "prov": {"source": "direct"}, "voice": "self", "named-mod": null},
+      "returns": {"err": "invalid_voice"}
+    },
+    {
+      "call": "api.retract-as",
+      "args": {"space": "demo", "subject": "x:1", "kind": "local/rating#rating.score", "voice": "agent", "named-mod": null},
+      "returns": {"err": "invalid_voice"}
+    },
+    {
+      "call": "api.attributions",
+      "args": {"space": "demo", "ids": []},
+      "returns": {"ok": []}
+    },
+    {
       "call": "owner.approve",
       "args": {
         "space": "demo",

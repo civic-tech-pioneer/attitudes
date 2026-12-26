@@ -112,8 +112,33 @@ pub fn approve(
     reads.dedup();
     writes.sort();
     writes.dedup();
-    data["approvals"][identity][space] = json!({"reads": reads, "writes": writes});
+    let self_state = !writes.is_empty();
+    data["approvals"][identity][space] =
+        json!({"reads": reads, "writes": writes, "self_state": self_state});
     Ok(())
+}
+
+pub fn allow_self_state(data: &mut Value, identity: &str, space: &str) -> Result<(), String> {
+    let approval = &mut data["approvals"][identity][space];
+    if list(&approval["writes"]).ok_or("not_granted")?.is_empty() {
+        return Err("not_granted".into());
+    }
+    approval["self_state"] = json!(true);
+    Ok(())
+}
+
+pub fn require_self_state(
+    data: &Value,
+    identity: &str,
+    space: &str,
+    kind: &str,
+) -> Result<(), String> {
+    require(data, identity, space, &[kind.to_string()], true)?;
+    if data["approvals"][identity][space]["self_state"] == true {
+        Ok(())
+    } else {
+        Err("not_granted".into())
+    }
 }
 
 pub fn require(
@@ -324,6 +349,35 @@ mod tests {
         );
         data["approvals"]["alice/rating"] = json!({});
         assert!(require(&data, "alice/rating", "s", &[RATING.into()], true).is_err());
+    }
+
+    #[test]
+    fn s626_ac4_old_grant_requires_new_self_state_consent() {
+        // F-AGT-6 / F-SAF-1: the previous release stored only reads and writes.
+        let mut data = data();
+        declare(&mut data, "alice/rating", vec![], vec![RATING.into()]).unwrap();
+        data["approvals"]["alice/rating"]["s"] = json!({"reads": [], "writes": [RATING]});
+        assert_eq!(
+            require(&data, "alice/rating", "s", &[RATING.into()], true),
+            Ok(())
+        );
+        assert_eq!(
+            require_self_state(&data, "alice/rating", "s", RATING),
+            Err("not_granted".into())
+        );
+        allow_self_state(&mut data, "alice/rating", "s").unwrap();
+        assert_eq!(
+            require_self_state(&data, "alice/rating", "s", RATING),
+            Ok(())
+        );
+        data["approvals"]["alice/rating"]
+            .as_object_mut()
+            .unwrap()
+            .remove("s");
+        assert_eq!(
+            require_self_state(&data, "alice/rating", "s", RATING),
+            Err("not_granted".into())
+        );
     }
 
     #[test]

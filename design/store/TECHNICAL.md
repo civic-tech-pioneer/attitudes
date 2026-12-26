@@ -33,7 +33,7 @@ Realises: F-ATT-1, F-ATT-2, F-ATT-3, F-ATT-5, F-AGT-1
 | Field | Meaning |
 |---|---|
 | `author` | participant key behind the attitude: `self` in a local space; the member's public key in a shared space (8.5) |
-| `voice` | `self` for the attitudes page, `agent:<full capability mod identity>` for a direct capability call, `agent:<identity>/<role>/<profile>` for a role, or `agent:<identity>/<role>/<profile>/judge/<label>` for a labelled relay (section 5); external agents call the capability's interface |
+| `voice` | `self` for a page statement or an expressly allowed direct mod statement, `agent:<full capability mod identity>` for a direct capability call, `agent:<caller identity>/for:<named mod identity>` when that caller names another mod, `agent:<identity>/<role>/<profile>` for a role, or `agent:<identity>/<role>/<profile>/judge/<label>` for a labelled relay (section 5); external agents call the capability's interface |
 | `subject` | a subject id |
 | `kind` | canonical `<full caller identity>#<capability>.<name>`; the latter part is its presentation. The full identity owns a kind it declares for writing, so two publishers with the same slug keep distinct kinds |
 | `value` | CBOR, at most 4 KiB, validated by the kind's capability; numbers are integers (per-mille, milli-points) so every home computes the same |
@@ -47,6 +47,7 @@ The subject origin is stamped with the authenticated caller identity and actual 
 A voice is parsed by segments: `<identity>` has exactly one `/` (`<publisher-or-local>/<mod>`), `<role>` and `<profile>` are declared slugs (1–64 bytes, ASCII alphanumeric first, then ASCII alphanumeric, `_`, `-` or `.`), and `<label>` uses the judge-label grammar in section 5. Thus a role is the segment after the identity's two segments, even when a judge label follows.
 
 Current attitude = the newest `stated` per (author, voice, subject, kind). A labelled relay has its own voice, so statements by separate judges on one subject and kind remain current independently; a lens may weigh or exclude (weight 0) each voice independently.
+Direct agent statements for two named mods likewise have separate voices. A direct self statement uses the same `self` voice as the page: the newest replaces the earlier one. The log also stores `named_mod` separately; C1 `api.attributions(space, ids)` returns each readable log entry's id, authenticated `prov.capability` as `stated-by`, and its optional unchecked `named-mod`. Existing C1 attitude records and calls keep their shapes.
 Each author's log is totally ordered, so there is no merge rule and no
 conflict: disagreement between authors is the data.
 
@@ -393,6 +394,7 @@ subscriber read paired with the bare `changes.changed()` event.
   exactly the declared read and write kinds the card shows, in the loaded
   space; the per-kind boxes and "Approve selected" remain for a partial grant.
   Nothing is approved before the click.
+  A newly approved nonempty write set also grants direct self statements in that space, after the card explains that power. A stored approval without `self_state: true` retains its existing read, agent statement and draft rights but cannot state or retract as `self`. `owner.self-state-access(space)` lists upgraded identities; `owner.allow-self-state(space, identity)` upgrades an existing nonempty write grant on the page. Withdrawal removes both permissions. This flag lives in the same per-identity grant shard and is checked on every self write attempt, including retry.
 - `subject(space, type, title, body, refs) -> id`, `get(id)`; `state(space,
   subject, kind, value, basis, prov, voice)`, `draft(space, subject, kind,
   value, basis, prov, voice)`, `retract(space, subject,
@@ -429,11 +431,9 @@ subscriber read paired with the bare `changes.changed()` event.
 - `basis` is stored as `opinion` or `assessment` and returned by `current`
   and `drafts`. A person's attitude defaults to `opinion` only when the page
   states it; capability and agent calls specify a basis explicitly.
+- `api.state-as` and `api.retract-as` are additive direct mod calls for local spaces. `voice` is the choice `self` or `agent`, not an arbitrary voice string; `named-mod?` is an optional full mod identity, recorded as the caller's unchecked claim. The host caller always stamps `prov.capability`. Self requires the separate `self_state` grant above. Both calls refuse shared spaces before writing, even for `self`. An agent call without a named mod uses `agent:<caller identity>`; one with a named mod uses `agent:<caller identity>/for:<named mod identity>`, which cannot become a role or another caller's voice. Both still require the kind write and subject kind read grants. The old `api.state`, `api.retract` and `api.draft` keep their signatures and behavior.
 - Attitudes derives voice from the authenticated host caller identity and
-  rejects a mismatched voice argument. Only the attitudes page may state or
-  retract as `self` (the host caller identity names only the immediate caller, so a
-  call from another mod cannot show that the participant made it), except
-  `sharing.share`, whose statements the person signs in the app (Q6, 8.6). A direct mod call uses `agent:<full mod identity>`;
+  rejects a mismatched voice argument on the old calls. A direct mod call uses `agent:<full mod identity>`;
   a declared role uses `agent:<identity>/<role>/<profile>`, and `relay-role-labelled` extends that role voice with `/judge/<label>`. The authenticated caller still supplies `<identity>`. MCP agents reach a capability through its tools; C1 sees the
   capability's authenticated mod identity. The capability may state in its
   mod voice or draft for the participant, whose confirmation happens on the page.

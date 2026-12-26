@@ -1,4 +1,4 @@
-"""S608 AC1/AC2: attitudes pins watane v0.2.0-rc.3 exactly (F-SAF-1)."""
+"""S626 AC2: attitudes pins watane v0.2.0 exactly (F-SAF-1)."""
 import os
 import re
 import subprocess
@@ -6,8 +6,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.2.0-rc.3"
-SHA256 = "6625183e8d7140c969f2e4230b629800149621121528a66e21dac4fe74545c43"
+VERSION = "0.2.0"
+SHA256 = "4c96781a9c88bc3dfa56696dcef1fea3f3130f13dde118fee3573a761cbb9d68"
 
 # AC1: the CI workflow downloads that release and checks its archive digest.
 workflow = (ROOT / ".github/workflows/factory-ci.yml").read_text()
