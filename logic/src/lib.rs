@@ -1952,11 +1952,47 @@ fn validate_voice(who: &str, identity: &str, voice: &str, draft: bool) -> Result
     }
 }
 
+fn direct_voice(
+    who: &str,
+    identity: &str,
+    choice: &str,
+    named_mod: Option<&str>,
+) -> Result<String, String> {
+    if !who
+        .strip_prefix("mod:")
+        .is_some_and(|local| !local.is_empty())
+        || !identity
+            .split_once('/')
+            .is_some_and(|(a, b)| !a.is_empty() && !b.is_empty())
+    {
+        return Err("invalid_voice".into());
+    }
+    if let Some(name) = named_mod
+        && (name.len() > 256
+            || !name
+                .split_once('/')
+                .is_some_and(|(a, b)| !a.is_empty() && !b.is_empty() && !b.contains('/'))
+            || name
+                .chars()
+                .any(|ch| ch.is_control() || access::format_character(ch)))
+    {
+        return Err("invalid_named_mod".into());
+    }
+    match choice {
+        "self" => Ok("self".into()),
+        "agent" => Ok(named_mod.map_or_else(
+            || format!("agent:{identity}"),
+            |name| format!("agent:{identity}/for:{name}"),
+        )),
+        _ => Err("invalid_voice".into()),
+    }
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "C1 append fields and injected state seams"
 )]
-fn append_write_with(
+fn append_as_write_with(
     get: &StateReader<'_>,
     put: &StateWriter<'_>,
     identity: &str,
@@ -1968,8 +2004,12 @@ fn append_write_with(
     source: &str,
     voice: &str,
     state_name: &str,
+    named_mod: Option<&str>,
 ) -> Result<String, String> {
     let mut data = read_write_space_checked_with(get, space, identity, &[kind.into()], true, None)?;
+    if state_name == "stated" && voice == "self" && identity != "page" {
+        access::require_self_state(&data, identity, space, kind)?;
+    }
     if basis != "opinion" && basis != "assessment" {
         return Err("invalid_basis".into());
     }
@@ -1989,12 +2029,67 @@ fn append_write_with(
     )?;
     let seq = next(&mut data)?;
     let id = format!("a:{seq}");
-    array_mut(&mut data, "logs")?.push(json!({"id": id, "space": space, "author": "self",
+    array_mut(&mut data, "logs")?.push(
+        json!({"id": id, "space": space, "author": "self", "named_mod": named_mod,
         "voice": voice, "subject": subject, "kind": kind, "value": value, "basis": basis,
         "prov": {"capability": identity, "space": space, "source": source},
-        "seq": seq, "state": state_name}));
+        "seq": seq, "state": state_name}),
+    );
     save_write_space_with(&data, space, put)?;
     Ok(id)
+}
+
+#[expect(clippy::too_many_arguments, reason = "Existing C1 internal test seam")]
+fn append_write_with(
+    get: &StateReader<'_>,
+    put: &StateWriter<'_>,
+    identity: &str,
+    space: &str,
+    subject: &str,
+    kind: &str,
+    value: &[u8],
+    basis: &str,
+    source: &str,
+    voice: &str,
+    state_name: &str,
+) -> Result<String, String> {
+    append_as_write_with(
+        get, put, identity, space, subject, kind, value, basis, source, voice, state_name, None,
+    )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "C1 retraction fields and injected state seams"
+)]
+fn retract_as_write_with(
+    get: &StateReader<'_>,
+    put: &StateWriter<'_>,
+    identity: &str,
+    space: &str,
+    subject: &str,
+    kind: &str,
+    voice: &str,
+    named_mod: Option<&str>,
+) -> Result<(), String> {
+    let mut data = read_write_space_checked_with(get, space, identity, &[kind.into()], true, None)?;
+    if voice == "self" && identity != "page" {
+        access::require_self_state(&data, identity, space, kind)?;
+    }
+    access::require(&data, identity, space, &[kind.into()], true)?;
+    access::require(
+        &data,
+        identity,
+        space,
+        &[subject_kind(&data, space, subject)?],
+        false,
+    )?;
+    let seq = next(&mut data)?;
+    array_mut(&mut data, "logs")?.push(json!({"id": format!("a:{seq}"), "space": space,
+        "subject": subject, "kind": kind, "voice": voice, "author": "self", "named_mod": named_mod,
+        "seq": seq, "state": "retracted", "value": [],
+        "prov": {"capability": identity, "space": space, "source": "retraction"}}));
+    save_write_space_with(&data, space, put)
 }
 
 fn retract_write_with(
@@ -2006,21 +2101,7 @@ fn retract_write_with(
     kind: &str,
     voice: &str,
 ) -> Result<(), String> {
-    let mut data = read_write_space_checked_with(get, space, identity, &[kind.into()], true, None)?;
-    access::require(&data, identity, space, &[kind.into()], true)?;
-    access::require(
-        &data,
-        identity,
-        space,
-        &[subject_kind(&data, space, subject)?],
-        false,
-    )?;
-    let seq = next(&mut data)?;
-    array_mut(&mut data, "logs")?.push(json!({"id": format!("a:{seq}"), "space": space,
-        "subject": subject, "kind": kind, "voice": voice, "author": "self",
-        "seq": seq, "state": "retracted", "value": [],
-        "prov": {"capability": identity, "space": space, "source": "retraction"}}));
-    save_write_space_with(&data, space, put)
+    retract_as_write_with(get, put, identity, space, subject, kind, voice, None)
 }
 
 #[expect(
@@ -2907,6 +2988,46 @@ impl api::Guest for Mod {
         append(space, subject, kind, value, basis, prov, voice, "stated").await
     }
 
+    async fn state_as(
+        space: String,
+        subject: String,
+        kind: String,
+        value: Vec<u8>,
+        basis: String,
+        prov: api::SourceProvenance,
+        voice: String,
+        named_mod: Option<String>,
+    ) -> Result<String, String> {
+        let derived = direct_voice(
+            &caller::who(),
+            &caller::identity(),
+            &voice,
+            named_mod.as_deref(),
+        )?;
+        if space.starts_with("shared:") {
+            return Err("agent_voice_not_shared".into());
+        }
+        let write = || {
+            append_as_write_with(
+                &host_get,
+                &|k, v| state::put(k, v).map_err(|_| "state_unavailable".into()),
+                &caller::identity(),
+                &space,
+                &subject,
+                &kind,
+                &value,
+                &basis,
+                &prov.source,
+                &derived,
+                "stated",
+                named_mod.as_deref(),
+            )
+        };
+        let id = retry_write_with(&write, &state::commit)?;
+        let _ = changes::changed().await;
+        Ok(id)
+    }
+
     async fn draft(
         space: String,
         subject: String,
@@ -2946,6 +3067,63 @@ impl api::Guest for Mod {
         retry_write_with(&write, &state::commit)?;
         let _ = changes::changed().await;
         Ok(())
+    }
+
+    async fn retract_as(
+        space: String,
+        subject: String,
+        kind: String,
+        voice: String,
+        named_mod: Option<String>,
+    ) -> Result<(), String> {
+        let derived = direct_voice(
+            &caller::who(),
+            &caller::identity(),
+            &voice,
+            named_mod.as_deref(),
+        )?;
+        if space.starts_with("shared:") {
+            return Err("agent_voice_not_shared".into());
+        }
+        let write = || {
+            retract_as_write_with(
+                &host_get,
+                &|k, v| state::put(k, v).map_err(|_| "state_unavailable".into()),
+                &caller::identity(),
+                &space,
+                &subject,
+                &kind,
+                &derived,
+                named_mod.as_deref(),
+            )
+        };
+        retry_write_with(&write, &state::commit)?;
+        let _ = changes::changed().await;
+        Ok(())
+    }
+
+    async fn attributions(
+        space: String,
+        ids: Vec<String>,
+    ) -> Result<Vec<api::StatementAttribution>, String> {
+        if ids.len() > 1024 {
+            return Err("list_too_large".into());
+        }
+        let data = read_space(&space)?;
+        array(&data, "logs")?
+            .iter()
+            .filter(|entry| {
+                ids.iter().any(|id| entry["id"] == *id)
+                    && visible(&data, &caller::identity(), &space, entry)
+            })
+            .map(|entry| {
+                Ok(api::StatementAttribution {
+                    id: owned(entry, "id")?,
+                    stated_by: owned(&entry["prov"], "capability")?,
+                    named_mod: entry["named_mod"].as_str().map(str::to_string),
+                })
+            })
+            .collect()
     }
 
     async fn current(
@@ -3536,6 +3714,19 @@ impl owner::Guest for Mod {
         Ok(rows)
     }
 
+    async fn self_state_access(space: String) -> Result<Vec<String>, String> {
+        if !page_caller(&caller::who(), &caller::identity()) {
+            return Err("owner_only".into());
+        }
+        let data = load()?;
+        let declarations = data["declarations"].as_object().ok_or("corrupt_store")?;
+        Ok(declarations
+            .keys()
+            .filter(|identity| data["approvals"][*identity][&space]["self_state"] == true)
+            .cloned()
+            .collect())
+    }
+
     async fn approve(
         space: String,
         identity: String,
@@ -3548,6 +3739,20 @@ impl owner::Guest for Mod {
         let write = || {
             let mut data = load()?;
             access::approve(&mut data, &identity, &space, reads.clone(), writes.clone())?;
+            save(&data)
+        };
+        retry_write_with(&write, &state::commit)?;
+        let _ = changes::changed().await;
+        Ok(())
+    }
+
+    async fn allow_self_state(space: String, identity: String) -> Result<(), String> {
+        if !page_caller(&caller::who(), &caller::identity()) {
+            return Err("owner_only".into());
+        }
+        let write = || {
+            let mut data = load()?;
+            access::allow_self_state(&mut data, &identity, &space)?;
             save(&data)
         };
         retry_write_with(&write, &state::commit)?;
@@ -4032,6 +4237,179 @@ mod tests {
     use super::*;
     use std::cell::{Cell, RefCell};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn s626_ac2_direct_voice_is_scoped_to_authenticated_mod() {
+        // F-AGT-6: a named mod is a claim; it never replaces the host identity.
+        assert_eq!(
+            direct_voice("mod:rating", "local/rating", "self", Some("local/triage")),
+            Ok("self".into())
+        );
+        assert_eq!(
+            direct_voice("mod:rating", "local/rating", "agent", None),
+            Ok("agent:local/rating".into())
+        );
+        assert_eq!(
+            direct_voice("mod:rating", "local/rating", "agent", Some("local/triage")),
+            Ok("agent:local/rating/for:local/triage".into())
+        );
+        assert_eq!(
+            direct_voice("mod:rating", "local/rating", "agent:local/other", None),
+            Err("invalid_voice".into())
+        );
+        assert_eq!(
+            direct_voice(
+                "mod:rating",
+                "local/rating",
+                "agent",
+                Some("local/triage/role")
+            ),
+            Err("invalid_named_mod".into())
+        );
+        assert_eq!(
+            direct_voice("page", "page", "self", None),
+            Err("invalid_voice".into())
+        );
+    }
+
+    #[test]
+    fn s626_ac1_statements_keep_named_agent_voices_separate() {
+        // F-AGT-6 / F-ATT-1: the key of current is the exact derived voice.
+        let identity = "local/rating";
+        let item = "local/rating#subject.item";
+        let score = "local/rating#rating.score";
+        let mut data = json!({"next": 1, "subjects": [{"id":"x:1","space":"s","kind":item}],
+            "logs": [], "claims": [], "declarations": {}, "approvals": {}});
+        access::declare(
+            &mut data,
+            identity,
+            vec![item.into(), score.into()],
+            vec![score.into()],
+        )
+        .unwrap();
+        access::approve(
+            &mut data,
+            identity,
+            "s",
+            vec![item.into(), score.into()],
+            vec![score.into()],
+        )
+        .unwrap();
+        let store = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
+        let put = |k: &str, b: &[u8]| {
+            store.borrow_mut().insert(k.into(), b.to_vec());
+            Ok(())
+        };
+        let get = |k: &str| Ok(store.borrow().get(k).cloned());
+        save_with(&data, &put).unwrap();
+        for named in ["local/triage", "local/ranking"] {
+            let voice = direct_voice("mod:rating", identity, "agent", Some(named)).unwrap();
+            append_as_write_with(
+                &get,
+                &put,
+                identity,
+                "s",
+                "x:1",
+                score,
+                &[1],
+                "opinion",
+                "direct",
+                &voice,
+                "stated",
+                Some(named),
+            )
+            .unwrap();
+        }
+        let result = read_space_with(&get, "s", identity).unwrap();
+        let current: Vec<_> = history::history(&result, identity, "s", &[score.into()], None)
+            .unwrap()
+            .into_iter()
+            .filter_map(|(entry, status)| (status == "current").then_some(entry))
+            .collect();
+        assert_eq!(current.len(), 2);
+        assert!(
+            current
+                .iter()
+                .any(|entry| entry["named_mod"] == "local/triage")
+        );
+        assert!(
+            current
+                .iter()
+                .any(|entry| entry["named_mod"] == "local/ranking")
+        );
+    }
+
+    #[test]
+    fn s626_ac1_self_statement_needs_new_grant_and_retracts() {
+        // F-AGT-6 / F-SAF-1: an old approval stays writable as agent, but not as self.
+        let identity = "local/rating";
+        let item = "local/rating#subject.item";
+        let score = "local/rating#rating.score";
+        let mut data = json!({"next": 1, "subjects": [{"id":"x:1","space":"s","kind":item}],
+            "logs": [], "claims": [], "declarations": {}, "approvals": {}});
+        access::declare(
+            &mut data,
+            identity,
+            vec![item.into(), score.into()],
+            vec![score.into()],
+        )
+        .unwrap();
+        data["approvals"][identity]["s"] = json!({"reads":[item, score], "writes":[score]});
+        let store = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
+        let put = |k: &str, b: &[u8]| {
+            store.borrow_mut().insert(k.into(), b.to_vec());
+            Ok(())
+        };
+        let get = |k: &str| Ok(store.borrow().get(k).cloned());
+        save_with(&data, &put).unwrap();
+        let state = || {
+            append_as_write_with(
+                &get,
+                &put,
+                identity,
+                "s",
+                "x:1",
+                score,
+                &[1],
+                "opinion",
+                "direct",
+                "self",
+                "stated",
+                Some("local/triage"),
+            )
+        };
+        assert_eq!(state(), Err("not_granted".into()));
+        let mut upgraded = load_with(&get).unwrap();
+        access::allow_self_state(&mut upgraded, identity, "s").unwrap();
+        save_with(&upgraded, &put).unwrap();
+        let id = state().unwrap();
+        let result = read_space_with(&get, "s", identity).unwrap();
+        let entry = array(&result, "logs")
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == id)
+            .unwrap();
+        assert_eq!(entry["voice"], "self");
+        assert_eq!(entry["prov"]["capability"], identity);
+        assert_eq!(entry["named_mod"], "local/triage");
+        retract_as_write_with(
+            &get,
+            &put,
+            identity,
+            "s",
+            "x:1",
+            score,
+            "self",
+            Some("local/triage"),
+        )
+        .unwrap();
+        let result = read_space_with(&get, "s", identity).unwrap();
+        let rows = history::history(&result, identity, "s", &[score.into()], None).unwrap();
+        assert!(
+            rows.iter()
+                .any(|(row, status)| row["id"] == id && *status == "retracted")
+        );
+    }
 
     fn is_closure_body(body: &str, helper: &str) -> bool {
         let body = body.trim_start();

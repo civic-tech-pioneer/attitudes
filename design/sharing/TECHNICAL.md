@@ -373,7 +373,7 @@ the data plane) is needed, and watane carries no attitude (Q3).
 
 The host interprets no batch and verifies nothing: attitudes does. The
 gate, CI and `wit/deps/watane-host/host.wit` use exactly watane
-v0.2.0-rc.3 (`check.sh` refuses another `watane-dev`).
+v0.2.0 (`check.sh` refuses another `watane-dev`).
 
 ### 8.8 Previews and contract tests
 

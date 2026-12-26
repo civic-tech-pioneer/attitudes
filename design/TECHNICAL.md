@@ -110,6 +110,7 @@ relayed through `relay-role`, nor its request id. The relaying capability
 answers for both; the voice is in that capability's own namespace
 (`agent:<identity>/<role>/<profile>`), its role is one the participant enabled
 in the space, and it can never be `self`.
+Not protected S626: a faulty or hostile mod with the person's explicit direct self statement approval can state as the person in a local space without proof of that action. A mod it names as the party it acts for is also its word, not checked by attitudes. The reader sees the authenticated stating mod and the named mod separately.
 
 - **Caller grants (F-SAF-1).** `logic/src/access.rs`, `logic/src/history.rs`, `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/App.tsx`, and `ui/` hold the declaration, approval, read and write restrictions. The host keys `attitudes-v2-access`, `attitudes-v2-grants:<encoded identity>` and `attitudes-v2-meta:<encoded space>` hold declarations, per identity approvals and per space role and sharing metadata respectively; their migration and every read must retain per identity and per space enforcement. A change to these files must retain that enforcement. C1-SP's checked change read and its marker must reveal only spaces the immediate caller may read.
   Not protected R4.4: C1-SP revisions are per space, not per kind. A capability with one approved read kind can infer that another kind changed in the same readable space.
