@@ -381,6 +381,35 @@ mod tests {
     }
 
     #[test]
+    fn s626_d1_1_reapproval_cannot_silently_upgrade_an_old_write_grant() {
+        // F-AGT-6: the notice is absent when a write was already approved.
+        let more = "alice/rating#rating.extra";
+        let mut data = data();
+        declare(&mut data, "alice/rating", vec![], vec![RATING.into(), more.into()]).unwrap();
+        data["approvals"]["alice/rating"]["s"] = json!({"reads": [], "writes": [RATING]});
+        for writes in [vec![RATING.into()], vec![RATING.into(), more.into()]] {
+            approve(&mut data, "alice/rating", "s", vec![], writes).unwrap();
+            assert_eq!(require_self_state(&data, "alice/rating", "s", RATING), Err("self_state_not_granted".into()));
+        }
+        allow_self_state(&mut data, "alice/rating", "s").unwrap();
+        approve(&mut data, "alice/rating", "s", vec![], vec![RATING.into()]).unwrap();
+        assert_eq!(require_self_state(&data, "alice/rating", "s", RATING), Ok(()));
+        approve(&mut data, "alice/rating", "s", vec![], vec![]).unwrap();
+        assert_eq!(require_self_state(&data, "alice/rating", "s", RATING), Err("not_granted".into()));
+        approve(&mut data, "alice/rating", "s", vec![], vec![RATING.into()]).unwrap();
+        assert_eq!(require_self_state(&data, "alice/rating", "s", RATING), Ok(()));
+    }
+
+    #[test]
+    fn s626_d1_1_first_write_approval_grants_self_state() {
+        // F-AGT-6: the notice is shown before the first approved write.
+        let mut data = data();
+        declare(&mut data, "alice/rating", vec![], vec![RATING.into()]).unwrap();
+        approve(&mut data, "alice/rating", "s", vec![], vec![RATING.into()]).unwrap();
+        assert_eq!(require_self_state(&data, "alice/rating", "s", RATING), Ok(()));
+    }
+
+    #[test]
     fn f1_4_declaration_cannot_fill_the_store() {
         let mut data = data();
         let kinds = (0..4_150)
