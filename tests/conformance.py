@@ -182,6 +182,7 @@ def main():
         approve(preview, LEAK, [SCORE], [ITEM, SCORE])
         assert mcp(preview, 'leak-blocked', {'space': LEAK}), 'adv_S236_subject_ref_leak'
         # F-AGT-6 / F-ATT-1: the new direct call counts immediately in the old C1 reader.
+        # F-AGT-4: exact distinct voices let a lens mute either named mod alone.
         first_agent = mcp(preview, 's626-state-as', {'space': SPACE, 'subject': subject, 'voice': 'agent', 'named-mod': 'local/triage', 'value': [11]})
         second_agent = mcp(preview, 's626-state-as', {'space': SPACE, 'subject': subject, 'voice': 'agent', 'named-mod': 'local/ranking', 'value': [12]})
         as_self = mcp(preview, 's626-state-as', {'space': SPACE, 'subject': subject, 'voice': 'self', 'named-mod': 'local/triage', 'value': [13]})
@@ -197,6 +198,7 @@ def main():
         assert mcp(preview, 's626-retract-as', {'space': SPACE, 'subject': subject, 'voice': 'agent', 'named-mod': 'local/triage'}) == 'ok'
         rows = page(preview, 'api.current', {'space': SPACE, 'kinds': [SCORE], 'subjects': [subject]})
         assert second_agent in {row['id'] for row in rows} and first_agent not in {row['id'] for row in rows}
+        # F-SHR-3: direct self statements in a shared space never reach the log.
         assert mcp(preview, 's626-state-as', {'space': 'shared:refused', 'subject': subject, 'voice': 'self', 'named-mod': None, 'value': [1]}) == 'error:agent_voice_not_shared'
         before_withdraw = mcp(preview, 'c1-spaces')['marker']
         page(preview, 'owner.withdraw', {'space': SPACE, 'identity': IDENTITY})
