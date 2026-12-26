@@ -50,7 +50,7 @@ Aggregates depends on no other capability; sharing reaches the store only throug
 ## 10. Security boundaries
 Not protected S608 A1.1 (residual of S601 A1.1): a home whose v2 index was made by S601's code keeps its clock-derived epoch until a rebuild; a declared reader can recover when that index was made.
 
-Realises: F-SAF-1, F-SAF-2, F-SAF-3, F-SHW-1, F-AGT-1, F-AGT-2, F-AGT-3, F-WRK-3, F-WRK-4, F-SHR-3, F-SHR-5, F-SHR-6, F-AGG-4
+Realises: F-SAF-1, F-SAF-2, F-SAF-3, F-SHW-1, F-AGT-1, F-AGT-2, F-AGT-3, F-AGT-6, F-WRK-3, F-WRK-4, F-SHR-3, F-SHR-5, F-SHR-6, F-AGG-4
 
 Not protected: after local v2 writes, the untouched `attitudes-v1` backup is stale, so a downgrade reads old subjects, attitudes and claims. After a downgrade then re-upgrade, grants withdrawn under the old version count again from stale v2 keys until the next write, and C1-SP markers may miss changes made under the old version.
 Not protected: an owner who deliberately crafts two long space names or subject ids whose digests collide can make their own home unwritable (`state_key_collision` on every save).
@@ -121,7 +121,7 @@ Not protected S626: a faulty or hostile mod with the person's explicit direct se
 - **Offline page (F-SAF-2).** `tests/offline_s384.py`, `tests/offline_s384_test.py`, `tests/role_mock.py`, and `ui/` hold the check that the built page makes no remote request.
   The static asset scan catches known remote URL forms in the built page but is a heuristic. The real-host replay aborts every non-local HTTP request and records every non-local WebSocket connection; either fails it. A remote WebSocket does not connect at all: the host's `connect-src` refuses it, and the replay asserts that refusal itself: it passes only on a `securitypolicyviolation` event with `effectiveDirective` `connect-src` whose `blockedURI` is the socket's URL, and fails, with what happened, on a constructor exception or on no event within the wait.
   Not protected R1.4: the static scan misses other shapes of a remote URL (concatenation around `//`, a quote inside the URL, `${}` in a template literal, `https:host`, encodings such as `\x2f` or `atob`); only the replay of the paths it drives catches them.
-- **Voice and confirmation (F-AGT-1, F-AGT-2, F-AGT-3).** `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/value.ts`, `ui-src/src/App.tsx`, and `ui/` hold authenticated voice attribution and owner only confirmation.
+- **Voice and confirmation (F-AGT-1, F-AGT-2, F-AGT-3, F-AGT-6).** `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/value.ts`, `ui-src/src/App.tsx`, and `ui/` hold authenticated voice attribution, separate direct self statement consent, and owner only confirmation.
   Labelled judge relays in `logic/src/lib.rs`, `wit/attitudes.wit`, `tests/conformance.py`, and `tests/fixtures/consumer/` remain under the authenticated caller's identity and its declared, enabled role. A label cannot contain a voice separator. The capability claims which upstream caller belongs to each judge label.
   Voice uniqueness across mods assumes the host identity grammar has exactly one `/`; a host change allowing a second `/` would require this boundary to be revisited.
   Not protected F-AGT-1: `enable-role` binds identity and name, not the declaration shown; a redeclaration between render and click is not protected.

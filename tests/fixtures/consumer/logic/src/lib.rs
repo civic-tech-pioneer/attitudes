@@ -211,6 +211,39 @@ const SCORE: &str = "local/attitudes-consumer#rating.score";
 const WORK: &str = "local/attitudes-consumer#rating.todo";
 const SPACE: &str = "s236-conformance";
 impl Guest for Consumer {
+    async fn s626_state_as(
+        space: String,
+        subject: String,
+        voice: String,
+        named_mod: Option<String>,
+        value: Vec<u8>,
+    ) -> String {
+        host_api::state_as(
+            space,
+            subject,
+            SCORE.into(),
+            value,
+            "opinion".into(),
+            api::SourceProvenance {
+                source: "s626 direct".into(),
+            },
+            voice,
+            named_mod,
+        )
+        .await
+        .unwrap_or_else(|error| format!("error:{error}"))
+    }
+
+    async fn s626_retract_as(
+        space: String,
+        subject: String,
+        voice: String,
+        named_mod: Option<String>,
+    ) -> String {
+        host_api::retract_as(space, subject, SCORE.into(), voice, named_mod)
+            .await
+            .map_or_else(|error| format!("error:{error}"), |()| "ok".into())
+    }
     async fn c1_spaces(
         marker: Option<String>,
     ) -> exports::mods::attitudes_consumer::probe::ChangeSet {

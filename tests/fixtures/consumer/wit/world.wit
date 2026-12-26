@@ -10,6 +10,8 @@ interface probe {
   }
   c1-spaces: async func(marker: option<string>) -> change-set;
   declare: async func() -> bool;
+  s626-state-as: async func(space: string, subject: string, voice: string, named-mod: option<string>, value: list<u8>) -> string;
+  s626-retract-as: async func(space: string, subject: string, voice: string, named-mod: option<string>) -> string;
   run: async func() -> bool;
   denied: async func(space: string) -> bool;
   denial-code: async func(space: string) -> string;

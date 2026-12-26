@@ -28,7 +28,7 @@ R1.2 accepted risk: the first migration write still reads the whole v1 JSON valu
 
 ## 3. Attitudes
 
-Realises: F-ATT-1, F-ATT-2, F-ATT-3, F-ATT-5, F-AGT-1
+Realises: F-ATT-1, F-ATT-2, F-ATT-3, F-ATT-5, F-AGT-1, F-AGT-6
 
 | Field | Meaning |
 |---|---|
