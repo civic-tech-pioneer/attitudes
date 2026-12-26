@@ -1,7 +1,7 @@
 /** The attitude layer's own aggregates for the attitudes page's inside view and attitude list, owned by design/TECHNICAL.md section 6 ("Inside view"). */
 import type { AggregateNode, AttitudeRow, Lens } from './kit';
 
-export type Attitude = { id: string; space: string; author: string; voice: string; subject: string; kind: string; value: number[]; basis: string; prov: { capability: string; source: string }; seq: number; state: string };
+export type Attitude = { id: string; space: string; author: string; voice: string; subject: string; kind: string; value: number[]; basis: string; prov: { capability: string; source: string }; namedMod?: string | null; seq: number; state: string };
 
 export const kindLabel = (kind: string) => kind.includes('#') ? kind.slice(kind.lastIndexOf('#') + 1) : kind;
 /** The capability identity that owns a canonical kind `<identity>#<name>`; a kind without `#` has no owner. */

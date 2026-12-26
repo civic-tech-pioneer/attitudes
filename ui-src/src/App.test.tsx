@@ -40,6 +40,31 @@ const button = (label: string) => Array.from(document.querySelectorAll('button')
 
 afterEach(() => { document.body.replaceChildren(); localStorage.clear(); vi.restoreAllMocks(); });
 
+test('s626_ac1_ac2_F_AGT_6_old_access_upgrade_and_statement_attribution', async () => {
+  const calls: { name: string; args: unknown }[] = [];
+  let allowed = false;
+  window.watane = { call: async (name, args) => {
+    calls.push({ name, args });
+    if (name === 'api.drafts' || name === 'api.roles' || name === 'api.claims') return { ok: [] };
+    if (name === 'owner.access') return { ok: [{ identity: 'local/rating', 'declared-reads': ['local/rating#subject.item'], 'declared-writes': ['local/rating#rating.score'], 'approved-reads': ['local/rating#subject.item'], 'approved-writes': ['local/rating#rating.score'] }] };
+    if (name === 'owner.self-state-access') return { ok: allowed ? ['local/rating'] : [] };
+    if (name === 'owner.allow-self-state') { allowed = true; return { ok: null }; }
+    if (name === 'api.current') return { ok: [{ id: 'a:1', space: 'default', subject: 'x:1', kind: 'local/rating#rating.score', author: 'self', voice: 'self', basis: 'opinion', value: [8], seq: 1, state: 'stated', prov: { capability: 'local/rating', source: 'direct' } }] };
+    if (name === 'api.attributions') return { ok: [{ id: 'a:1', 'stated-by': 'local/rating', 'named-mod': 'local/triage' }] };
+    if (name === 'api.get') return { ok: { title: 'Release' } };
+    return { ok: [] };
+  }, on: () => {} };
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.textContent).toContain('This mod can draft for you, but not state as you.'));
+  expect(host.textContent).toContain('If you approve writing, this mod can also state these as you.');
+  await vi.waitFor(() => expect(host.textContent).toContain('You, stated by local/rating for local/triage'));
+  button('Let it state as you').click();
+  await vi.waitFor(() => expect(calls.some(call => call.name === 'owner.allow-self-state')).toBe(true));
+  expect(calls.find(call => call.name === 'owner.allow-self-state')?.args).toEqual({ space: 'default', identity: 'local/rating' });
+  dispose();
+});
+
 test('ac1_F_SHW_5_demo_worklist_claims_in_place_and_marks_active_claims', async () => {
   const calls: { name: string; args: unknown }[] = [];
   let claims: { item: string; worklist: string; holder: string; expires: number }[] = [];
@@ -129,7 +154,7 @@ test('ac2 owner review uses kit while actions stay bound to the loaded space', a
     expect(button(label).disabled).toBe(true);
     button(label).click();
   }
-  expect(calls.every(call => !call.name.startsWith('owner.') || ['owner.access', 'owner.followed'].includes(call.name))).toBe(true);
+  expect(calls.every(call => !call.name.startsWith('owner.') || ['owner.access', 'owner.self-state-access', 'owner.followed'].includes(call.name))).toBe(true);
   button('Load space').click();
   await vi.waitFor(() => expect(button('Approve selected').disabled).toBe(false));
   button('Approve selected').click();

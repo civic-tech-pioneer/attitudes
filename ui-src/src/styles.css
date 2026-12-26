@@ -37,6 +37,7 @@ article h2 { margin: 4px 0 16px; }
 .demo-card { margin: 32px 0; }
 .demo-card h2 { margin-top: 0; }
 section[aria-labelledby="access-title"] article, section[aria-labelledby="roles-title"] article { margin: 16px 0; }
+.access-warning { margin: 12px 0; }
 @media (prefers-reduced-transparency: reduce) { article, .demo-card, .empty { background: var(--kit-surface); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 
 /* Buttons: Drift's default for every action but the page's one .pri. Press scales to .96; hover changes colour only. */
@@ -113,7 +114,7 @@ header .kit-legend { margin-top: 8px; }
 .author-line .kit-voice { display: inline; }
 .author-line .kit-voice > span:last-child { display: inline; }
 .author-line .kit-voice-mark { vertical-align: -2px; margin: 0 .35em 0 0; }
-.author-line .kit-voice small { margin-left: .35em; }
+.author-line .kit-voice small { margin-left: 0; font-size: inherit; color: inherit; }
 .list-feedback { margin: 0; }
 /* #81: an id breaks only at the <wbr> between its parts (after ':', '/', '#'), never inside a part, not even at a hyphen. */
 .id-part { white-space: nowrap; }
