@@ -187,6 +187,7 @@ def main():
         second_agent = mcp(preview, 's626-state-as', {'space': SPACE, 'subject': subject, 'voice': 'agent', 'named-mod': 'local/ranking', 'value': [12]})
         as_self = mcp(preview, 's626-state-as', {'space': SPACE, 'subject': subject, 'voice': 'self', 'named-mod': 'local/triage', 'value': [13]})
         assert all(id.startswith('a:') for id in (first_agent, second_agent, as_self))
+        assert IDENTITY in page(preview, 'owner.self-state-access', {'space': SPACE})
         rows = page(preview, 'api.current', {'space': SPACE, 'kinds': [SCORE], 'subjects': [subject]})
         by_voice = {row['voice']: row for row in rows}
         assert by_voice['agent:' + IDENTITY + '/for:local/triage']['id'] == first_agent
@@ -195,11 +196,29 @@ def main():
         attribution = page(preview, 'api.attributions', {'space': SPACE, 'ids': [first_agent, second_agent, as_self]})
         assert {(row['id'], row['stated-by'], row['named-mod']) for row in attribution} == {
             (first_agent, IDENTITY, 'local/triage'), (second_agent, IDENTITY, 'local/ranking'), (as_self, IDENTITY, 'local/triage')}
+        assert set(mcp(preview, 's626-attributions', {'space': SPACE, 'ids': [first_agent, second_agent, as_self]})) == {
+            f'{first_agent}|{IDENTITY}|local/triage', f'{second_agent}|{IDENTITY}|local/ranking', f'{as_self}|{IDENTITY}|local/triage'}
+        restated_agent = mcp(preview, 's626-state-as', {'space': SPACE, 'subject': subject, 'voice': 'agent', 'named-mod': 'local/triage', 'value': [14]})
+        rows = page(preview, 'api.current', {'space': SPACE, 'kinds': [SCORE], 'subjects': [subject]})
+        by_voice = {row['voice']: row['id'] for row in rows}
+        assert by_voice['agent:' + IDENTITY + '/for:local/triage'] == restated_agent != first_agent
+        assert by_voice['agent:' + IDENTITY + '/for:local/ranking'] == second_agent
+        page_self = page(preview, 'api.state', {'space': SPACE, 'subject': subject, 'kind': SCORE,
+            'value': [15], 'basis': 'opinion', 'prov': {'source': 'page'}, 'voice': 'self'})
+        rows = page(preview, 'api.current', {'space': SPACE, 'kinds': [SCORE], 'subjects': [subject]})
+        assert next(row for row in rows if row['voice'] == 'self')['id'] == page_self
+        mod_self_again = mcp(preview, 's626-state-as', {'space': SPACE, 'subject': subject, 'voice': 'self', 'named-mod': None, 'value': [16]})
+        rows = page(preview, 'api.current', {'space': SPACE, 'kinds': [SCORE], 'subjects': [subject]})
+        assert next(row for row in rows if row['voice'] == 'self')['id'] == mod_self_again
         assert mcp(preview, 's626-retract-as', {'space': SPACE, 'subject': subject, 'voice': 'agent', 'named-mod': 'local/triage'}) == 'ok'
         rows = page(preview, 'api.current', {'space': SPACE, 'kinds': [SCORE], 'subjects': [subject]})
-        assert second_agent in {row['id'] for row in rows} and first_agent not in {row['id'] for row in rows}
+        assert second_agent in {row['id'] for row in rows} and restated_agent not in {row['id'] for row in rows}
+        assert mcp(preview, 's626-retract-as', {'space': SPACE, 'subject': subject, 'voice': 'self', 'named-mod': None}) == 'ok'
+        rows = page(preview, 'api.current', {'space': SPACE, 'kinds': [SCORE], 'subjects': [subject]})
+        assert all(row['voice'] != 'self' for row in rows)
         # F-SHR-3: direct self statements in a shared space never reach the log.
         assert mcp(preview, 's626-state-as', {'space': 'shared:refused', 'subject': subject, 'voice': 'self', 'named-mod': None, 'value': [1]}) == 'error:agent_voice_not_shared'
+        assert mcp(preview, 's626-retract-as', {'space': 'shared:refused', 'subject': subject, 'voice': 'self', 'named-mod': None}) == 'error:agent_voice_not_shared'
         before_withdraw = mcp(preview, 'c1-spaces')['marker']
         page(preview, 'owner.withdraw', {'space': SPACE, 'identity': IDENTITY})
         after_withdraw = mcp(preview, 'c1-spaces', {'marker': before_withdraw})

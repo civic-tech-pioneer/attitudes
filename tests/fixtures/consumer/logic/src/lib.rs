@@ -244,6 +244,23 @@ impl Guest for Consumer {
             .await
             .map_or_else(|error| format!("error:{error}"), |()| "ok".into())
     }
+
+    async fn s626_attributions(space: String, ids: Vec<String>) -> Vec<String> {
+        match host_api::attributions(space, ids).await {
+            Ok(rows) => rows
+                .into_iter()
+                .map(|row| {
+                    format!(
+                        "{}|{}|{}",
+                        row.id,
+                        row.stated_by,
+                        row.named_mod.unwrap_or_default()
+                    )
+                })
+                .collect(),
+            Err(error) => vec![format!("error:{error}")],
+        }
+    }
     async fn c1_spaces(
         marker: Option<String>,
     ) -> exports::mods::attitudes_consumer::probe::ChangeSet {

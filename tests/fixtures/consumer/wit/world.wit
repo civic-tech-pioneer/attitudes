@@ -12,6 +12,7 @@ interface probe {
   declare: async func() -> bool;
   s626-state-as: async func(space: string, subject: string, voice: string, named-mod: option<string>, value: list<u8>) -> string;
   s626-retract-as: async func(space: string, subject: string, voice: string, named-mod: option<string>) -> string;
+  s626-attributions: async func(space: string, ids: list<string>) -> list<string>;
   run: async func() -> bool;
   denied: async func(space: string) -> bool;
   denial-code: async func(space: string) -> string;
