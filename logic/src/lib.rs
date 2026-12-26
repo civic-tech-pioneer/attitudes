@@ -7,6 +7,8 @@ mod history;
 mod roles;
 #[cfg(test)]
 mod s622_fixture;
+#[cfg(test)]
+mod s626_fixture;
 mod sharing;
 
 use api::RoleFailureDetailed as RoleFailure;
@@ -1208,9 +1210,11 @@ fn recorded_role_attitude(entry: &Data) -> bool {
         return false;
     };
     entry["prov"]["source"] == "recorded"
-        && entry["voice"]
-            .as_str()
-            .is_some_and(|voice| voice.starts_with(&format!("agent:{identity}/")))
+        && entry["voice"].as_str().is_some_and(|voice| {
+            voice
+                .strip_prefix(&format!("agent:{identity}/"))
+                .is_some_and(|rest| !rest.starts_with("for:"))
+        })
 }
 
 fn shards(data: &Data) -> Result<Vec<(String, Vec<u8>)>, String> {
@@ -1969,12 +1973,14 @@ fn direct_voice(
     }
     if let Some(name) = named_mod
         && (name.len() > 256
-            || !name
-                .split_once('/')
-                .is_some_and(|(a, b)| !a.is_empty() && !b.is_empty() && !b.contains('/'))
-            || name
-                .chars()
-                .any(|ch| ch.is_control() || access::format_character(ch)))
+            || !name.split_once('/').is_some_and(|(publisher, slug)| {
+                [publisher, slug].into_iter().all(|part| {
+                    let mut chars = part.chars();
+                    chars.next().is_some_and(|ch| ch.is_ascii_alphanumeric())
+                        && chars
+                            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.'))
+                })
+            }))
     {
         return Err("invalid_named_mod".into());
     }
@@ -1986,6 +1992,26 @@ fn direct_voice(
         )),
         _ => Err("invalid_voice".into()),
     }
+}
+
+fn statement_attribution(entry: &Data) -> Result<api::StatementAttribution, String> {
+    let confirmed_draft = entry["voice"] == "self"
+        && entry["prov"]["source"]
+            .as_str()
+            .is_some_and(|source| source.starts_with("agent-assisted:"));
+    Ok(api::StatementAttribution {
+        id: owned(entry, "id")?,
+        stated_by: if confirmed_draft {
+            "page".into()
+        } else {
+            owned(&entry["prov"], "capability")?
+        },
+        named_mod: if confirmed_draft {
+            None
+        } else {
+            entry["named_mod"].as_str().map(str::to_string)
+        },
+    })
 }
 
 #[expect(
@@ -2998,6 +3024,9 @@ impl api::Guest for Mod {
         voice: String,
         named_mod: Option<String>,
     ) -> Result<String, String> {
+        if prov.source.starts_with("agent-assisted:") {
+            return Err("invalid_source".into());
+        }
         let derived = direct_voice(
             &caller::who(),
             &caller::identity(),
@@ -3116,13 +3145,7 @@ impl api::Guest for Mod {
                 ids.iter().any(|id| entry["id"] == *id)
                     && visible(&data, &caller::identity(), &space, entry)
             })
-            .map(|entry| {
-                Ok(api::StatementAttribution {
-                    id: owned(entry, "id")?,
-                    stated_by: owned(&entry["prov"], "capability")?,
-                    named_mod: entry["named_mod"].as_str().map(str::to_string),
-                })
-            })
+            .map(statement_attribution)
             .collect()
     }
 
@@ -4274,6 +4297,24 @@ mod tests {
             direct_voice("mod:rating", "local/rating/role", "agent", None),
             Err("invalid_voice".into())
         );
+        for invalid in [
+            "local/triage actor",
+            "local/triage:name",
+            "local/triage\u{202e}",
+            "local/-triage",
+        ] {
+            assert_eq!(
+                direct_voice("mod:rating", "local/rating", "agent", Some(invalid)),
+                Err("invalid_named_mod".into())
+            );
+        }
+    }
+
+    #[test]
+    fn s626_r1_named_statement_is_not_a_recorded_role() {
+        assert!(!recorded_role_attitude(
+            &json!({"prov":{"capability":"local/delib","source":"recorded"},"voice":"agent:local/delib/for:local/triage"})
+        ));
     }
 
     #[test]
@@ -4382,7 +4423,7 @@ mod tests {
                 Some("local/triage"),
             )
         };
-        assert_eq!(state(), Err("not_granted".into()));
+        assert_eq!(state(), Err("self_state_not_granted".into()));
         let mut upgraded = load_with(&get).unwrap();
         access::allow_self_state(&mut upgraded, identity, "s").unwrap();
         save_with(&upgraded, &put).unwrap();
@@ -4412,6 +4453,93 @@ mod tests {
         assert!(
             rows.iter()
                 .any(|(row, status)| row["id"] == id && *status == "retracted")
+        );
+    }
+
+    #[test]
+    fn s626_r1_origin_main_grant_keeps_agent_and_draft_but_needs_self_consent() {
+        // F-AGT-6 / F-SAF-1: these bytes were written by origin/main 16a2c0d save_with.
+        let encoded: BTreeMap<String, String> =
+            serde_json::from_str(s626_fixture::ORIGIN_MAIN_HOME).unwrap();
+        let store = RefCell::new(
+            encoded
+                .into_iter()
+                .map(|(key, value)| (key, value.into_bytes()))
+                .collect::<BTreeMap<String, Vec<u8>>>(),
+        );
+        let get = |key: &str| Ok(store.borrow().get(key).cloned());
+        let put = |key: &str, bytes: &[u8]| {
+            store.borrow_mut().insert(key.into(), bytes.to_vec());
+            Ok(())
+        };
+        let identity = "local/rating";
+        let score = "local/rating#rating.score";
+        let state = |voice: &str, mode: &str| {
+            append_as_write_with(
+                &get,
+                &put,
+                identity,
+                "s",
+                "x:1",
+                score,
+                &[1],
+                "opinion",
+                "direct",
+                voice,
+                mode,
+                None,
+            )
+        };
+        assert!(
+            state("agent:local/rating", "stated")
+                .unwrap()
+                .starts_with("a:")
+        );
+        assert!(
+            state("agent:local/rating/for:local/triage", "stated")
+                .unwrap()
+                .starts_with("a:")
+        );
+        assert!(
+            state("agent:local/rating", "draft")
+                .unwrap()
+                .starts_with("a:")
+        );
+        assert_eq!(
+            state("self", "stated"),
+            Err("self_state_not_granted".into())
+        );
+        assert_eq!(
+            retract_as_write_with(&get, &put, identity, "s", "x:1", score, "self", None),
+            Err("self_state_not_granted".into())
+        );
+        let mut data = load_with(&get).unwrap();
+        access::allow_self_state(&mut data, identity, "s").unwrap();
+        save_with(&data, &put).unwrap();
+        assert!(state("self", "stated").unwrap().starts_with("a:"));
+        retract_as_write_with(&get, &put, identity, "s", "x:1", score, "self", None).unwrap();
+        let mut data = load_with(&get).unwrap();
+        data["approvals"][identity]
+            .as_object_mut()
+            .unwrap()
+            .remove("s");
+        save_with(&data, &put).unwrap();
+        assert_eq!(
+            state("agent:local/rating", "stated"),
+            Err("not_granted".into())
+        );
+        assert_eq!(
+            state("agent:local/rating/for:local/triage", "stated"),
+            Err("not_granted".into())
+        );
+        assert_eq!(
+            state("agent:local/rating", "draft"),
+            Err("not_granted".into())
+        );
+        assert_eq!(state("self", "stated"), Err("not_granted".into()));
+        assert_eq!(
+            retract_as_write_with(&get, &put, identity, "s", "x:1", score, "self", None),
+            Err("not_granted".into())
         );
     }
 
@@ -4851,12 +4979,15 @@ mod tests {
             ("api", "declare"),
             ("api", "subject"),
             ("api", "retract"),
+            ("api", "state_as"),
+            ("api", "retract_as"),
             ("api", "claim"),
             ("owner", "retract"),
             ("owner", "enable_role"),
             ("owner", "demo_space"),
             ("owner", "replay"),
             ("owner", "approve"),
+            ("owner", "allow_self_state"),
             ("owner", "withdraw"),
             ("owner", "remove"),
             ("owner", "confirm"),
@@ -4884,6 +5015,8 @@ mod tests {
             );
             let helper = match (interface, name) {
                 ("api", "retract") => Some("retract_write_with("),
+                ("api", "state_as") => Some("append_as_write_with("),
+                ("api", "retract_as") => Some("retract_as_write_with("),
                 ("api", "claim") => Some("claim_write_with("),
                 _ => None,
             };
@@ -8762,6 +8895,9 @@ mod tests {
         assert_eq!(data["logs"][1]["voice"], "self");
         assert_eq!(data["logs"][1]["basis"], "assessment");
         assert_eq!(data["logs"][1]["prov"]["source"], "agent-assisted:a:1");
+        let attribution = statement_attribution(&data["logs"][1]).unwrap();
+        assert_eq!(attribution.stated_by, "page");
+        assert_eq!(attribution.named_mod, None);
     }
 
     #[test]

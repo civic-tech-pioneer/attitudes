@@ -1,5 +1,6 @@
 """Capture S626's access card and statement list at the requested widths."""
 import subprocess
+import shutil
 import sys
 import time
 import urllib.request
@@ -20,11 +21,15 @@ window.watane = {
       'approved-reads': ['local/rating#subject.item'], 'approved-writes': ['local/rating#rating.score']}]};
     if (name === 'owner.self-state-access') return {ok: []};
     if (name === 'api.current') return {ok: [
-      {id:'a:1',space:'default',subject:'item:1',kind:'local/rating#rating.score',author:'self',voice:'self',value:[8],basis:'opinion',prov:{capability:'local/rating',space:'default',source:'triage board'},seq:1,state:'stated'},
-      {id:'a:2',space:'default',subject:'item:1',kind:'local/rating#rating.score',author:'self',voice:'agent:local/rating/for:local/ranking',value:[7],basis:'assessment',prov:{capability:'local/rating',space:'default',source:'agent review'},seq:2,state:'stated'}]};
+      {id:'a:1',space:'default',subject:'item:1',kind:'local/rating#rating.score',author:'self',voice:'self',value:[8],basis:'opinion',prov:{capability:'local/rating',space:'default',source:'agent-assisted:a:7'},seq:1,state:'stated'},
+      {id:'a:2',space:'default',subject:'item:2',kind:'local/rating#rating.score',author:'self',voice:'self',value:[7],basis:'assessment',prov:{capability:'local/rating',space:'default',source:'direct'},seq:2,state:'stated'},
+      {id:'a:3',space:'default',subject:'item:1',kind:'local/rating#rating.score',author:'self',voice:'agent:local/rating/rater/careful',value:[6],basis:'assessment',prov:{capability:'local/rating',space:'default',source:'role'},seq:3,state:'stated'},
+      {id:'a:4',space:'default',subject:'item:1',kind:'local/rating#rating.score',author:'self',voice:'agent:local/rating/rater/careful/judge/jev',value:[9],basis:'assessment',prov:{capability:'local/rating',space:'default',source:'role'},seq:4,state:'stated'}]};
     if (name === 'api.attributions') return {ok: [
-      {id:'a:1','stated-by':'local/rating','named-mod':'local/triage'},
-      {id:'a:2','stated-by':'local/rating','named-mod':'local/ranking'}]};
+      {id:'a:1','stated-by':'page','named-mod':null},
+      {id:'a:2','stated-by':'local/rating','named-mod':'local/triage'},
+      {id:'a:3','stated-by':'local/rating','named-mod':null},
+      {id:'a:4','stated-by':'local/rating','named-mod':null}]};
     if (name === 'api.get') return {ok:{title:'Release readiness'}};
     return {ok: []};
   }
@@ -46,9 +51,9 @@ def main():
                     raise RuntimeError(server.stderr.read().decode())
                 time.sleep(0.1)
         else:
-            raise RuntimeError("Vite preview did not start")
+            raise RuntimeError("Screenshot server did not start")
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(headless=True, executable_path="/usr/bin/chromium")
+            browser = playwright.chromium.launch(headless=True, executable_path=shutil.which("chromium"))
             for width in (375, 1280):
                 page = browser.new_page(viewport={"width": width, "height": 900}, device_scale_factor=1)
                 page.route("**/watane.js", lambda route: route.fulfill(status=200, content_type="application/javascript", body=MOCK))
@@ -56,7 +61,9 @@ def main():
                 access = page.locator('section[aria-labelledby="access-title"] article').first
                 access.get_by_text("This mod can draft for you, but not state as you.").wait_for()
                 statements = page.locator(".attitude-list")
+                statements.get_by_text("You, confirmed from a draft by local/rating", exact=False).wait_for()
                 statements.get_by_text("You, stated by local/rating for local/triage", exact=False).wait_for()
+                statements.get_by_text("agent:local/rating/rater/careful/judge/jev", exact=False).wait_for()
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), f"horizontal overflow at {width}px"
                 access.screenshot(path=str(OUT / f"access-{width}.png"))
                 statements.screenshot(path=str(OUT / f"statements-{width}.png"))

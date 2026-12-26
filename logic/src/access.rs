@@ -137,7 +137,7 @@ pub fn require_self_state(
     if data["approvals"][identity][space]["self_state"] == true {
         Ok(())
     } else {
-        Err("not_granted".into())
+        Err("self_state_not_granted".into())
     }
 }
 
@@ -363,7 +363,7 @@ mod tests {
         );
         assert_eq!(
             require_self_state(&data, "alice/rating", "s", RATING),
-            Err("not_granted".into())
+            Err("self_state_not_granted".into())
         );
         allow_self_state(&mut data, "alice/rating", "s").unwrap();
         assert_eq!(

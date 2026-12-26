@@ -38,6 +38,7 @@ article h2 { margin: 4px 0 16px; }
 .demo-card h2 { margin-top: 0; }
 section[aria-labelledby="access-title"] article, section[aria-labelledby="roles-title"] article { margin: 16px 0; }
 .access-warning { margin: 12px 0; }
+section[aria-labelledby="access-title"] .actions { margin-top: 12px; }
 @media (prefers-reduced-transparency: reduce) { article, .demo-card, .empty { background: var(--kit-surface); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 
 /* Buttons: Drift's default for every action but the page's one .pri. Press scales to .96; hover changes colour only. */

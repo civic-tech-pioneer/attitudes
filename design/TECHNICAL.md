@@ -113,6 +113,7 @@ in the space, and it can never be `self`.
 Not protected S626: a faulty or hostile mod with the person's explicit direct self statement approval can state as the person in a local space without proof of that action. A mod it names as the party it acts for is also its word, not checked by attitudes. The reader sees the authenticated stating mod and the named mod separately.
 
 - **Caller grants (F-SAF-1).** `logic/src/access.rs`, `logic/src/history.rs`, `logic/src/lib.rs`, `wit/world.wit`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, `ui-src/src/App.tsx`, and `ui/` hold the declaration, approval, read and write restrictions. The host keys `attitudes-v2-access`, `attitudes-v2-grants:<encoded identity>` and `attitudes-v2-meta:<encoded space>` hold declarations, per identity approvals and per space role and sharing metadata respectively; their migration and every read must retain per identity and per space enforcement. A change to these files must retain that enforcement. C1-SP's checked change read and its marker must reveal only spaces the immediate caller may read.
+  Not protected S626 A1.1: `api.attributions` exposes the stating mod and optional named mod for every readable log entry, including superseded and retracted entries and kinds whose history the caller cannot read. Readers may learn who made a past entry or when the owner retracted it.
   Not protected R4.4: C1-SP revisions are per space, not per kind. A capability with one approved read kind can infer that another kind changed in the same readable space.
   Known limit R10.1: a caller who can read a worklist learns whether its active claim belongs to a live role turn.
 - **Demo replay gate (F-SHW-1).** `logic/src/lib.rs`, `wit/attitudes.wit`, `tests/conformance.py`, `tests/core.json`, and `tests/fixtures/consumer/` hold the capability's own-item, own-role, enabled-role, no-live-attitude checks and the `recorded` stamp. Owner replay is a separate page-only path.
@@ -147,7 +148,3 @@ Realises: F-AGT-6
 | Rule in force | Reason | Cost to undo |
 |---|---|---|
 | Q6 Who guarantees a statement's source: the guarantee comes from where the participant interacts, the watane app, which asks the person before each P17 signature (watane `identity-sign`, log 4.4). The host signs and verifies nothing for a mod: the mod that relies on a signature checks it, in its own code. Attitudes asks for the person's signature on each shared batch and verifies every batch it reads (8.4). A local statement needs no signature: attitudes records which mod stated it (F-AGT-6). | The participant's yes is the only source a reader can check. | High: every batch already signed and every reader's check. |
-
-## Not designed yet
-
-- F-AGT-6, a mod's statement in the participant's own voice in a local space: not designed yet; the slice that builds it designs it, with the approval's wording and what an approval given earlier allows. Today C1 refuses it (section 7, and section 10, Voice and confirmation), so other mods draft for the participant.

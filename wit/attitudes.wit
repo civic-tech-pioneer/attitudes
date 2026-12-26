@@ -77,6 +77,7 @@ interface api {
   get: async func(id: string) -> result<option<subject-record>, string>;
   state: async func(space: string, subject: string, kind: string, value: list<u8>, basis: string, prov: source-provenance, voice: string) -> result<string, string>;
   /// New direct statement path; voice is "self" or "agent" and named-mod is the caller's unchecked claim.
+  /// With a write grant but without consent to state as self, self state-as/retract-as return self_state_not_granted.
   state-as: async func(space: string, subject: string, kind: string, value: list<u8>, basis: string, prov: source-provenance, voice: string, named-mod: option<string>) -> result<string, string>;
   draft: async func(space: string, subject: string, kind: string, value: list<u8>, basis: string, prov: source-provenance, voice: string) -> result<string, string>;
   retract: async func(space: string, subject: string, kind: string, voice: string) -> result<_, string>;

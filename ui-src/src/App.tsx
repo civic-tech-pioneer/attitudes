@@ -58,7 +58,8 @@ export default function App() {
   const restoreFocus = (button: HTMLButtonElement) => queueMicrotask(() => {
     const key = button.dataset.focus;
     const current = key ? Array.from(document.querySelectorAll<HTMLButtonElement>('button[data-focus]')).find(row => row.dataset.focus === key) : null;
-    (current ?? (button.isConnected ? button : document.querySelector<HTMLInputElement>('#space')))?.focus();
+    const card = key?.endsWith(':allow-self') ? Array.from(document.querySelectorAll<HTMLButtonElement>('button[data-focus]')).find(row => row.dataset.focus === key.replace(/:allow-self$/, ':approve')) : null;
+    (current ?? card ?? (button.isConnected ? button : document.querySelector<HTMLInputElement>('#space')))?.focus();
   });
   const focusAfterDraft = (button: HTMLButtonElement, position: number) => queueMicrotask(() => {
     if (button.isConnected) { button.focus(); return; }
@@ -131,9 +132,13 @@ export default function App() {
       const result = kinds.length ? await window.watane.call('api.current', { space: target, kinds, subjects: null }) : { ok: [] };
       if ('err' in result) throw new Error(result.err);
       const current = Array.isArray(result.ok) ? result.ok as Attitude[] : [];
-      const attributionResult = current.length ? await window.watane.call('api.attributions', { space: target, ids: current.map(row => row.id) }) : { ok: [] };
-      if ('err' in attributionResult) throw new Error(attributionResult.err);
-      const attributionRows = Array.isArray(attributionResult.ok) ? attributionResult.ok as { id: string; 'stated-by': string; 'named-mod': string | null }[] : [];
+      const attributionRows: { id: string; 'stated-by': string; 'named-mod': string | null }[] = [];
+      for (let start = 0; start < current.length; start += 1024) {
+        try {
+          const result = await window.watane.call('api.attributions', { space: target, ids: current.slice(start, start + 1024).map(row => row.id) });
+          if ('ok' in result && Array.isArray(result.ok)) attributionRows.push(...result.ok as typeof attributionRows);
+        } catch { /* The current statements remain readable when attribution is unavailable. */ }
+      }
       const attribution = new Map(attributionRows.map(row => [row.id, row]));
       const incoming = current.map(row => ({ ...row, namedMod: attribution.get(row.id)?.['named-mod'] ?? null }));
       const known = { ...(attitudesSpace === target ? titles() : {}) };
@@ -445,7 +450,7 @@ export default function App() {
       <For each={access}>{row => <article><h3>{row.identity}</h3>
         <p class="eyebrow">Read kinds</p><For each={row['declared-reads']}>{kind => <label class="choice"><input type="checkbox" checked={(selected()[row.identity]?.reads ?? []).includes(kind)} onChange={() => toggle(row.identity, 'reads', kind)} />{kind}</label>}</For>
         <p class="eyebrow">Write kinds</p><For each={row['declared-writes']}>{kind => <label class="choice"><input type="checkbox" checked={(selected()[row.identity]?.writes ?? []).includes(kind)} onChange={() => toggle(row.identity, 'writes', kind)} />{kind}</label>}</For>
-        <Show when={row['declared-writes'].length > 0}><p class="access-warning">If you approve writing, this mod can also state these as you. They count at once, and Attitudes does not check that you made them.</p></Show>
+        <Show when={row['declared-writes'].length > 0 && row['approved-writes'].length === 0}><p class="access-warning">If you approve writing, this mod can also state these as you. They count at once, and Attitudes does not check that you made them.</p></Show>
         <Show when={row['approved-writes'].length > 0 && !selfStateAccess().includes(row.identity)}><p>This mod can draft for you, but not state as you.</p><button disabled={blocked(`access:${row.identity}:allow-self`, loadedSpace() !== space())} aria-disabled={running(`access:${row.identity}:allow-self`)} data-focus={`access:${row.identity}:allow-self`} onClick={event => void changeAccess(row.identity, 'allow-self', event.currentTarget)}>Let it state as you</button></Show>
         <div class="actions"><button disabled={blocked(`access:${row.identity}:approve`, loadedSpace() !== space() || ((selected()[row.identity]?.reads.length ?? 0) + (selected()[row.identity]?.writes.length ?? 0) === 0))} aria-disabled={running(`access:${row.identity}:approve`)} data-focus={`access:${row.identity}:approve`} onClick={(event) => void changeAccess(row.identity, 'approve', event.currentTarget)}>Approve selected</button><button disabled={blocked(`access:${row.identity}:approve-all`, loadedSpace() !== space() || row['declared-reads'].length + row['declared-writes'].length === 0)} aria-disabled={running(`access:${row.identity}:approve-all`)} data-focus={`access:${row.identity}:approve-all`} onClick={(event) => void changeAccess(row.identity, 'approve-all', event.currentTarget)}>Approve all requested</button><button disabled={blocked(`access:${row.identity}:withdraw`, loadedSpace() !== space())} aria-disabled={running(`access:${row.identity}:withdraw`)} data-focus={`access:${row.identity}:withdraw`} onClick={(event) => void changeAccess(row.identity, 'withdraw', event.currentTarget)}>Withdraw</button><button disabled={blocked(`access:${row.identity}:remove`, loadedSpace() !== space())} aria-disabled={running(`access:${row.identity}:remove`)} class="danger" data-focus={`access:${row.identity}:remove`} onClick={(event) => void changeAccess(row.identity, 'remove', event.currentTarget)}>Remove declaration</button></div>
       </article>}</For>
@@ -490,7 +495,7 @@ export default function App() {
       <Show when={listError()}><p class="list-feedback error" role="alert">{listError()}</p></Show>
       <Show when={lensFilter(attitudes(), lens()).length} fallback={<p class="empty">{attitudes().length ? 'No stated attitudes under this lens.' : 'No stated attitudes in this space yet.'}</p>}>
         <ul class="attitude-list"><For each={sortAttitudes() ? [...lensFilter(attitudes(), lens())].sort((a, b) => a.author.localeCompare(b.author) || a.voice.localeCompare(b.voice)) : lensFilter(attitudes(), lens())}>{row => <li id={`attitude-${row.id}`} classList={{ 'linked-attitude': linkedAttitude && row.subject === linkedSubject && row.kind === linkedKind }}><article tabindex={linkedAttitude && row.subject === linkedSubject && row.kind === linkedKind ? -1 : undefined}>
-          <h3>{titles()[row.subject] ?? row.subject}</h3><p class="author-line">{kindName(row.kind)} · <span class="kit-voice"><VoiceMark voice={row.voice} decorative /><span><strong>{row.author === 'self' ? row.voice === 'self' ? 'You' : 'Agent voice' : row.author}</strong><small>{row.prov.capability !== 'page' ? `, stated by ${row.prov.capability}` : ' · Person'}{row.namedMod ? ` for ${row.namedMod} (named, not checked)` : ''}</small></span></span> · {row.basis} · {row.state}</p>
+          <h3>{titles()[row.subject] ?? row.subject}</h3><p class="author-line">{kindName(row.kind)} · <span class="kit-voice"><VoiceMark voice={row.voice} decorative /><span><strong>{row.author === 'self' ? row.voice === 'self' ? 'You' : 'Agent voice' : row.author}</strong><small>{row.voice === 'self' && row.prov.source.startsWith('agent-assisted:') ? `, confirmed from a draft by ${row.prov.capability}` : row.prov.capability !== 'page' ? `, stated by ${row.prov.capability}` : ' · Person'}{row.voice.startsWith('agent:') ? ` · ${row.voice}` : ''}{row.namedMod ? ` for ${row.namedMod} (named, not checked)` : ''}</small></span></span> · {row.basis} · {row.state}</p>
           <p>Subject <code><Breakable id={row.subject} /></code> · Value (bytes) <code>{row.value.join(' ')}</code></p>
           <p><Provenance capability={row.prov.capability} source={row.prov.source} voice={row.voice} /></p>
           <Show when={row.author === 'self'}><button class="danger" aria-label={`Retract ${kindName(row.kind)} for ${titles()[row.subject] ?? row.subject} (${row.subject}), ${row.voice}`} disabled={blocked(`retract:${row.id}`, loadedSpace() !== space())} aria-disabled={running(`retract:${row.id}`)} data-focus={`retract:${row.id}`} onKeyDown={guardRetractKey} onKeyUp={guardRetractKey} onClick={event => void retractAttitude(row, event.currentTarget)}>Retract</button></Show>
