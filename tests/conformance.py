@@ -88,16 +88,17 @@ def main():
         s626_refused(preview, subject, 'not_granted')
         assert mcp(preview, 'denied', {'space': SPACE}), 'declaration granted access'
         assert mcp(preview, 'denial-code', {'space': SPACE}) == 'not_granted'
-        approve(preview, SPACE, [ITEM, SCORE], [])
-        assert mcp(preview, 's626-state-as', {'space': SPACE, 'subject': subject, 'voice': 'self', 'named-mod': None, 'value': [1]}) == 'error:not_granted'
-        assert mcp(preview, 's626-retract-as', {'space': SPACE, 'subject': subject, 'voice': 'self', 'named-mod': None}) == 'error:not_granted'
-        assert page_result(preview, 'owner.allow-self-state', {'space': SPACE, 'identity': IDENTITY}) == {'err': 'not_granted'}
         rows = page(preview, 'owner.access', {'space': SPACE})
         assert len(rows) == 1 and rows[0]['identity'] == IDENTITY and not rows[0]['approved-reads']
         # C10 capability calls use the same per-kind approval boundary as C1 reads.
         assert mcp(preview, 'c10-spaces') == []
         assert mcp(preview, 'c10-pending', {'space': SPACE, 'kinds': [SCORE]}) == ['error:not_granted']
         assert mcp(preview, 'c10-current', {'space': SPACE, 'kinds': [SCORE]}) == ['error:not_granted']
+        no_write_space = 's626-no-write'
+        approve(preview, no_write_space, [], [])
+        assert mcp(preview, 's626-state-as', {'space': no_write_space, 'subject': subject, 'voice': 'self', 'named-mod': None, 'value': [1]}) == 'error:not_granted'
+        assert mcp(preview, 's626-retract-as', {'space': no_write_space, 'subject': subject, 'voice': 'self', 'named-mod': None}) == 'error:not_granted'
+        assert page_result(preview, 'owner.allow-self-state', {'space': no_write_space, 'identity': IDENTITY}) == {'err': 'not_granted'}
         approve(preview, SPACE, [ITEM], [ITEM])
         assert mcp(preview, 'c10-current', {'space': SPACE, 'kinds': [ITEM]}) == []
         assert mcp(preview, 'c10-current', {'space': SPACE, 'kinds': [SCORE]}) == ['error:not_granted']
