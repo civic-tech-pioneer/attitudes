@@ -69,6 +69,24 @@ test('s626_ac1_ac2_F_AGT_6_old_access_upgrade_and_statement_attribution', async 
   dispose();
 });
 
+test('s626 D1.1 notice appears only before a first write approval', async () => {
+  const access = [
+    { identity: 'local/fresh', 'declared-reads': [], 'declared-writes': ['local/fresh#rating.score'], 'approved-reads': [], 'approved-writes': [] },
+    { identity: 'local/old', 'declared-reads': [], 'declared-writes': ['local/old#rating.score'], 'approved-reads': [], 'approved-writes': ['local/old#rating.score'] },
+    { identity: 'local/reader', 'declared-reads': ['local/reader#subject.item'], 'declared-writes': [], 'approved-reads': [], 'approved-writes': [] },
+  ];
+  window.watane = { call: async (name: string) => name === 'owner.access' ? { ok: access } : name === 'owner.self-state-access' ? { ok: [] } : { ok: [] }, on: () => {} } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.querySelectorAll('section[aria-labelledby="access-title"] article').length).toBe(3));
+  const cards = Array.from(host.querySelectorAll('section[aria-labelledby="access-title"] article'));
+  expect(cards[0].querySelector('.access-warning')?.textContent).toContain('If you approve writing');
+  expect(cards[1].querySelector('.access-warning')).toBeNull();
+  expect(cards[1].textContent).toContain('This mod can draft for you, but not state as you.');
+  expect(cards[2].querySelector('.access-warning')).toBeNull();
+  dispose();
+});
+
 test('ac1_F_SHW_5_demo_worklist_claims_in_place_and_marks_active_claims', async () => {
   const calls: { name: string; args: unknown }[] = [];
   let claims: { item: string; worklist: string; holder: string; expires: number }[] = [];
