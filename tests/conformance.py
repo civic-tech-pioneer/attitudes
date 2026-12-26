@@ -181,6 +181,23 @@ def main():
         assert mcp(preview, 'subject-leak', {'space': LEAK}), 'subject leak setup failed'
         approve(preview, LEAK, [SCORE], [ITEM, SCORE])
         assert mcp(preview, 'leak-blocked', {'space': LEAK}), 'adv_S236_subject_ref_leak'
+        # F-AGT-6 / F-ATT-1: the new direct call counts immediately in the old C1 reader.
+        first_agent = mcp(preview, 's626-state-as', {'space': SPACE, 'subject': subject, 'voice': 'agent', 'named-mod': 'local/triage', 'value': [11]})
+        second_agent = mcp(preview, 's626-state-as', {'space': SPACE, 'subject': subject, 'voice': 'agent', 'named-mod': 'local/ranking', 'value': [12]})
+        as_self = mcp(preview, 's626-state-as', {'space': SPACE, 'subject': subject, 'voice': 'self', 'named-mod': 'local/triage', 'value': [13]})
+        assert all(id.startswith('a:') for id in (first_agent, second_agent, as_self))
+        rows = page(preview, 'api.current', {'space': SPACE, 'kinds': [SCORE], 'subjects': [subject]})
+        by_voice = {row['voice']: row for row in rows}
+        assert by_voice['agent:' + IDENTITY + '/for:local/triage']['id'] == first_agent
+        assert by_voice['agent:' + IDENTITY + '/for:local/ranking']['id'] == second_agent
+        assert by_voice['self']['id'] == as_self and by_voice['self']['value'] == [13]
+        attribution = page(preview, 'api.attributions', {'space': SPACE, 'ids': [first_agent, second_agent, as_self]})
+        assert {(row['id'], row['stated-by'], row['named-mod']) for row in attribution} == {
+            (first_agent, IDENTITY, 'local/triage'), (second_agent, IDENTITY, 'local/ranking'), (as_self, IDENTITY, 'local/triage')}
+        assert mcp(preview, 's626-retract-as', {'space': SPACE, 'subject': subject, 'voice': 'agent', 'named-mod': 'local/triage'}) == 'ok'
+        rows = page(preview, 'api.current', {'space': SPACE, 'kinds': [SCORE], 'subjects': [subject]})
+        assert second_agent in {row['id'] for row in rows} and first_agent not in {row['id'] for row in rows}
+        assert mcp(preview, 's626-state-as', {'space': 'shared:refused', 'subject': subject, 'voice': 'self', 'named-mod': None, 'value': [1]}) == 'error:agent_voice_not_shared'
         before_withdraw = mcp(preview, 'c1-spaces')['marker']
         page(preview, 'owner.withdraw', {'space': SPACE, 'identity': IDENTITY})
         after_withdraw = mcp(preview, 'c1-spaces', {'marker': before_withdraw})

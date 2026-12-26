@@ -39,6 +39,7 @@ if [ -f wit/world.wit ]; then
   step watane-dev test --json
   [ ! -f tests/fixtures/consumer/mod.toml ] || step watane-dev test --json --dir tests/fixtures/consumer
   step python3 tests/conformance.py
+  step python3 tests/regress_S626_old_consumer.py
   step python3 tests/aggregate.py
   step python3 tests/copy_agg.py
   step python3 scripts/copy-agg.py 5e9fdcd3515a91c16bde7dfb5570bfc9766c9243 tests/fixtures/aggregate --blob 3757fe9db811fb3e9cdb8281f8d1cd2860686ef3 --check

@@ -1963,7 +1963,7 @@ fn direct_voice(
         .is_some_and(|local| !local.is_empty())
         || !identity
             .split_once('/')
-            .is_some_and(|(a, b)| !a.is_empty() && !b.is_empty())
+            .is_some_and(|(a, b)| !a.is_empty() && !b.is_empty() && !b.contains('/'))
     {
         return Err("invalid_voice".into());
     }
@@ -4268,6 +4268,10 @@ mod tests {
         );
         assert_eq!(
             direct_voice("page", "page", "self", None),
+            Err("invalid_voice".into())
+        );
+        assert_eq!(
+            direct_voice("mod:rating", "local/rating/role", "agent", None),
             Err("invalid_voice".into())
         );
     }
