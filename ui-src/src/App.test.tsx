@@ -57,10 +57,14 @@ test('s626_ac1_ac2_F_AGT_6_old_access_upgrade_and_statement_attribution', async 
   const host = document.createElement('div'); document.body.append(host);
   const dispose = render(() => <App />, host);
   await vi.waitFor(() => expect(host.textContent).toContain('This mod can draft for you, but not state as you.'));
-  expect(host.textContent).toContain('If you approve writing, this mod can also state these as you.');
+  expect(host.textContent).not.toContain('If you approve writing, this mod can also state these as you.');
+  expect(host.textContent).toContain('A mod you approve to write can state as you at once.');
   await vi.waitFor(() => expect(host.textContent).toContain('You, stated by local/rating for local/triage'));
+  expect(host.querySelector('.attitude-list .kit-voice')?.textContent).toContain('You, stated by local/rating for local/triage');
   button('Let it state as you').click();
-  await vi.waitFor(() => expect(calls.some(call => call.name === 'owner.allow-self-state')).toBe(true));
+  await vi.waitFor(() => expect(host.textContent).not.toContain('This mod can draft for you, but not state as you.'));
+  expect(button('Let it state as you')).toBeUndefined();
+  expect(document.activeElement).toBe(button('Approve selected'));
   expect(calls.find(call => call.name === 'owner.allow-self-state')?.args).toEqual({ space: 'default', identity: 'local/rating' });
   dispose();
 });
@@ -141,6 +145,40 @@ test('s626 statement rows keep role, profile and judge apart', async () => {
   const lines = Array.from(host.querySelectorAll('.attitude-list .author-line'), node => node.textContent);
   expect(new Set(lines).size).toBe(4);
   expect(lines.join('\n')).toContain('careful/judge/jev');
+  dispose();
+});
+
+test('s626 a space with more than 1024 current attitudes still lists them', async () => {
+  const rows = Array.from({ length: 1025 }, (_, index) => ({ id: `a:${index}`, space: 'default', subject: 'x:1', kind: 'local/rating#rating.score', author: 'self', voice: `agent:local/rating/for:local/m${index}`, basis: 'opinion', value: [1], seq: index, state: 'stated', prov: { capability: 'local/rating', source: 'direct' } }));
+  const chunks: number[] = [];
+  window.watane = { call: async (name: string, args: unknown) => {
+    if (name === 'owner.access') return { ok: [{ identity: 'local/rating', 'declared-reads': ['local/rating#rating.score'], 'declared-writes': [], 'approved-reads': ['local/rating#rating.score'], 'approved-writes': [] }] };
+    if (name === 'api.current') return { ok: rows };
+    if (name === 'api.attributions') { chunks.push((args as { ids: string[] }).ids.length); return { err: 'unavailable' }; }
+    if (name === 'api.get') return { ok: { title: 'T' } };
+    return { ok: [] };
+  }, on: () => {} } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.querySelectorAll('.attitude-list li').length).toBe(1025));
+  expect(chunks).toEqual([1024, 1]);
+  expect(host.textContent).not.toContain('Attitudes could not be loaded');
+  expect(host.querySelector('.attitude-list .author-line')?.textContent).not.toContain(' for local/m0 (named, not checked)');
+  dispose();
+});
+
+test('s626 a confirmed draft names the drafter without calling them the stater', async () => {
+  window.watane = { call: async (name: string) => {
+    if (name === 'owner.access') return { ok: [{ identity: 'local/rating', 'declared-reads': ['local/rating#rating.score'], 'declared-writes': [], 'approved-reads': ['local/rating#rating.score'], 'approved-writes': [] }] };
+    if (name === 'api.current') return { ok: [{ id: 'a:29', space: 'default', subject: 'x:1', kind: 'local/rating#rating.score', author: 'self', voice: 'self', basis: 'opinion', value: [1], seq: 29, state: 'stated', prov: { capability: 'local/rating', source: 'agent-assisted:a:7' } }] };
+    if (name === 'api.attributions') return { ok: [{ id: 'a:29', 'stated-by': 'page', 'named-mod': null }] };
+    if (name === 'api.get') return { ok: { title: 'T' } };
+    return { ok: [] };
+  }, on: () => {} } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.querySelector('.attitude-list .author-line')?.textContent).toContain('You, confirmed from a draft by local/rating'));
+  expect(host.querySelector('.attitude-list .author-line')?.textContent).not.toContain('stated by local/rating');
   dispose();
 });
 

@@ -43,15 +43,28 @@ def mcp(preview, name, args=None):
         return value
 
 
-def page(preview, name, args):
+def page_result(preview, name, args):
     port = preview['mcp']['url'].split(':')[2].split('/')[0]
     origin = next(p['url'].rstrip('/') for p in preview['pages']
                   if urlparse(p['url']).hostname.split('.')[0] == 'attitudes')
     request = urllib.request.Request('http://localhost:' + port + '/call', json.dumps({'fn': name, 'args': args}).encode(), headers={
         'Host': 'attitudes.localhost:' + port, 'Origin': origin, 'Content-Type': 'application/json'})
     result = json.load(urllib.request.urlopen(request))
-    assert 'ok' in result['value'], result
-    return result['value']['ok']
+    return result['value']
+
+
+def page(preview, name, args):
+    result = page_result(preview, name, args)
+    assert 'ok' in result, result
+    return result['ok']
+
+
+def s626_refused(preview, subject, code):
+    # F-SAF-1: the additive direct calls keep C1's declaration and grant refusals.
+    for voice in ('agent', 'self'):
+        args = {'space': SPACE, 'subject': subject, 'voice': voice, 'named-mod': None}
+        assert mcp(preview, 's626-state-as', {**args, 'value': [1]}) == f'error:{code}'
+        assert mcp(preview, 's626-retract-as', args) == f'error:{code}'
 
 
 def approve(preview, space, reads, writes):
@@ -67,12 +80,18 @@ def main():
         created = page(preview, 'api.get', {'id': subject})
         assert created['kind'] == ITEM and created['title'] == 'refusal target'
         assert mcp(preview, 'refusal-codes', {'space': SPACE, 'subject': subject}) == ['not_declared'] * 10
+        s626_refused(preview, subject, 'not_declared')
         assert mcp(preview, 'denied', {'space': SPACE}), 'undeclared calls must be refused'
         assert mcp(preview, 'denial-code', {'space': SPACE}) == 'not_declared'
         assert mcp(preview, 'declare'), 'consumer declaration failed'
         assert mcp(preview, 'refusal-codes', {'space': SPACE, 'subject': subject}) == ['not_granted'] * 10
+        s626_refused(preview, subject, 'not_granted')
         assert mcp(preview, 'denied', {'space': SPACE}), 'declaration granted access'
         assert mcp(preview, 'denial-code', {'space': SPACE}) == 'not_granted'
+        approve(preview, SPACE, [ITEM, SCORE], [])
+        assert mcp(preview, 's626-state-as', {'space': SPACE, 'subject': subject, 'voice': 'self', 'named-mod': None, 'value': [1]}) == 'error:not_granted'
+        assert mcp(preview, 's626-retract-as', {'space': SPACE, 'subject': subject, 'voice': 'self', 'named-mod': None}) == 'error:not_granted'
+        assert page_result(preview, 'owner.allow-self-state', {'space': SPACE, 'identity': IDENTITY}) == {'err': 'not_granted'}
         rows = page(preview, 'owner.access', {'space': SPACE})
         assert len(rows) == 1 and rows[0]['identity'] == IDENTITY and not rows[0]['approved-reads']
         # C10 capability calls use the same per-kind approval boundary as C1 reads.
@@ -183,6 +202,9 @@ def main():
         assert mcp(preview, 'leak-blocked', {'space': LEAK}), 'adv_S236_subject_ref_leak'
         # F-AGT-6 / F-ATT-1: the new direct call counts immediately in the old C1 reader.
         # F-AGT-4: exact distinct voices let a lens mute either named mod alone.
+        before_reserved = page(preview, 'api.current', {'space': SPACE, 'kinds': [SCORE], 'subjects': [subject]})
+        assert mcp(preview, 's626-source-refusal', {'space': SPACE, 'subject': subject}) == ['error:invalid_source'] * 2
+        assert page(preview, 'api.current', {'space': SPACE, 'kinds': [SCORE], 'subjects': [subject]}) == before_reserved
         first_agent = mcp(preview, 's626-state-as', {'space': SPACE, 'subject': subject, 'voice': 'agent', 'named-mod': 'local/triage', 'value': [11]})
         second_agent = mcp(preview, 's626-state-as', {'space': SPACE, 'subject': subject, 'voice': 'agent', 'named-mod': 'local/ranking', 'value': [12]})
         as_self = mcp(preview, 's626-state-as', {'space': SPACE, 'subject': subject, 'voice': 'self', 'named-mod': 'local/triage', 'value': [13]})
@@ -221,6 +243,7 @@ def main():
         assert mcp(preview, 's626-retract-as', {'space': 'shared:refused', 'subject': subject, 'voice': 'self', 'named-mod': None}) == 'error:agent_voice_not_shared'
         before_withdraw = mcp(preview, 'c1-spaces')['marker']
         page(preview, 'owner.withdraw', {'space': SPACE, 'identity': IDENTITY})
+        s626_refused(preview, subject, 'not_granted')
         after_withdraw = mcp(preview, 'c1-spaces', {'marker': before_withdraw})
         assert after_withdraw['error'] is None and after_withdraw['reread-all'] and after_withdraw['spaces'] == sorted([LEAK, demo_space]), after_withdraw
         assert mcp(preview, 'refusal-codes', {'space': SPACE, 'subject': subject}) == ['not_granted'] * 10

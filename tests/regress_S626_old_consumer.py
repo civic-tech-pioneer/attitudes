@@ -29,11 +29,16 @@ def main():
             assert response["ok"], response
             preview = response["result"]
             assert conformance.mcp(preview, "ping") is True
+            assert conformance.mcp(preview, "declare") is True
+            conformance.approve(preview, conformance.SPACE,
+                [conformance.ITEM, conformance.COMPARE, conformance.SCORE, conformance.WORK],
+                [conformance.ITEM, conformance.COMPARE, conformance.SCORE, conformance.WORK])
+            assert conformance.mcp(preview, "run") is True
         finally:
             if preview is not None:
                 subprocess.run(["watane-dev", "serve", "--stop", "--dir", str(old)],
                                cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
-    print("regress_S626_old_consumer: pre-S626 C1 consumer links")
+    print("regress_S626_old_consumer: pre-S626 C1 consumer links and runs")
 
 
 if __name__ == "__main__":

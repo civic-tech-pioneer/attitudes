@@ -211,6 +211,19 @@ const SCORE: &str = "local/attitudes-consumer#rating.score";
 const WORK: &str = "local/attitudes-consumer#rating.todo";
 const SPACE: &str = "s236-conformance";
 impl Guest for Consumer {
+    async fn s626_source_refusal(space: String, subject: String) -> Vec<String> {
+        let mut results = Vec::new();
+        for voice in ["self", "agent"] {
+            let result = host_api::state_as(
+                space.clone(), subject.clone(), SCORE.into(), vec![1], "opinion".into(),
+                api::SourceProvenance { source: "agent-assisted:a:7".into() },
+                voice.into(), None,
+            ).await;
+            results.push(result.unwrap_or_else(|error| format!("error:{error}")));
+        }
+        results
+    }
+
     async fn s626_state_as(
         space: String,
         subject: String,
