@@ -563,3 +563,15 @@ Outcomes:
 - Constraints: additive to C1; how a caller says whose statement it is and names a mod is yours to design, as small as it can be. No proof that the person acted, no per-action prompt, no signature. The confirm step for drafts stays as it is (F-AGT-2, F-AGT-3). A mod that updates or is reinstalled under the same identity keeps its approval, the accepted risk R1.1 of store TECHNICAL 7. Leaves out: "retract everything a mod stated", and any change in ranking, rating or triage.
 - Done 2026-12-26 (PR #237, rebase c7d575e7; builder Codex, reviewer Claude; 2 rounds: r1 5/9, r2 0/5; adversary BREACHED r1, HELD r2; gate about 10 minutes; 3.5 hours in flight).
 Digest: a mod you approved can state and take back attitudes as you or as an agent, and each counts at once; the Attitudes page shows which mod stated it and for which mod. A mod approved earlier needs one click, "Let it state as you".
+
+### S639: an agent's answer is stored also when something else is written at the same moment (#239) — closed: cannot happen
+Main line: F-AGT roles lose a paid answer on a plain conflict, which happens as soon as two agents work in one space. Sketched 2026-12-27 by Deputy Scissors. Builder Codex, reviewer Claude. The adversary runs on one question: can a caller use the retry to store an answer after its role, grant or claim was taken away?
+Outcomes:
+1. First show it: a test on the served programs where two roles of one space get their answers at the same moment, and one where a person states something in between. If neither can fail on main, say why in the PR, keep the tests and stop there.
+2. Every answer that arrived is stored once and counted, and its caller gets its id. The save is tried again on a conflict, a bounded number of times, with the claim, the role and the grants checked again on each try, as the first try does.
+3. Giving up or cancelling releases only its own claim. It never brings an older state of the space back, whatever was written meanwhile (`release_role_claim_with` saves a copy loaded before the refused commit).
+4. When every try fails, the caller hears `failed` and nothing is half stored.
+- Touches: `logic/src/lib.rs`, `tests/`, `design/TECHNICAL.md` where it says what a role turn stores and when.
+- Constraints: C1 stays as it is; no new state key; use `retry_write_with` or make it fit, no second mechanism. Leaves out: roles that write more than one attitude, and the cost of a write in a large space.
+- PR body: `Fixes #239`.
+- Closed 2026-12-27, nothing merged (PR #241; builder Codex; 0.65 hours). Digest: two answers at the same moment are both stored on main; one thread runs a mod's calls and the final save has no await in it. #239 closed as not planned.
