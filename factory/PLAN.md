@@ -4,18 +4,6 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## In flight
 
-### S639: an agent's answer is stored also when something else is written at the same moment (#239)
-Main line: F-AGT roles lose a paid answer on a plain conflict, which happens as soon as two agents work in one space. Sketched 2026-12-27 by Deputy Scissors. Builder Codex, reviewer Claude. The adversary runs on one question: can a caller use the retry to store an answer after its role, grant or claim was taken away?
-Outcomes:
-1. First show it: a test on the served programs where two roles of one space get their answers at the same moment, and one where a person states something in between. If neither can fail on main, say why in the PR, keep the tests and stop there.
-2. Every answer that arrived is stored once and counted, and its caller gets its id. The save is tried again on a conflict, a bounded number of times, with the claim, the role and the grants checked again on each try, as the first try does.
-3. Giving up or cancelling releases only its own claim. It never brings an older state of the space back, whatever was written meanwhile (`release_role_claim_with` saves a copy loaded before the refused commit).
-4. When every try fails, the caller hears `failed` and nothing is half stored.
-- Touches: `logic/src/lib.rs`, `tests/`, `design/TECHNICAL.md` where it says what a role turn stores and when.
-- Constraints: C1 stays as it is; no new state key; use `retry_write_with` or make it fit, no second mechanism. Leaves out: roles that write more than one attitude, and the cost of a write in a large space.
-- PR body: `Fixes #239`.
-
-
 ## Sketched
 
 ## Done
