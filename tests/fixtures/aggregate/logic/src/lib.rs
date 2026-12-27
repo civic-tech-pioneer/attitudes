@@ -212,6 +212,20 @@ impl Guest for Probe {
             .is_ok()
     }
 
+    async fn role_declare_second() -> bool {
+        api::declare_role(
+            "rater-second",
+            "fixture-rater-second",
+            WORK,
+            ITEM,
+            SCORE,
+            "assessment",
+            "stated",
+        )
+        .await
+        .is_ok()
+    }
+
     async fn role_item(space: String) -> String {
         api::subject(&space, ITEM, "Fixture role item", "Rate this fixture.", &[])
             .await
@@ -248,6 +262,12 @@ impl Guest for Probe {
                     }
                 )
             })
+    }
+
+    async fn role_turn_second(space: String, item: String) -> String {
+        api::role_turn(&space, "rater-second", &item, 60_000)
+            .await
+            .unwrap_or_else(|error| format!("error:{error:?}"))
     }
 
     async fn role_cap_held(space: String) -> String {
