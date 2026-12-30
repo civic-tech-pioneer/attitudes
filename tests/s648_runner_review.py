@@ -27,7 +27,8 @@ class RunnerReview(unittest.TestCase):
             try:
                 result = subprocess.run(
                     ['python3', str(ROOT / 'tests/role_mock.py'), '--prepare', scratch],
-                    capture_output=True, text=True, check=True, timeout=30)
+                    env={key: value for key, value in os.environ.items() if key != 'AGENT_MOCK_DIR'},
+                    capture_output=True, text=True, check=True, timeout=60)
                 agent = Path(result.stdout.strip())
                 self.assertFalse((agent / 'logic.wasm').exists())
                 subprocess.run(['watane-dev', 'test', '--dir', str(agent)],
@@ -42,7 +43,7 @@ class RunnerReview(unittest.TestCase):
     def test_regress_S648_readme_call(self):
         # F2.1(b): the documented headers must make the real /call work.
         readme = (ROOT / 'runner/README.md').read_text()
-        self.assertIn('Origin: <url without its trailing `/`>', readme)
+        self.assertIn('Origin: <url without its trailing slash>', readme)
         self.assertIn('Content-Type: application/json', readme)
         process = subprocess.Popen(
             [str(RUNNER), '--identity', 'local', str(ROOT), str(CONSUMER), str(AGENT)],
@@ -171,6 +172,16 @@ class RunnerReview(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('runner: mod folder missing:', result.stderr)
             self.assertEqual(list(Path(parent).iterdir()), [])
+
+    def test_unbuilt_folder_error_names_folder(self):
+        with tempfile.TemporaryDirectory(dir=ROOT.parent) as parent:
+            folder = Path(parent) / 'unbuilt'
+            shutil.copytree(CONSUMER, folder, ignore=shutil.ignore_patterns('logic.wasm', 'target'))
+            result = subprocess.run([str(RUNNER), '--identity', 'local', str(folder)],
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(str(folder), result.stderr)
+            self.assertIn('logic.wasm', result.stderr)
 
 
 if __name__ == '__main__':

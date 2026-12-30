@@ -115,6 +115,16 @@ async fn run(config: Config) -> Result<(), Box<dyn std::error::Error>> {
             )
             .into());
         }
+        if !folder.join("logic.wasm").is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!(
+                    "mod folder unbuilt: {} (logic.wasm missing)",
+                    folder.display()
+                ),
+            )
+            .into());
+        }
         slugs.push(Mod::read(folder)?.slug().to_string());
     }
     let mut logs = Vec::new();
