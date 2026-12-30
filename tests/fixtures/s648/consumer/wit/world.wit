@@ -4,6 +4,10 @@ interface probe {
   declare: async func() -> string;
   round-trip: async func(space: string) -> string;
   foreign-kind: async func() -> string;
+  write-kind: async func(kind: string) -> string;
+  constant-declare: async func() -> string;
+  constant-round-trip: async func(space: string) -> string;
+  read-score: async func(space: string, subject: string) -> string;
   make-item: async func(space: string) -> string;
   draft: async func(space: string, subject: string) -> string;
   role-declare: async func() -> string;

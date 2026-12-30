@@ -49,6 +49,7 @@ how each part works; the template's rules hold here.
 | `ui-src/` | the page's source: SolidJS, TypeScript (strict), Vite, Vitest | no |
 | `ui/` | the built page, committed: `npm run build` in `ui-src/` writes it; script files only, no inline script, no CDN | yes |
 | `check.sh`, `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `.cargo/`, `deny.toml` | the guardrails below | no |
+| `runner/` | signed-release test host CLI and ready-line JSON for sibling gates | no |
 
 Start the logic, the WIT world and the page when the first story needs them, not before.
 

@@ -45,6 +45,7 @@ if [ -f wit/world.wit ]; then
   step watane-dev test --json
   step watane-dev test --json --dir "$AGENT_MOCK_DIR"
   step watane-dev test --json --dir tests/fixtures/s648/consumer
+  step python3 -m unittest tests.s648_runner_review
   step python3 tests/s648_served.py
   [ ! -f tests/fixtures/consumer/mod.toml ] || step watane-dev test --json --dir tests/fixtures/consumer
   step python3 tests/conformance.py

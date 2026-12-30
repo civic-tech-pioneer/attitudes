@@ -1,6 +1,7 @@
 """Review regressions for the signed-release runner (TECHNICAL 10; F-SAF-1)."""
 import json
 import os
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -15,6 +16,23 @@ CONSUMER = ROOT / 'tests/fixtures/s648/consumer'
 
 
 class RunnerReview(unittest.TestCase):
+    def test_per_mod_null_pin_is_missing_without_pick(self):
+        # F1.1: let the host report its own missing-provider reason.
+        with tempfile.TemporaryDirectory(dir=ROOT.parent) as parent:
+            result = subprocess.run(
+                [str(RUNNER), '--identity', 'per-mod', str(AGENT), str(ROOT)],
+                env={**os.environ, 'TMPDIR': parent}, capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn('runner: missing providers:', result.stderr)
+            self.assertIn('needed by', result.stderr)
+            self.assertEqual(list(Path(parent).iterdir()), [])
+
+    def test_help_lists_port_and_home(self):
+        result = subprocess.run([str(RUNNER), '--help'], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn('--port', result.stdout)
+        self.assertIn('--home', result.stdout)
+
     def test_adv_S648_per_mod_null_pin_names_own_publisher(self):
         # F1.1: publish pins null dependencies to the consumer's own key.
         with tempfile.TemporaryDirectory(dir=ROOT.parent) as parent:
@@ -22,7 +40,7 @@ class RunnerReview(unittest.TestCase):
             cwd.mkdir()
             env = {**os.environ, 'TMPDIR': parent}
             process = subprocess.Popen(
-                [str(RUNNER), '--identity', 'per-mod', str(AGENT), str(ROOT), str(CONSUMER)],
+                [str(RUNNER), '--identity', 'per-mod', '--pick-providers', str(AGENT), str(ROOT), str(CONSUMER)],
                 cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             try:
                 line = process.stdout.readline()
@@ -36,7 +54,36 @@ class RunnerReview(unittest.TestCase):
                 self.assertTrue(all(pin == own_key for pin in pins), (own_key, pins))
             finally:
                 process.send_signal(signal.SIGTERM)
-                process.communicate(timeout=10)
+                _, errors = process.communicate(timeout=10)
+                self.assertIn(f"pin {own_key}/attitudes to ", errors)
+
+    def test_explicit_publisher_pin_uses_kept_key(self):
+        # F1.1: the first kept run gives the test a real provider key.
+        with tempfile.TemporaryDirectory(dir=ROOT.parent) as parent:
+            home = Path(parent) / 'kept'
+            env = {**os.environ, 'TMPDIR': parent}
+            args = [str(RUNNER), '--identity', 'per-mod', '--pick-providers', '--home', str(home)]
+            first = subprocess.Popen([*args, str(AGENT), str(ROOT)], env=env,
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            line = first.stdout.readline()
+            self.assertTrue(line, 'first run did not print ready')
+            provider = next(mod for mod in json.loads(line)['mods'] if mod['local'] == 'attitudes')
+            first.send_signal(signal.SIGTERM)
+            first.communicate(timeout=10)
+            copy = Path(parent) / 'pinned-consumer'
+            shutil.copytree(CONSUMER, copy, ignore=shutil.ignore_patterns('target'))
+            (copy / 'deps.json').write_text(json.dumps({'mods:attitudes': provider['identity'].split('/')[0]}) + '\n')
+            second = subprocess.Popen([*args, str(AGENT), str(ROOT), str(copy)], env=env,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            try:
+                line = second.stdout.readline()
+                self.assertTrue(line, 'explicitly pinned run did not print ready')
+                ready = json.loads(line)
+                consumer = next(mod for mod in ready['mods'] if mod['local'] == 's648-probe')
+                self.assertIn('s648-probe', consumer['identity'])
+            finally:
+                second.send_signal(signal.SIGTERM)
+                second.communicate(timeout=10)
 
     def test_ac4_stop_during_startup_removes_home(self):
         # F1.2: interruption before ready drops the home and signing keys.
@@ -45,7 +92,7 @@ class RunnerReview(unittest.TestCase):
             cwd.mkdir()
             env = {**os.environ, 'TMPDIR': parent}
             process = subprocess.Popen(
-                [str(RUNNER), '--identity', 'per-mod', str(AGENT), str(ROOT)],
+                [str(RUNNER), '--identity', 'per-mod', '--pick-providers', str(AGENT), str(ROOT)],
                 cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             try:
                 deadline = time.monotonic() + 30
