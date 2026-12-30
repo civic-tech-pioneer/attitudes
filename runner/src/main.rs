@@ -5,7 +5,9 @@ use std::sync::Arc;
 use watane_host::watane_log::Log;
 use watane_host::watane_pkg::{self as pkg, Deps, Mod, RELEASE_KIND, Release};
 use watane_host::{
-    Answer, Bind, Change, Confirm, Host, InstallRequest, Limits, Mode, Requester, Source,
+    Answer, Bind, Change, Confirm, FollowedKey, FollowedKeyError, FollowedKeySource, Host,
+    IdentitySignAsk, IdentitySignError, IdentitySignResult, IdentitySigner, InstallRequest, Limits,
+    Mode, Requester, Source,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,8 +75,55 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Config, String> 
     })
 }
 
-struct Approve;
+struct TestSigner(Log);
+impl IdentitySigner for TestSigner {
+    fn public_key(&self, _asker: &str) -> Result<String, IdentitySignError> {
+        self.0
+            .identity()
+            .map(|key| key.to_string())
+            .ok_or(IdentitySignError::NoIdentity)
+    }
+
+    fn sign(
+        &self,
+        ask: IdentitySignAsk,
+        still_granted: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<IdentitySignResult, IdentitySignError> {
+        if !still_granted() {
+            return Err(IdentitySignError::NotGranted);
+        }
+        let key = self.0.identity().ok_or(IdentitySignError::NoIdentity)?;
+        let signature = self
+            .0
+            .sign_mod_message(&ask.asker, &ask.purpose, &ask.bytes, &key)
+            .map_err(|_| IdentitySignError::Unavailable)?;
+        if !still_granted() {
+            return Err(IdentitySignError::NotGranted);
+        }
+        Ok(IdentitySignResult {
+            asker: ask.asker,
+            signature,
+        })
+    }
+}
+
+struct EmptyFollowedKeys;
+impl FollowedKeySource for EmptyFollowedKeys {
+    fn list(&self) -> Result<Vec<FollowedKey>, FollowedKeyError> {
+        Ok(vec![])
+    }
+}
+
+struct Approve {
+    signer: Arc<dyn IdentitySigner>,
+}
 impl Confirm for Approve {
+    fn followed_keys(&self) -> Option<Arc<dyn FollowedKeySource>> {
+        Some(Arc::new(EmptyFollowedKeys))
+    }
+    fn identity_signer(&self) -> Option<Arc<dyn IdentitySigner>> {
+        Some(Arc::clone(&self.signer))
+    }
     fn install(
         &self,
         request: InstallRequest,
@@ -99,10 +148,13 @@ async fn run(config: Config) -> Result<(), Box<dyn std::error::Error>> {
             .expect("temporary home exists without --home")
             .path()
     });
+    std::fs::create_dir_all(root)?;
+    let signer: Arc<dyn IdentitySigner> =
+        Arc::new(TestSigner(Log::open(&root.join("owner-signing"))?));
     let host = Host::open(
         &root.join("home"),
         Mode::Home {
-            app: Some(Arc::new(Approve)),
+            app: Some(Arc::new(Approve { signer })),
         },
         Limits::default(),
     )?;
