@@ -6,6 +6,12 @@ set -eu
 cd "$(dirname "$0")"
 step() { echo "== $*"; "$@"; }
 [ -f .claude/factory/check-docs.sh ] && step sh .claude/factory/check-docs.sh
+if [ -f runner/Cargo.toml ]; then
+  step cargo +nightly fmt --manifest-path runner/Cargo.toml --check
+  step cargo test --manifest-path runner/Cargo.toml --locked
+  step cargo clippy --manifest-path runner/Cargo.toml --all-targets --locked -- -D warnings
+  step cargo build --manifest-path runner/Cargo.toml --locked
+fi
 if [ -f attitudes-agg/Cargo.toml ]; then
   step cargo +nightly fmt --manifest-path attitudes-agg/Cargo.toml --check
   step cargo test --manifest-path attitudes-agg/Cargo.toml
@@ -37,6 +43,9 @@ if [ -f wit/world.wit ]; then
   [ "$(watane-dev --version)" = "watane-dev 0.2.0" ] || { echo "check.sh: needs watane-dev 0.2.0, found $(watane-dev --version)" >&2; exit 1; }
   step watane-dev doctor --json
   step watane-dev test --json
+  step watane-dev test --json --dir "$AGENT_MOCK_DIR"
+  step watane-dev test --json --dir tests/fixtures/s648/consumer
+  step python3 tests/s648_served.py
   [ ! -f tests/fixtures/consumer/mod.toml ] || step watane-dev test --json --dir tests/fixtures/consumer
   step python3 tests/conformance.py
   step python3 tests/regress_S626_old_consumer.py
