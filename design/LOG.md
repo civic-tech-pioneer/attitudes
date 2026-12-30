@@ -4,6 +4,8 @@
 
 S646's sketch for the triage T12b provider call adds F-AGT-7 under V3. It replaces one caller agent voice's set in a local space, bounded by immutable first refs and listed kinds. The set reuses current ids on identical input and commits changes together, giving subscribers one signal. Direct agent calls use the same identical-statement rule. The existing self and legacy paths keep their behavior. The wire call and grant checks are in store TECHNICAL 7; F-SAF-1 still governs every read and write. No vision rule or shared-space contract changes.
 
+The post-PR scale probe found that the existing save path reread and restaged every immutable subject key after each changed set. The statement-only save now leaves those keys untouched; the access, index and space shard remain in the one transaction.
+
 ## 2026-12-22: a mod needs no proof that it speaks for the person
 
 The human (Merlijn, in the project thread, on a voice call; "bot" is most likely "mod"): "a bot is in essence just a small application. You don't need a kind of generalized principle that is enforced across all bots that it has to prove that it is my voice. That could be a later addition, maybe, um, but for the most part, every mod should just offer an API or tool API so that um, mods can interact with each other. They can integrate, and it is to a human being evaluate whether a particular integration is or not." And: "so the general notion of voice is not necessary." And, earlier the same call: "why should agent evaluation be a draft state? It's just what the agent thinks, and that's fine."
