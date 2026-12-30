@@ -1,7 +1,7 @@
 //! Live capability side of the C1 conformance contract, owned by design/TECHNICAL.md section 7.
 #![expect(unsafe_code, reason = "wit-bindgen generates component ABI exports")]
 wit_bindgen::generate!({ path: "../wit", world: "attitudes-consumer", generate_all });
-use exports::mods::attitudes_consumer::probe::Guest;
+use exports::mods::attitudes_consumer::probe::{Guest, SetEntry, SetResult};
 use mods::attitudes::{api as host_api, sharing as host_sharing};
 use watane::host::{refusal, state};
 // Borrowed-argument adapters preserve the probe's original contract assertions.
@@ -211,14 +211,58 @@ const SCORE: &str = "local/attitudes-consumer#rating.score";
 const WORK: &str = "local/attitudes-consumer#rating.todo";
 const SPACE: &str = "s236-conformance";
 impl Guest for Consumer {
+    async fn s646_replace(
+        space: String,
+        within: String,
+        kinds: Vec<String>,
+        entries: Vec<SetEntry>,
+        named_mod: Option<String>,
+    ) -> SetResult {
+        let entries = entries
+            .into_iter()
+            .map(|entry| host_api::ReplacementEntry {
+                subject: entry.subject,
+                kind: entry.kind,
+                value: entry.value,
+                basis: entry.basis,
+                prov: api::SourceProvenance {
+                    source: entry.source,
+                },
+            })
+            .collect();
+        match host_api::replace_agent_set(space, within, kinds, entries, named_mod).await {
+            Ok(result) => SetResult {
+                ids: result.ids,
+                stated: result.stated,
+                retracted: result.retracted,
+                unchanged: result.unchanged,
+                error: None,
+            },
+            Err(error) => SetResult {
+                ids: Vec::new(),
+                stated: 0,
+                retracted: 0,
+                unchanged: 0,
+                error: Some(error),
+            },
+        }
+    }
     async fn s626_source_refusal(space: String, subject: String) -> Vec<String> {
         let mut results = Vec::new();
         for voice in ["self", "agent"] {
             let result = host_api::state_as(
-                space.clone(), subject.clone(), SCORE.into(), vec![1], "opinion".into(),
-                api::SourceProvenance { source: "agent-assisted:a:7".into() },
-                voice.into(), None,
-            ).await;
+                space.clone(),
+                subject.clone(),
+                SCORE.into(),
+                vec![1],
+                "opinion".into(),
+                api::SourceProvenance {
+                    source: "agent-assisted:a:7".into(),
+                },
+                voice.into(),
+                None,
+            )
+            .await;
             results.push(result.unwrap_or_else(|error| format!("error:{error}")));
         }
         results

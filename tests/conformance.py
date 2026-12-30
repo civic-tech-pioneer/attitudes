@@ -242,6 +242,42 @@ def main():
         # F-SHR-3: direct self statements in a shared space never reach the log.
         assert mcp(preview, 's626-state-as', {'space': 'shared:refused', 'subject': subject, 'voice': 'self', 'named-mod': None, 'value': [1]}) == 'error:agent_voice_not_shared'
         assert mcp(preview, 's626-retract-as', {'space': 'shared:refused', 'subject': subject, 'voice': 'self', 'named-mod': None}) == 'error:agent_voice_not_shared'
+        # F-AGT-7 / F-SAF-1: one bounded agent set changes once, then repeats without an event.
+        x = page(preview, 'api.subject', {'space': SPACE, 'kind': ITEM, 'title': 'set x', 'body': '', 'refs': [subject]})
+        y = page(preview, 'api.subject', {'space': SPACE, 'kind': ITEM, 'title': 'set y', 'body': '', 'refs': [subject]})
+        def set_entry(item, value):
+            return {'subject': item, 'kind': SCORE, 'value': [value], 'basis': 'opinion', 'source': 's646'}
+        def replace(entries, kinds=None, within=subject, space=SPACE, named='local/triage'):
+            return mcp(preview, 's646-replace', {'space': space, 'within': within, 'kinds': [SCORE] if kinds is None else kinds,
+                'entries': entries, 'named-mod': named})
+        before_event = mcp(preview, 'changed-count')
+        first = replace([set_entry(x, 1), set_entry(y, 2)])
+        assert (first['stated'], first['retracted'], first['unchanged'], first['error']) == (2, 0, 0, None), first
+        assert mcp(preview, 'changed-count') == before_event + 1
+        marker = mcp(preview, 'c1-spaces')['marker']
+        repeat = replace([set_entry(x, 1), set_entry(y, 2)])
+        assert repeat['ids'] == first['ids'] and repeat['unchanged'] == 2 and repeat['stated'] == 0, repeat
+        assert mcp(preview, 'changed-count') == before_event + 1
+        assert mcp(preview, 'c1-spaces', {'marker': marker})['spaces'] == []
+        for bad, code in [([set_entry(subject, 1)], 'subject_outside_scope'),
+                          ([set_entry(x, 1), set_entry(x, 2)], 'duplicate_entry'),
+                          ([{**set_entry(x, 1), 'source': 'agent-assisted:a:1'}], 'invalid_source')]:
+            assert replace(bad)['error'] == code
+        assert replace([set_entry(x, 1)], kinds=[])['error'] == 'kind_not_listed'
+        assert replace([set_entry(x, 1)], space='shared:refused')['error'] == 'agent_voice_not_shared'
+        assert mcp(preview, 'changed-count') == before_event + 1
+        updated = replace([set_entry(x, 3)])
+        assert (updated['stated'], updated['retracted'], updated['unchanged']) == (1, 1, 0), updated
+        assert updated['ids'][0] != first['ids'][0]
+        rows = page(preview, 'api.current', {'space': SPACE, 'kinds': [SCORE], 'subjects': [x, y]})
+        assert {row['subject'] for row in rows if row['voice'] == 'agent:' + IDENTITY + '/for:local/triage'} == {x}
+        single = mcp(preview, 's626-state-as', {'space': SPACE, 'subject': x, 'voice': 'agent', 'named-mod': 'local/triage', 'value': [9]})
+        marker = mcp(preview, 'c1-spaces')['marker']
+        count = mcp(preview, 'changed-count')
+        assert mcp(preview, 's626-state-as', {'space': SPACE, 'subject': x, 'voice': 'agent', 'named-mod': 'local/triage', 'value': [9]}) == single
+        assert mcp(preview, 'changed-count') == count and mcp(preview, 'c1-spaces', {'marker': marker})['spaces'] == []
+        assert mcp(preview, 's626-retract-as', {'space': SPACE, 'subject': y, 'voice': 'agent', 'named-mod': 'local/triage'}) == 'ok'
+        assert mcp(preview, 'changed-count') == count
         before_withdraw = mcp(preview, 'c1-spaces')['marker']
         page(preview, 'owner.withdraw', {'space': SPACE, 'identity': IDENTITY})
         s626_refused(preview, subject, 'not_granted')

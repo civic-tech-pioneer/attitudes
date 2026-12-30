@@ -37,6 +37,7 @@ the ids of this project (`F-<AREA>-<n>`, no prefix). Other projects cite them as
 ### 2.3 People and agents (serves V3)
 
 - **F-AGT-6** In a local space, a mod the participant approved to write a kind (F-SAF-1) states attitudes of that kind in the participant's own voice or in an agent voice, as the mod says, and each counts at once. The approval tells the participant that the mod can do this. Attitudes records the voice and the mod that stated it, and asks for no proof that the participant acted. In a shared space, an attitude goes out as the participant's only with the participant's signature on the batch, given in the watane app (F-SHR-3).
+- **F-AGT-7** In a local space, an approved mod can replace its complete agent-voice set for one first-reference subject and listed kinds in one bounded call. The replacement states new or different entries, retracts missing entries in that bound, and keeps identical entries with their ids. It commits all changes together and signals one change only when the set differs. A direct agent statement with identical value, basis and source keeps its id; retracting an absent direct agent statement succeeds without a change. Other voices, kinds and subjects are untouched (F-SAF-1).
 
 ## Scenarios
 
