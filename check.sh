@@ -47,6 +47,8 @@ if [ -f wit/world.wit ]; then
   step watane-dev test --json --dir tests/fixtures/s648/consumer
   step python3 -m unittest tests.s648_runner_review
   step python3 tests/s648_served.py
+  step python3 -m unittest tests.s654_version
+  step python3 tests/s654_upgrade.py
   [ ! -f tests/fixtures/consumer/mod.toml ] || step watane-dev test --json --dir tests/fixtures/consumer
   step python3 tests/conformance.py
   step python3 tests/regress_S626_old_consumer.py
