@@ -2,9 +2,14 @@
 
 ## 2026-12-30: attitudes 0.2.1 release note
 
-If you have attitudes 0.2.0 installed, this update keeps your spaces and attitudes. Mods can now replace their agent statements for one subject together, including removing statements they no longer hold. The page and saved data format are unchanged; you do not need to move or reset anything.
+Your spaces, attitudes, drafts, and enabled roles remain after updating from 0.2.0.
+Mods you approve can now state as you, state as an agent, or replace a set of agent statements together.
+A mod you approved before this update can still draft and speak as its agent. To let it state as you, choose “Let it state as you” once for that space.
+The Attitudes page shows who stated each attitude and which mod it was for. It shows that button beside older approvals.
+You need no action to keep reading or using your existing attitudes.
 
-The package name is now `mods:attitudes@0.2.1`. Its calls keep their existing meanings, and mods built against 0.2.0 remain compatible.
+For mod makers: `state-as`, `retract-as`, `attributions`, and `replace-agent-set` are added; the 0.2.0 calls still link.
+Self statements through the new calls need the person's consent for approvals made before this update.
 
 ## 2026-12-30: bounded direct agent statement replacement
 

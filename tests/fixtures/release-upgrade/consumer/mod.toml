@@ -1,0 +1,2 @@
+name = "S648 consumer probe"
+summary = "Checks new self-statement consent after a provider update."

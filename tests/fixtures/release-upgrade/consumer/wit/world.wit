@@ -1,0 +1,22 @@
+package mods:s648-probe@0.2.0;
+interface probe {
+  identity: async func() -> string;
+  declare: async func() -> string;
+  round-trip: async func(space: string) -> string;
+  foreign-kind: async func() -> string;
+  write-kind: async func(kind: string) -> string;
+  constant-declare: async func() -> string;
+  constant-round-trip: async func(space: string) -> string;
+  read-score: async func(space: string, subject: string) -> string;
+  make-item: async func(space: string) -> string;
+  draft: async func(space: string, subject: string) -> string;
+  role-declare: async func() -> string;
+  replay: async func(space: string, item: string) -> string;
+  role-turn: async func(space: string, item: string) -> string;
+  self-state: async func(space: string, subject: string) -> string;
+}
+world s648-probe {
+  import mods:attitudes/api@0.2.1;
+  import watane:host/caller@0.2.0;
+  export probe;
+}
