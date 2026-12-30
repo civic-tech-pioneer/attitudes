@@ -1442,6 +1442,15 @@ fn bump_space(data: &mut Data, space: &str) -> Result<(), String> {
 }
 
 fn save_space_with(data: &Data, space: &str, put: &StateWriter<'_>) -> Result<(), String> {
+    save_space_with_subjects(data, space, put, true)
+}
+
+fn save_space_with_subjects(
+    data: &Data,
+    space: &str,
+    put: &StateWriter<'_>,
+    stage_subjects: bool,
+) -> Result<(), String> {
     let mut access = data.clone();
     for field in ["subjects", "logs", "claims"] {
         access[field] = json!([]);
@@ -1520,11 +1529,13 @@ fn save_space_with(data: &Data, space: &str, put: &StateWriter<'_>) -> Result<()
     }
     // A local write does not change approvals. Every writer stages the access
     // key, so a concurrent withdrawal conflicts and retries the grant check.
-    for subject in array(data, "subjects")? {
-        encoded.push((
-            keyed("attitudes-v2-subject:", str_field(subject, "id")?),
-            serde_json::to_vec(subject).map_err(|_| "encode_error")?,
-        ));
+    if stage_subjects {
+        for subject in array(data, "subjects")? {
+            encoded.push((
+                keyed("attitudes-v2-subject:", str_field(subject, "id")?),
+                serde_json::to_vec(subject).map_err(|_| "encode_error")?,
+            ));
+        }
     }
     let mut keys = BTreeSet::new();
     if encoded.iter().any(|(key, _)| !keys.insert(key))
@@ -1537,7 +1548,7 @@ fn save_space_with(data: &Data, space: &str, put: &StateWriter<'_>) -> Result<()
     {
         return Err("state_key_collision".into());
     }
-    if cfg!(target_arch = "wasm32") && !cfg!(test) {
+    if stage_subjects && cfg!(target_arch = "wasm32") && !cfg!(test) {
         check_existing_subject_keys(data, &host_get)?;
     }
     stage_encoded(encoded, put)
@@ -1593,6 +1604,20 @@ fn read_write_space_checked_with(
 fn save_write_space_with(data: &Data, space: &str, put: &StateWriter<'_>) -> Result<(), String> {
     if data["space_keys"].is_array() && data["grant_keys"].is_array() {
         save_space_with(data, space, put)
+    } else {
+        save_with(data, put)
+    }
+}
+
+fn save_statement_space_with(
+    data: &Data,
+    space: &str,
+    put: &StateWriter<'_>,
+) -> Result<(), String> {
+    if data["space_keys"].is_array() && data["grant_keys"].is_array() {
+        // A statement changes no subject. Preserve subject shards without
+        // rereading or restaging each one in this transaction.
+        save_space_with_subjects(data, space, put, false)
     } else {
         save_with(data, put)
     }
@@ -2214,7 +2239,7 @@ fn replace_agent_set_write_with(
         &mut data, identity, space, within, kinds, entries, named_mod,
     )?;
     if result.1 {
-        save_write_space_with(&data, space, put)?;
+        save_statement_space_with(&data, space, put)?;
     }
     Ok(result)
 }
@@ -4689,6 +4714,139 @@ mod tests {
             Some("duplicate_entry".into())
         );
         assert_eq!(data, before);
+    }
+
+    #[test]
+    fn s646_ac3_refused_commit_keeps_old_set_whole() {
+        // F-AGT-7: a refused host commit never promotes the staged replacement.
+        let who = "local/rating";
+        let item = "local/rating#subject.item";
+        let score = "local/rating#rating.score";
+        let mut initial = json!({"next":1,"subjects":[
+            {"id":"root","space":"s","kind":item,"refs":[]},
+            {"id":"x","space":"s","kind":item,"refs":["root"]}],
+            "logs":[],"claims":[],"declarations":{},"approvals":{}});
+        access::declare(&mut initial, who, vec![item.into()], vec![score.into()]).unwrap();
+        access::approve(
+            &mut initial,
+            who,
+            "s",
+            vec![item.into()],
+            vec![score.into()],
+        )
+        .unwrap();
+        let committed = RefCell::new(initial);
+        let staged = RefCell::new(Data::Null);
+        let entry = api::ReplacementEntry {
+            subject: "x".into(),
+            kind: score.into(),
+            value: vec![1],
+            basis: "opinion".into(),
+            prov: api::SourceProvenance {
+                source: "direct".into(),
+            },
+        };
+        let result = retry_changed_write_with(
+            &|| {
+                *staged.borrow_mut() = committed.borrow().clone();
+                replace_agent_set_in_data(
+                    &mut staged.borrow_mut(),
+                    who,
+                    "s",
+                    "root",
+                    &[score.into()],
+                    std::slice::from_ref(&entry),
+                    None,
+                )
+            },
+            &|| {
+                Err(state::StateError::Refused(
+                    watane::host::refusal::Code::Internal,
+                ))
+            },
+        );
+        assert_eq!(result.err(), Some("state_unavailable".into()));
+        assert_eq!(committed.borrow()["logs"].as_array().unwrap().len(), 0);
+        assert_eq!(staged.borrow()["logs"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn s646_ac5_statement_save_stages_no_subject_keys() {
+        // F-AGT-7: the set's save cost does not grow with unrelated subjects.
+        let data = json!({"space_keys":["s"],"grant_keys":[],"space_revisions":{"s":0},
+            "marker_epoch":"epoch","meta_keys":[],"subjects":[
+                {"id":"root","space":"s","kind":"item","refs":[]}],
+            "logs":[],"claims":[]});
+        let keys = RefCell::new(Vec::new());
+        save_statement_space_with(&data, "s", &|key, _| {
+            keys.borrow_mut().push(key.to_string());
+            Ok(())
+        })
+        .unwrap();
+        assert!(keys.borrow().iter().any(|key| key == "attitudes-v2-access"));
+        assert!(keys.borrow().iter().any(|key| key == "attitudes-v2-index"));
+        assert!(
+            keys.borrow()
+                .iter()
+                .any(|key| key.starts_with("attitudes-v2-space:"))
+        );
+        assert!(
+            !keys
+                .borrow()
+                .iter()
+                .any(|key| key.starts_with("attitudes-v2-subject:"))
+        );
+    }
+
+    #[test]
+    fn s646_ac5_v2_set_reads_four_keys_per_attempt() {
+        // F-AGT-7: one access, index, grant and space read, independent of entry count.
+        let who = "local/rating";
+        let item = "local/rating#subject.item";
+        let score = "local/rating#rating.score";
+        let mut data = json!({"next":1,"subjects":[
+            {"id":"root","space":"s","kind":item,"refs":[]},
+            {"id":"x","space":"s","kind":item,"refs":["root"]}],
+            "logs":[],"claims":[],"declarations":{},"approvals":{}});
+        access::declare(&mut data, who, vec![item.into()], vec![score.into()]).unwrap();
+        access::approve(&mut data, who, "s", vec![item.into()], vec![score.into()]).unwrap();
+        let store = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
+        save_with(&data, &|key, bytes| {
+            store.borrow_mut().insert(key.into(), bytes.to_vec());
+            Ok(())
+        })
+        .unwrap();
+        let reads = RefCell::new(Vec::new());
+        let writes = RefCell::new(Vec::new());
+        let entry = api::ReplacementEntry {
+            subject: "x".into(),
+            kind: score.into(),
+            value: vec![1],
+            basis: "opinion".into(),
+            prov: api::SourceProvenance {
+                source: "direct".into(),
+            },
+        };
+        let result = replace_agent_set_write_with(
+            &|key| {
+                reads.borrow_mut().push(key.to_string());
+                Ok(store.borrow().get(key).cloned())
+            },
+            &|key, _| {
+                writes.borrow_mut().push(key.to_string());
+                Ok(())
+            },
+            who,
+            "s",
+            "root",
+            &[score.into()],
+            &[entry],
+            None,
+        )
+        .unwrap();
+        assert!(result.1);
+        assert_eq!(reads.borrow().len(), 4, "{:?}", reads.borrow());
+        assert_eq!(writes.borrow().len(), 3, "{:?}", writes.borrow());
     }
 
     #[test]
