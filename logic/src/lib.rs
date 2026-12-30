@@ -2147,7 +2147,7 @@ fn replace_agent_set_in_data(
     let current = current_agent_entries(data, space, &voice)?;
     let mut retract = Vec::new();
     for (subject, kind) in current.keys() {
-        if listed.contains(kind.as_str()) {
+        if listed.contains(kind.as_str()) && subject_in_first_ref(data, space, subject, within)? {
             access::require(
                 data,
                 identity,
@@ -2155,9 +2155,7 @@ fn replace_agent_set_in_data(
                 &[subject_kind(data, space, subject)?],
                 false,
             )?;
-            if subject_in_first_ref(data, space, subject, within)?
-                && !supplied.contains(&(subject.as_str(), kind.as_str()))
-            {
+            if !supplied.contains(&(subject.as_str(), kind.as_str())) {
                 retract.push((subject.clone(), kind.clone()));
             }
         }
@@ -5056,7 +5054,10 @@ mod tests {
             replace_agent_set_in_data(&mut data, who, "s", "root", &[score.into()], &[], None)
                 .unwrap();
         assert!(changed);
-        assert_eq!((result.stated, result.retracted, result.unchanged), (0, 1, 0));
+        assert_eq!(
+            (result.stated, result.retracted, result.unchanged),
+            (0, 1, 0)
+        );
         let current = current_agent_entries(&data, "s", voice).unwrap();
         assert!(!current.contains_key(&("inside".into(), score.into())));
         assert!(current.contains_key(&("outside".into(), score.into())));
