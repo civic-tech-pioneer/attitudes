@@ -66,6 +66,11 @@
       "returns": {"err": "invalid_voice"}
     },
     {
+      "call": "api.replace-agent-set",
+      "args": {"space": "demo", "within": "x:1", "kinds": [], "entries": [], "named-mod": null},
+      "returns": {"err": "invalid_voice"}
+    },
+    {
       "call": "api.retract-as",
       "args": {"space": "demo", "subject": "x:1", "kind": "local/rating#rating.score", "voice": "agent", "named-mod": null},
       "returns": {"err": "invalid_voice"}

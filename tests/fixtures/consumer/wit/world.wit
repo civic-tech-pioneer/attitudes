@@ -1,5 +1,20 @@
 package mods:attitudes-consumer@0.2.0;
 interface probe {
+  record set-entry {
+    subject: string,
+    kind: string,
+    value: list<u8>,
+    basis: string,
+    source: string,
+  }
+  record set-result {
+    ids: list<string>,
+    stated: u32,
+    retracted: u32,
+    unchanged: u32,
+    error: option<string>,
+  }
+  s646-replace: async func(space: string, within: string, kinds: list<string>, entries: list<set-entry>, named-mod: option<string>) -> set-result;
   ping: async func() -> bool;
   changed-count: async func() -> u64;
   record change-set {

@@ -28,7 +28,7 @@ R1.2 accepted risk: the first migration write still reads the whole v1 JSON valu
 
 ## 3. Attitudes
 
-Realises: F-ATT-1, F-ATT-2, F-ATT-3, F-ATT-5, F-AGT-1, F-AGT-6
+Realises: F-ATT-1, F-ATT-2, F-ATT-3, F-ATT-5, F-AGT-1, F-AGT-6, F-AGT-7
 
 | Field | Meaning |
 |---|---|
@@ -338,7 +338,7 @@ consumers, or the current source, so drift fails.
 
 ## 7. The interface
 
-Realises: F-SAF-1, F-AGT-1, F-AGT-2, F-AGT-3, F-AGT-5, F-AGT-6, F-ATT-2, F-SUB-1, F-SUB-2
+Realises: F-SAF-1, F-AGT-1, F-AGT-2, F-AGT-3, F-AGT-5, F-AGT-6, F-AGT-7, F-ATT-2, F-SUB-1, F-SUB-2
 
 `mods:attitudes@0.2.0` exports async functions from `api`, `owner` and
 `sharing`; the `changes.changed` outlet is async and returns the host's
@@ -432,6 +432,7 @@ subscriber read paired with the bare `changes.changed()` event.
   and `drafts`. A person's attitude defaults to `opinion` only when the page
   states it; capability and agent calls specify a basis explicitly.
 - `api.state-as` and `api.retract-as` are additive direct mod calls for local spaces. `voice` is the choice `self` or `agent`, not an arbitrary voice string; `named-mod?` is an optional full mod identity in the host's ASCII slug grammar, recorded as the caller's unchecked claim. The host caller always stamps `prov.capability`. Self requires the separate `self_state` grant above. Both calls refuse shared spaces before writing, even for `self`. `state-as` refuses caller supplied sources beginning `agent-assisted:` in either voice; only the page's draft confirmation may write that source. An agent call without a named mod uses `agent:<caller identity>`; one with a named mod uses `agent:<caller identity>/for:<named mod identity>`, which cannot become a role or another caller's voice. Both still require the kind write and subject kind read grants. The old `api.state`, `api.retract` and `api.draft` keep their signatures and behavior.
+- `api.replace-agent-set(space, within, kinds, entries, named-mod?)` replaces the exact agent voice of the authenticated caller in one local space for listed kinds on subjects whose first immutable ref is `within`. The caller gets the same derived voice and unchecked named-mod claim as `state-as`; `self` is not accepted. The call checks read on `within`'s kind, write on every listed kind, and read on each subject touched, including retractions. It rejects a shared space, unknown `within`, out-of-bound subject, unlisted kind, repeated subject/kind, more than 1024 entries, and a source beginning `agent-assisted:` before staging any write. Empty entries retract all current statements of the listed kinds in the bound; unlisted kinds remain. One attempt reads the space once, compares current value, basis and source, then stages one transaction for changed and missing entries. A successful changed transaction emits one bare `changed`; an identical set stages nothing and emits none. Its result has ordered current ids and counts `stated`, `retracted`, `unchanged`. `state-as` in agent voice likewise keeps an identical current id and `retract-as` in agent voice succeeds if absent, both without a write or event. Self and old C1 calls retain their behavior.
 - Attitudes derives voice from the authenticated host caller identity and
   rejects a mismatched voice argument on the old calls. A direct mod call uses `agent:<full mod identity>`;
   a declared role uses `agent:<identity>/<role>/<profile>`, and `relay-role-labelled` extends that role voice with `/judge/<label>`. The authenticated caller still supplies `<identity>`. MCP agents reach a capability through its tools; C1 sees the
