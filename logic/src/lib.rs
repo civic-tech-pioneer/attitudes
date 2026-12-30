@@ -5025,6 +5025,44 @@ mod tests {
     }
 
     #[test]
+    fn s646_ac2_outside_bound_unreadable_subject_stays_current() {
+        // F-AGT-7: an owned statement outside the first-ref bound is not touched.
+        let who = "local/rating";
+        let item = "local/rating#subject.item";
+        let hidden = "local/other#subject.secret";
+        let score = "local/rating#rating.score";
+        let voice = "agent:local/rating";
+        let mut data = json!({"next":3,"subjects":[
+            {"id":"root","space":"s","kind":item,"refs":[]},
+            {"id":"inside","space":"s","kind":item,"refs":["root"]},
+            {"id":"outside","space":"s","kind":hidden,"refs":[]}],
+            "logs":[],"claims":[],"declarations":{},"approvals":{}});
+        access::declare(
+            &mut data,
+            who,
+            vec![item.into(), hidden.into()],
+            vec![score.into()],
+        )
+        .unwrap();
+        access::approve(&mut data, who, "s", vec![item.into()], vec![score.into()]).unwrap();
+        let row = |id: &str, subject: &str| {
+            json!({"id":id,"space":"s","author":"self","voice":voice,
+                "subject":subject,"kind":score,"value":[1],"basis":"opinion",
+                "state":"stated","prov":{"capability":who,"space":"s","source":"direct"}})
+        };
+        data["logs"] = json!([row("a:1", "inside"), row("a:2", "outside")]);
+
+        let (result, changed) =
+            replace_agent_set_in_data(&mut data, who, "s", "root", &[score.into()], &[], None)
+                .unwrap();
+        assert!(changed);
+        assert_eq!((result.stated, result.retracted, result.unchanged), (0, 1, 0));
+        let current = current_agent_entries(&data, "s", voice).unwrap();
+        assert!(!current.contains_key(&("inside".into(), score.into())));
+        assert!(current.contains_key(&("outside".into(), score.into())));
+    }
+
+    #[test]
     fn s646_ac4_identical_agent_state_and_absent_retract_write_nothing() {
         // F-AGT-7: every compared field matters; no-op calls stage no keys.
         let who = "local/rating";
