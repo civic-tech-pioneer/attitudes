@@ -6,11 +6,12 @@ The runner uses Watane host v0.2.0. `--identity local` installs folders as `loca
 
 `--home <dir>` keeps host state and signing keys across stops. Publisher folders are named by slug (with a numeric suffix if that slug is supplied twice), so another build of the same mod keeps its identity. The ready line reports `new`, `update` or `unchanged` for each mod. A newer build under the same `local/<slug>` reads its earlier state; changing from local to a publisher identity is a separate install, not an upgrade. The host can mark a changed build at the same version as `update`; a real publish requires a raised version. Without `--home`, the home is under `TMPDIR` and is removed on SIGINT, SIGTERM and startup errors. SIGKILL relies on the OS to clear `TMPDIR`.
 
-For a gate in another repository, pin a commit **on main** that contains `runner/`. After this PR merges, the deputy will provide its merged SHA. Fetch that SHA directly; do not pin a moving PR ref. The following commands can run again with the same checkout and Cargo cache:
+For a gate in another repository, pin a commit **on main** that contains `runner/`. The commit below is the first one that has it. Fetch the commit directly; do not pin a moving PR ref. The builds need a Rust toolchain with the `wasm32-wasip2` target. The following commands can run again with the same checkout and Cargo cache:
 
 ```sh
+set -e
 RUNNER_SRC="$PWD/../.s648-runner"
-RUNNER_REV=REPLACE_WITH_MERGED_MAIN_SHA
+RUNNER_REV=1dcc6ad56c7823a2ece0af1f1aeffdb1a7c649ed
 mkdir -p "$RUNNER_SRC"
 git -C "$RUNNER_SRC" init -q
 git -C "$RUNNER_SRC" fetch --depth 1 https://github.com/civic-tech-pioneer/attitudes.git "$RUNNER_REV"
@@ -24,6 +25,8 @@ watane-dev test --dir "$RUNNER_SRC"
 watane-dev test --dir "$RUNNER_SRC/tests/fixtures/s648/consumer"
 "$RUNNER_SRC/runner/target/debug/attitudes-release-runner" --identity per-mod --pick-providers --port 0 "$AGENT_DIR" "$RUNNER_SRC" "$RUNNER_SRC/tests/fixtures/s648/consumer"
 ```
+
+The last line runs in the foreground. A gate starts it in the background with its output in a file (`… >ready.json & RUNNER_PID=$!`), waits for the ready line there, and stops it with `kill "$RUNNER_PID"`.
 
 `--port 0` asks the OS for a free localhost port and is the default. `--help` lists the options. Startup takes about 15 seconds. The runner prints one JSON ready line in this order: `{"mods": [{"change": "new|update|unchanged", "identity": "<key>/<slug>", "local": "<local-name>", "url": "http://<local-name>.localhost:N/"}], "port": N}`. Mods are sorted by slug. To call a mod, POST `{"fn":"probe.identity","args":{}}` to `http://127.0.0.1:N/call` with `Host: <local-name>.localhost:N`, `Origin: <url without its trailing slash>`, and `Content-Type: application/json`; the response is `{"value": ...}`. The URL in the ready line ends in `/`; remove that slash for `Origin`. Stop with SIGINT or SIGTERM; exit is 0. A startup error exits 1 and prints `runner: …` on stderr, including the folder path if `logic.wasm` is missing. `tests/s648_served.py` shows the full request and stop flow.
 
