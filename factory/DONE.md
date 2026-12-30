@@ -575,3 +575,22 @@ Outcomes:
 - Constraints: C1 stays as it is; no new state key; use `retry_write_with` or make it fit, no second mechanism. Leaves out: roles that write more than one attitude, and the cost of a write in a large space.
 - PR body: `Fixes #239`.
 - Closed 2026-12-27, nothing merged (PR #241; builder Codex; 0.65 hours). Digest: two answers at the same moment are both stored on main; one thread runs a mod's calls and the final save has no await in it. #239 closed as not planned.
+
+### S646: a mod replaces its whole set of agent statements in one call, and one change event follows (for dogfood-triage / T12b)
+Main line: the first of two provider parts that triage's T12b (story DT9, S640, on hold) needs; ranking's wrapper is the second. Sketched 2026-12-30 by Deputy Scissors. Builder Codex, reviewer Claude. The adversary runs: a new write call on F-SAF-1's boundary. No spec-check of its own.
+Why: triage states up to 140 priors and preferences one at a time. Every call sends `changed` to each subscriber, also when nothing differs, and one long call uses up the host's 256 deliveries, so other mods and open pages miss changes. Measured in https://github.com/civic-tech-pioneer/triage/pull/220 (the investigation comment of 2026-12-28).
+
+Outcomes:
+1. In a local space a mod gives its complete set of agent statements within a bound. Attitudes states what is new or different, retracts what is no longer in the set and leaves the rest, in one commit: all of it or nothing. The reply gives the current statement id for each entry, in the order given, and how many were stated, retracted and left alone.
+2. The bound is the space, one subject (`within`), the kinds the call lists, and the caller's one agent voice including its named mod. A statement is in the bound when the first ref of its subject is `within`. An empty set for a listed kind retracts all of that kind in the bound; a kind that is not listed is untouched.
+3. One `changed` event when something changed; none, and no write, when the set equals what is there (value, basis and source).
+4. The single calls follow outcome 3 for an agent voice: `state-as` with an identical current statement returns that statement's id, `retract-as` with nothing current succeeds, and neither writes or sends an event. The `self` voice and the older calls keep their behaviour.
+5. Nothing outside the bound changes: not a `self` statement, another capability's or named mod's, a role's, a draft, or one within another subject. The grants are those of `state-as` for every listed kind and every subject touched, including those retracted, plus read on `within`'s kind. Refused as a whole, by name, with nothing written: `self`, a shared space, an unknown `within`, a subject outside it, a kind that is not listed, the same subject and kind twice, more than 1024 entries, a source starting `agent-assisted:`.
+
+- Rulings: no source prefix (`source` is the caller's free text and gives no authority) and no scope key (a new stored field that today's statements lack); `within` uses refs, which never change. `self` is left out because what the person states on a capability's page is also `self` through that capability.
+- Touches: `wit/attitudes.wit`, `logic/src/lib.rs`, `tests/`, `design/FUNCTIONAL.md` (one new requirement after F-AGT-6, by the `spec-change` skill), `design/LOG.md`, `design/TECHNICAL.md`, `design/store/TECHNICAL.md`. No page change.
+- Constraints: additive to C1; old consumers run unchanged (as `regress_S626_old_consumer.py` proves it). No stored format change. Read the store once per attempt, not once per entry. Before outcome 4, look in this repository for anything that relies on a repeated statement getting a new id or `seq`, and name what you found in the PR.
+- Proof on the real host: a set of 140 entries in a space of about 600 statements, with time, state reads and events, for a first call, an identical one and one with a single difference; a commit that fails leaves the old set whole. Record the numbers in the PR.
+- Leaves out: ranking's wrapper, triage, shared spaces, the `self` voice.
+- Done 2026-12-30 (PR #243, rebase ab2bb06a; builder Codex, reviewer Claude; 2 rounds: r1 2/5, r2 0/2).
+Digest: a mod can replace its whole set of agent statements in one call; all of it lands or nothing, and others hear one change, or none when nothing differs.
