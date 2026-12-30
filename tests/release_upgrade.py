@@ -9,7 +9,6 @@ from role_mock import copy_mod
 from s648_served import AGENT, CONSUMER, ROOT, call, ok, start, stop
 
 PUBLISHED = '16a2c0de5734a6125f17f0d3cbc0ae8819293ba7'
-REPOSITORY = 'https://github.com/civic-tech-pioneer/attitudes.git'
 CURRENT_PROBE = ROOT / 'tests/fixtures/release-upgrade/consumer'
 
 
@@ -18,13 +17,17 @@ def command(*args: str, cwd: Path | None = None) -> str:
     return result.stdout.strip()
 
 
-def build_published(folder: Path) -> tuple[Path, Path]:
+def build_published(folder: Path) -> tuple[Path, Path, Path]:
     source = folder / 'source'
     source.mkdir()
-    command('git', 'init', '-q', cwd=source)
-    command('git', 'fetch', '--depth', '1', '--no-tags', REPOSITORY, PUBLISHED, cwd=source)
-    command('git', 'checkout', '-q', '--detach', 'FETCH_HEAD', cwd=source)
-    assert command('git', 'rev-parse', 'HEAD', cwd=source) == PUBLISHED
+    assert command('git', 'rev-parse', PUBLISHED, cwd=ROOT) == PUBLISHED
+    archive = subprocess.Popen(['git', '-C', str(ROOT), 'archive', PUBLISHED], stdout=subprocess.PIPE)
+    assert archive.stdout is not None
+    try:
+        extracted = subprocess.run(['tar', '-x', '-C', str(source)], stdin=archive.stdout, timeout=180)
+    finally:
+        archive.stdout.close()
+    assert archive.wait(timeout=180) == 0 and extracted.returncode == 0
     old = folder / 'published-attitudes'
     copy_mod(source, old)
     old_wit = (old / 'wit/attitudes.wit').read_bytes()
@@ -35,7 +38,15 @@ def build_published(folder: Path) -> tuple[Path, Path]:
     (old / '.watane-dev.json').write_text(json.dumps({'local_providers': {'agent': str(AGENT)}}))
     command('watane-dev', 'test', '--dir', str(old))
     command('watane-dev', 'test', '--dir', str(consumer))
-    return old, consumer
+    old_probe = folder / 'old-probe'
+    copy_mod(CONSUMER, old_probe)
+    (old_probe / 'wit/deps/attitudes/attitudes.wit').write_bytes(old_wit)
+    for relative in ('wit/world.wit', 'wit/deps/attitudes/world.wit'):
+        path = old_probe / relative
+        path.write_text(path.read_text().replace('mods:attitudes/api@0.2.1', 'mods:attitudes/api@0.2.0')
+                        .replace('package mods:attitudes@0.2.1;', 'package mods:attitudes@0.2.0;'))
+    command('watane-dev', 'test', '--dir', str(old_probe))
+    return old, consumer, old_probe
 
 
 def mod(ready: dict, slug: str) -> dict:
@@ -45,6 +56,7 @@ def mod(ready: dict, slug: str) -> dict:
 def saved(ready: dict, owner: dict, space: str, subject: str, score: str, shared: str | None) -> dict:
     return {
         'access': ok(ready, owner, 'owner.access', {'space': space}),
+        'subject': ok(ready, owner, 'api.get', {'id': subject}),
         'current': ok(ready, owner, 'api.current', {'space': space, 'kinds': [score], 'subjects': [subject]}),
         'history': ok(ready, owner, 'api.history', {'space': space, 'kinds': [score], 'subjects': [subject]}),
         'drafts': ok(ready, owner, 'api.drafts', {'space': space}),
@@ -54,7 +66,7 @@ def saved(ready: dict, owner: dict, space: str, subject: str, score: str, shared
     }
 
 
-def page_allows_self(ready: dict, owner: dict, identity: str, space: str) -> None:
+def page_allows_self(ready: dict, owner: dict, identity: str, space: str, subject: str) -> None:
     from playwright.sync_api import sync_playwright
     with sync_playwright() as playwright:
         system_chromium = Path('/usr/bin/chromium')
@@ -71,20 +83,37 @@ def page_allows_self(ready: dict, owner: dict, identity: str, space: str) -> Non
             row.get_by_text('This mod can draft for you, but not state as you.').wait_for()
             row.get_by_role('button', name='Let it state as you').click()
             page.get_by_role('status').filter(has_text=f'Allowed {identity} to state as you in {space}.').wait_for()
+            row.get_by_role('button', name='Withdraw').click()
+            page.get_by_role('status').filter(has_text=f'Withdrew access for {identity} in {space}.').wait_for()
+            assert identity not in ok(ready, owner, 'owner.self-state-access', {'space': space})
+            probe = mod(ready, 's648-probe')
+            assert call(ready, probe, 'probe.self-state', {'space': space, 'subject': subject}) == 'error:not_granted'
+            row.get_by_role('button', name='Approve all requested').click()
+            page.get_by_role('status').filter(has_text=f'Approved all requested access for {identity} in {space}.').wait_for()
+            assert identity in ok(ready, owner, 'owner.self-state-access', {'space': space})
         finally:
             browser.close()
 
 
-def check_upgrade(mode: str, old: Path, old_consumer: Path, home: Path) -> None:
+def check_upgrade(mode: str, old: Path, old_consumer: Path, old_s648: Path, home: Path) -> None:
     space = f's654-published-{mode}'
-    first, ready = start(mode, [AGENT, old, old_consumer, CONSUMER], home)
+    first, ready = start(mode, [AGENT, old, old_consumer, old_s648], home)
     try:
         owner = mod(ready, 'attitudes')
         old_probe = mod(ready, 'attitudes-consumer')
         probe = mod(ready, 's648-probe')
         assert owner['change'] == 'new', owner
         assert call(ready, old_probe, 'probe.ping', {}) is True
-        assert isinstance(call(ready, old_probe, 'probe.c10-spaces', {}), list)
+        assert call(ready, old_probe, 'probe.c10-spaces', {}) == []
+        if mode == 'local':
+            assert call(ready, old_probe, 'probe.declare', {}) is True
+            old_kinds = ['local/attitudes-consumer#' + kind for kind in
+                         ('subject.item', 'subject.comparison', 'rating.score', 'rating.todo')]
+            ok(ready, owner, 'owner.approve', {'space': 's236-conformance', 'identity': old_probe['identity'],
+                                              'reads': old_kinds, 'writes': old_kinds})
+            assert call(ready, old_probe, 'probe.run', {}) is True
+            old_before = call(ready, old_probe, 'probe.history-check', {'space': 's236-conformance'})
+            assert old_before and not any(row.startswith('error:') for row in old_before), old_before
         assert call(ready, probe, 'probe.declare', {}) == 'ok'
         identity = probe['identity']
         kinds = [f'{identity}#{kind}' for kind in ('subject.item', 'rating.score', 'rating.todo')]
@@ -103,6 +132,10 @@ def check_upgrade(mode: str, old: Path, old_consumer: Path, home: Path) -> None:
         shared = ok(ready, owner, 'owner.create-shared', {
             'title': 'S654 upgrade', 'nonce': '00112233445566778899aabbccddeeff', 'members': []})
         before = saved(ready, owner, space, subject, kinds[1], shared)
+        assert before['subject']['id'] == subject, before['subject']
+        assert len(before['history']) >= 2, before['history']
+        assert any(row['identity'] == identity and row['approved-writes'] == sorted(kinds)
+                   for row in before['access']), before['access']
         assert any(row['voice'] == f'agent:{identity}' for row in before['current']), before['current']
         assert any(row['voice'] == 'self' and row['value'] == [8] for row in before['current']), before['current']
         assert any(row['id'] == pending for row in before['drafts']), before['drafts']
@@ -117,15 +150,19 @@ def check_upgrade(mode: str, old: Path, old_consumer: Path, home: Path) -> None:
         old_probe2 = mod(ready, 'attitudes-consumer')
         probe2 = mod(ready, 's648-probe')
         assert owner2['identity'] == owner['identity'] and owner2['change'] == 'update', (owner, owner2)
+        if mode == 'shared':
+            assert not owner2['identity'].startswith('local/'), owner2
         assert old_probe2['identity'] == old_probe['identity'], (old_probe, old_probe2)
         assert probe2['identity'] == identity, (probe, probe2)
         assert call(ready, old_probe2, 'probe.ping', {}) is True
-        assert isinstance(call(ready, old_probe2, 'probe.c10-spaces', {}), list)
+        assert call(ready, old_probe2, 'probe.c10-spaces', {}) == []
+        if mode == 'local':
+            assert call(ready, old_probe2, 'probe.history-check', {'space': 's236-conformance'}) == old_before
         assert saved(ready, owner2, space, subject, kinds[1], shared) == before
         # F-AGT-6: an approval written by 0.2.0 gives no consent to the new self path.
         assert identity not in ok(ready, owner2, 'owner.self-state-access', {'space': space})
         assert call(ready, probe2, 'probe.self-state', {'space': space, 'subject': subject}) == 'error:self_state_not_granted'
-        page_allows_self(ready, owner2, identity, space)
+        page_allows_self(ready, owner2, identity, space, subject)
         assert identity in ok(ready, owner2, 'owner.self-state-access', {'space': space})
         stated = call(ready, probe2, 'probe.self-state', {'space': space, 'subject': subject})
         assert stated.startswith('a:'), stated
@@ -139,9 +176,9 @@ def main() -> None:
     assert os.environ.get('AGENT_MOCK_DIR'), 'the gate must supply its built agent fixture'
     with tempfile.TemporaryDirectory(dir=ROOT.parent, prefix='.release-upgrade-') as scratch:
         folder = Path(scratch)
-        old, old_consumer = build_published(folder)
+        old, old_consumer, old_s648 = build_published(folder)
         for mode in ('local', 'shared'):
-            check_upgrade(mode, old, old_consumer, folder / f'{mode}-home')
+            check_upgrade(mode, old, old_consumer, old_s648, folder / f'{mode}-home')
             print(f'{mode}: published 0.2.0 home and consumer updated to 0.2.1')
 
 

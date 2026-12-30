@@ -16,7 +16,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix=".s626-old-", dir=ROOT.parent) as directory:
         old = Path(directory) / "consumer"
         shutil.copytree(FIXTURE, old, ignore=shutil.ignore_patterns("target", "logic.wasm"))
-        for name in ("wit/world.wit", "wit/deps/attitudes/attitudes.wit", "logic/src/lib.rs"):
+        for name in ("wit/world.wit", "wit/deps/attitudes/attitudes.wit", "wit/deps/attitudes/world.wit", "logic/src/lib.rs"):
             path = f"tests/fixtures/consumer/{name}"
             original = subprocess.check_output(["git", "show", f"{BASE}:{path}"], cwd=ROOT)
             (old / name).write_bytes(original)

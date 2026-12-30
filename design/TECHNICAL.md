@@ -102,6 +102,7 @@ Not protected: inside-view ids are truncated; ids with a long shared prefix can 
 the full id is in the node title.
 Not protected R4.3: owner-replayed `recorded` attitudes of any identity do not
 close the capability replay gate; they are not live under section 6.
+Not protected A1.3 (accepted): 0.2.0 treats recorded `agent:<identity>/for:<named mod>` attitudes as replay data. After a downgrade, a demo space whose only live rows are these statements can pass the capability replay gate.
 Not protected R4.4: an owner retraction in a demo space counts as live, so
 one-click capability replay is refused until the demo is reloaded. A granted
 capability can also infer whether other capabilities' kinds have live attitudes

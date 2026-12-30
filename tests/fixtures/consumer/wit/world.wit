@@ -51,9 +51,9 @@ interface probe {
 }
 world attitudes-consumer {
   import wasi:clocks/system-clock@0.3.0;
-  import mods:attitudes/api@0.2.0;
-  import mods:attitudes/sharing@0.2.0;
+  import mods:attitudes/api@0.2.1;
+  import mods:attitudes/sharing@0.2.1;
   import watane:host/state@0.2.0;
   export probe;
-  export mods:attitudes/changes@0.2.0;
+  export mods:attitudes/changes@0.2.1;
 }

@@ -3,10 +3,12 @@
 ## 2026-12-30: attitudes 0.2.1 release note
 
 Your spaces, attitudes, drafts, and enabled roles remain after updating from 0.2.0.
-Mods you approve can now state as you, state as an agent, or replace a set of agent statements together.
-A mod you approved before this update can still draft and speak as its agent. To let it state as you, choose “Let it state as you” once for that space.
-The Attitudes page shows who stated each attitude and which mod it was for. It shows that button beside older approvals.
-You need no action to keep reading or using your existing attitudes.
+Mods you approve to write can now state as you, state as their agent for a mod they name, or replace a set of their agent statements at once.
+A mod you approved before this update can still draft and state in its agent voice. To let it state as you, choose “Let it state as you” once for that space.
+To stop direct self statements, withdraw that mod's access in the space; approving it again grants the consent anew.
+The Attitudes page shows the stating mod on agent rows and the proposing mod on confirmed drafts.
+When a mod names one it acted for, the page shows that name as its claim; Attitudes does not check it.
+Older write approvals show the consent button; you need no action to keep reading or using your existing attitudes.
 
 For mod makers: `state-as`, `retract-as`, `attributions`, and `replace-agent-set` are added; the 0.2.0 calls still link.
 Self statements through the new calls need the person's consent for approvals made before this update.

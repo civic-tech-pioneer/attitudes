@@ -15,7 +15,7 @@ interface probe {
   role-turn: async func(space: string, item: string) -> string;
 }
 world s648-probe {
-  import mods:attitudes/api@0.2.0;
+  import mods:attitudes/api@0.2.1;
   import watane:host/caller@0.2.0;
   export probe;
 }
