@@ -1,0 +1,2 @@
+name = "S648 consumer probe"
+summary = "Checks published identity against the live attitudes provider."
