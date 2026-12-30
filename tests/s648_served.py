@@ -3,6 +3,8 @@ import json
 import os
 import signal
 import subprocess
+import shutil
+import tempfile
 import urllib.request
 from pathlib import Path
 
@@ -12,8 +14,13 @@ CONSUMER = ROOT / 'tests/fixtures/s648/consumer'
 AGENT = Path(os.environ.get('AGENT_MOCK_DIR', ROOT.parent / 'agentic-harness/mock'))
 
 
-def start(mode, folders):
-    process = subprocess.Popen([str(RUNNER), '--identity', mode, *map(str, folders)], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+def start(mode, folders, home=None):
+    args = [str(RUNNER), '--identity', mode]
+    if mode == 'per-mod':
+        args.append('--pick-providers')
+    if home is not None:
+        args += ['--home', str(home)]
+    process = subprocess.Popen([*args, *map(str, folders)], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     line = process.stdout.readline()
     if not line:
         raise RuntimeError(f'runner exited: {process.stderr.read()}')
@@ -50,7 +57,9 @@ def check(mode, consumers):
     try:
         mods = ready['mods']
         assert len(mods) == consumers + 2, mods
-        owner = mods[1]
+        owner = next(mod for mod in mods if mod['local'] == 'attitudes')
+        agent = next(mod for mod in mods if mod['local'] == 'agent')
+        probes = [mod for mod in mods if mod['local'].startswith('s648-probe')]
         # F-SAF-1: the host supplies the exact local or publisher identity to every mod.
         key = owner['identity'].split('/')[0]
         assert (key == 'local') == (mode == 'local'), mods
@@ -68,10 +77,16 @@ def check(mode, consumers):
                 page.get_by_role('heading', name='Attitudes', exact=True).wait_for()
             finally:
                 browser.close()
-        for consumer in mods[2:]:
+        for index, consumer in enumerate(probes):
             identity = consumer['identity']
             assert call(ready, consumer, 'probe.identity', {}) == identity
             assert call(ready, consumer, 'probe.declare', {}) == 'ok'
+            if index == 1:
+                assert call(ready, consumer, 'probe.round-trip', {'space': 's648'}) == 'not_granted'
+                assert call(ready, consumer, 'probe.write-kind', {'kind': f"{probes[0]['identity']}#rating.score"}) == 'kind_not_owned'
+            assert call(ready, consumer, 'probe.constant-declare', {}) == ('ok' if mode == 'local' else 'kind_not_owned')
+            if mode != 'local':
+                assert call(ready, consumer, 'probe.constant-round-trip', {'space': 's648'}) == 'not_declared'
             kinds = [f'{identity}#subject.item', f'{identity}#rating.score', f'{identity}#rating.todo']
             access = ok(ready, owner, 'owner.access', {'space': 's648'})
             assert any(row['identity'] == identity and row['declared-writes'] == sorted(kinds) for row in access), access
@@ -111,24 +126,55 @@ def check(mode, consumers):
             turn_item = call(ready, consumer, 'probe.make-item', {'space': turn_space})
             ask = json.dumps({'body': '', 'refs': [], 'title': 'S648 item', 'type': kinds[0]}, sort_keys=True, separators=(',', ':'))
             answer = json.dumps([{'type': 'text', 'text': json.dumps([41])}], separators=(',', ':'))
-            ok(ready, mods[0], 'script.install', {'profile': 'fixture-rater', 'subject': ask, 'answer': answer, 'failed': False})
-            ok(ready, mods[0], 'script.allow', {'client': owner['identity'], 'profile': 'fixture-rater'})
+            ok(ready, agent, 'script.install', {'profile': 'fixture-rater', 'subject': ask, 'answer': answer, 'failed': False})
+            ok(ready, agent, 'script.allow', {'client': owner['identity'], 'profile': 'fixture-rater'})
             turned = call(ready, consumer, 'probe.role-turn', {'space': turn_space, 'item': turn_item})
             assert turned.startswith('a:'), turned
             turn_rows = ok(ready, owner, 'api.current', {'space': turn_space, 'kinds': [kinds[1]], 'subjects': [turn_item]})
             assert len(turn_rows) == 1 and turn_rows[0]['voice'] == f'agent:{identity}/rater/fixture-rater', turn_rows
-            assert call(ready, consumer, 'probe.foreign-kind', {}) == 'kind_not_owned'
         publishers = {mod['identity'].split('/')[0] for mod in mods}
         assert len(publishers) == (len(mods) if mode == 'per-mod' else 1), mods
         if consumers == 2:
-            assert mods[2]['identity'] != mods[3]['identity']
-            assert mods[2]['local'] != mods[3]['local']
+            assert probes[0]['identity'] != probes[1]['identity']
+            assert probes[0]['local'] != probes[1]['local']
         print(f'{mode}: ' + ', '.join(mod['identity'] for mod in mods))
     finally:
         stop(process)
+
+
+def check_kept_home(mode):
+    with tempfile.TemporaryDirectory() as parent:
+        home = Path(parent) / 'kept'
+        newer = Path(parent) / 'consumer-newer'
+        shutil.copytree(CONSUMER, newer, ignore=shutil.ignore_patterns('target'))
+        manifest = newer / 'mod.toml'
+        manifest.write_text(manifest.read_text().replace('Checks published identity against the live attitudes provider.', 'Checks a kept home after another build.'))
+        first, ready = start(mode, [AGENT, ROOT, CONSUMER], home)
+        try:
+            owner = next(mod for mod in ready['mods'] if mod['local'] == 'attitudes')
+            probe = next(mod for mod in ready['mods'] if mod['local'] == 's648-probe')
+            assert probe['change'] == 'new', probe
+            assert call(ready, probe, 'probe.declare', {}) == 'ok'
+            kinds = [f"{probe['identity']}#{kind}" for kind in ('subject.item', 'rating.score', 'rating.todo')]
+            ok(ready, owner, 'owner.approve', {'space': 's648-kept', 'identity': probe['identity'], 'reads': kinds, 'writes': kinds})
+            written = call(ready, probe, 'probe.round-trip', {'space': 's648-kept'})
+            assert '|a:' in written, written
+            subject = written.split('|')[0]
+        finally:
+            stop(first)
+        second, ready = start(mode, [AGENT, ROOT, newer], home)
+        try:
+            probe2 = next(mod for mod in ready['mods'] if mod['local'] == 's648-probe')
+            assert probe2['identity'] == probe['identity'], (probe, probe2)
+            assert probe2['change'] == 'update', probe2
+            assert call(ready, probe2, 'probe.read-score', {'space': 's648-kept', 'subject': subject}) == 'ok'
+        finally:
+            stop(second)
 
 
 if __name__ == '__main__':
     check('local', 1)
     check('shared', 1)
     check('per-mod', 2)
+    check_kept_home('local')
+    check_kept_home('shared')
