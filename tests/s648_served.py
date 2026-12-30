@@ -132,6 +132,7 @@ def check(mode, consumers):
             assert call(ready, consumer, 'probe.constant-declare', {}) == ('ok' if mode == 'local' else 'kind_not_owned')
             if mode != 'local':
                 assert call(ready, consumer, 'probe.constant-round-trip', {'space': 's648'}) == 'not_declared'
+            assert call(ready, consumer, 'probe.foreign-kind', {}) == 'kind_not_owned'
         publishers = {mod['identity'].split('/')[0] for mod in mods}
         assert len(publishers) == (len(mods) if mode == 'per-mod' else 1), mods
         if consumers == 2:
