@@ -4,6 +4,22 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## In flight
 
+### S648: mods can be run under a publisher's name in a test, and attitudes works there (for dogfood-triage / T13)
+Main line, ahead of the rest: no published version of triage, rating, ranking or deliberation can write to Attitudes, so no published install can hold a board. A mod from a folder runs as `local/<slug>`, one from a publisher as `<publisher key>/<slug>`, and the mods write `local/<slug>` as a constant; attitudes refuses a kind its caller does not own (`kind_not_owned`). Sketched 2026-12-30 by Deputy Scissors. Builder Codex, reviewer Claude. The adversary runs. No spec-check of its own. Why this way, with the traps found: https://github.com/civic-tech-pioneer/ranking/blob/main/factory/decisions/D003-own-identity.md
+
+Outcomes:
+1. One command takes folders of built mods and starts them headless on Linux as signed releases under throwaway publisher keys, one key for all or a key per mod, and serves their pages and calls on localhost as a preview does. It needs no desktop app, no real publisher key and no network beyond localhost. It says each mod's installed name, and leaves nothing behind when it stops.
+2. The same command starts the same folders as `local/<slug>`, so one test runs both ways.
+3. Other mods' repositories can use it from their own gate: documented in one short section, pinned by commit, with a build that a gate can afford (say the time, cold and cached).
+4. Attitudes itself runs under a publisher's name: declare, approve, state, read, draft and confirm, retract, a role turn with the agent mock, a replay, the page. A consumer under another publisher does the same; a consumer that writes a kind of another owner is still refused; two mods with one slug under two publishers stay apart (F-SAF-1).
+5. Whatever in attitudes only works under `local/` is fixed or, when it is no small fix, named in the PR.
+
+- Start from watane's own support: `host/tests/it/verify.rs` signs a release with a temporary log and installs it through the host; `watane-dev` has no such option, and a change to watane is out of scope because it needs a release. Pin watane at tag v0.2.0. If the host library cannot be used from outside watane's workspace, stop and say why (BLOCKED).
+- Push the runner first, as soon as it starts one mod: three other slices wait for it.
+- Touches: a new folder for the runner, `tests/`, `check.sh`, `.github/workflows/factory-ci.yml` only if the gate needs it, `design/TECHNICAL.md`; `logic/src/` only for outcome 5.
+- Leaves out: rating, ranking, deliberation, triage, publishing anything, any weaker check.
+
+
 ## Sketched
 
 ## Done
