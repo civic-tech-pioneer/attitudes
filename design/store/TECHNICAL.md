@@ -340,7 +340,7 @@ consumers, or the current source, so drift fails.
 
 Realises: F-SAF-1, F-AGT-1, F-AGT-2, F-AGT-3, F-AGT-5, F-AGT-6, F-AGT-7, F-ATT-2, F-SUB-1, F-SUB-2
 
-`mods:attitudes@0.2.0` exports async functions from `api`, `owner` and
+`mods:attitudes@0.2.1` exports async functions from `api`, `owner` and
 `sharing`; the `changes.changed` outlet is async and returns the host's
 `result<_, code>`. Its event still carries no space or kind. Other C1 calls
 retain their values, errors, grants and source guarantee. `run-role` and

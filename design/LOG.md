@@ -1,5 +1,11 @@
 # Design change log
 
+## 2026-12-30: attitudes 0.2.1 release note
+
+If you have attitudes 0.2.0 installed, this update keeps your spaces and attitudes. Mods can now replace their agent statements for one subject together, including removing statements they no longer hold. The page and saved data format are unchanged; you do not need to move or reset anything.
+
+The package name is now `mods:attitudes@0.2.1`. Its calls keep their existing meanings, and mods built against 0.2.0 remain compatible.
+
 ## 2026-12-30: bounded direct agent statement replacement
 
 S646's sketch for the triage T12b provider call adds F-AGT-7 under V3. It replaces one caller agent voice's set in a local space, bounded by immutable first refs and listed kinds. The set reuses current ids on identical input and commits changes together, giving subscribers one signal. Direct agent calls use the same identical-statement rule. The existing self and legacy paths keep their behavior. The wire call and grant checks are in store TECHNICAL 7; F-SAF-1 still governs every read and write. No vision rule or shared-space contract changes.

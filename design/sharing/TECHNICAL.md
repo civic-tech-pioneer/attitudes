@@ -269,7 +269,7 @@ Not protected A1.1 (#176): if this home's own key leaves the roster or becomes e
 
 ### 8.6 The interface (C10)
 
-C10 extends C1: one interface `sharing` in `mods:attitudes@0.2.0`,
+C10 extends C1: one interface `sharing` in `mods:attitudes@0.2.1`,
 exported by the world `attitudes` beside `api` and `owner`, and six owner
 calls. C1-async keeps their meaning and errors while making each callable function async.
 
