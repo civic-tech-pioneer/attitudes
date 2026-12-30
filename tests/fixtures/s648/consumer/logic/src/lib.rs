@@ -135,5 +135,26 @@ impl Guest for Probe {
             Err(error) => error,
         }
     }
+    async fn write_kind(kind: String) -> String {
+        api::declare(vec![], vec![kind]).await.map(|()| "ok".into()).unwrap_or_else(|error| error)
+    }
+    async fn constant_declare() -> String {
+        api::declare(
+            vec!["local/s648-probe#subject.item".into()],
+            vec!["local/s648-probe#subject.item".into(), "local/s648-probe#rating.score".into()],
+        ).await.map(|()| "ok".into()).unwrap_or_else(|error| error)
+    }
+    async fn constant_round_trip(space: String) -> String {
+        api::subject(space, "local/s648-probe#subject.item".into(), "S648 item".into(), "".into(), vec![])
+            .await.map(|_| "ok".into()).unwrap_or_else(|error| error)
+    }
+    async fn read_score(space: String, subject: String) -> String {
+        let id = match own() { Ok(id) => id, Err(error) => return error };
+        match api::current(space, vec![format!("{id}#rating.score")], Some(vec![subject])).await {
+            Ok(rows) if rows.len() == 1 && rows[0].value == [7] => "ok".into(),
+            Ok(_) => "missing_score".into(),
+            Err(error) => error,
+        }
+    }
 }
 export!(Probe);

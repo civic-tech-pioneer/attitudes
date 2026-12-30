@@ -84,9 +84,6 @@ def check(mode, consumers):
             if index == 1:
                 assert call(ready, consumer, 'probe.round-trip', {'space': 's648'}) == 'not_granted'
                 assert call(ready, consumer, 'probe.write-kind', {'kind': f"{probes[0]['identity']}#rating.score"}) == 'kind_not_owned'
-            assert call(ready, consumer, 'probe.constant-declare', {}) == ('ok' if mode == 'local' else 'kind_not_owned')
-            if mode != 'local':
-                assert call(ready, consumer, 'probe.constant-round-trip', {'space': 's648'}) == 'not_declared'
             kinds = [f'{identity}#subject.item', f'{identity}#rating.score', f'{identity}#rating.todo']
             access = ok(ready, owner, 'owner.access', {'space': 's648'})
             assert any(row['identity'] == identity and row['declared-writes'] == sorted(kinds) for row in access), access
@@ -132,6 +129,9 @@ def check(mode, consumers):
             assert turned.startswith('a:'), turned
             turn_rows = ok(ready, owner, 'api.current', {'space': turn_space, 'kinds': [kinds[1]], 'subjects': [turn_item]})
             assert len(turn_rows) == 1 and turn_rows[0]['voice'] == f'agent:{identity}/rater/fixture-rater', turn_rows
+            assert call(ready, consumer, 'probe.constant-declare', {}) == ('ok' if mode == 'local' else 'kind_not_owned')
+            if mode != 'local':
+                assert call(ready, consumer, 'probe.constant-round-trip', {'space': 's648'}) == 'not_declared'
         publishers = {mod['identity'].split('/')[0] for mod in mods}
         assert len(publishers) == (len(mods) if mode == 'per-mod' else 1), mods
         if consumers == 2:
