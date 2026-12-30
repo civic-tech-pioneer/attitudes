@@ -4642,6 +4642,50 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
+    fn regress_s646_agent_state_as_reads_once_per_attempt() {
+        let who = "local/rating";
+        let item = "local/rating#subject.item";
+        let score = "local/rating#rating.score";
+        let mut data = json!({"next":1,"subjects":[{"id":"x","space":"s","kind":item,"refs":[]}],
+            "logs":[],"claims":[],"declarations":{},"approvals":{}});
+        access::declare(&mut data, who, vec![item.into()], vec![score.into()]).unwrap();
+        access::approve(&mut data, who, "s", vec![item.into()], vec![score.into()]).unwrap();
+        let store = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
+        let put = |k: &str, b: &[u8]| { store.borrow_mut().insert(k.into(), b.to_vec()); Ok(()) };
+        save_with(&data, &put).unwrap();
+        let reads = Cell::new(0);
+        let get = |k: &str| { reads.set(reads.get() + 1); Ok(store.borrow().get(k).cloned()) };
+        let v = "agent:local/rating";
+        agent_state_as_write_with(&get, &put, who, "s", "x", score, &[1], "opinion", "d", v, None).unwrap();
+        assert_eq!(reads.get(), 4, "changing state-as");
+        reads.set(0);
+        agent_retract_as_write_with(&get, &put, who, "s", "x", score, v, None).unwrap();
+        assert_eq!(reads.get(), 4, "changing retract-as");
+    }
+
+    #[test]
+    fn adv_s646_first_ref_oracle_on_unreadable_subject() {
+        let who = "local/rating";
+        let item = "local/rating#subject.item";
+        let hidden = "local/other#subject.secret";
+        let score = "local/rating#rating.score";
+        let mut data = json!({"next": 1, "subjects": [
+            {"id":"root", "space":"s", "kind":item, "refs":[]},
+            {"id":"child", "space":"s", "kind":hidden, "refs":["root"]},
+            {"id":"stranger", "space":"s", "kind":hidden, "refs":[]}
+        ], "logs":[], "claims":[], "declarations":{}, "approvals":{}});
+        access::declare(&mut data, who, vec![item.into(), hidden.into()], vec![score.into()]).unwrap();
+        access::approve(&mut data, who, "s", vec![item.into()], vec![score.into()]).unwrap();
+        let entry = |subject: &str| api::ReplacementEntry { subject: subject.into(), kind: score.into(),
+            value: vec![1], basis: "opinion".into(), prov: api::SourceProvenance { source: "direct".into() } };
+        let kinds = vec![score.into()];
+        let child = replace_agent_set_in_data(&mut data, who, "s", "root", &kinds, &[entry("child")], None).err();
+        let stranger = replace_agent_set_in_data(&mut data, who, "s", "root", &kinds, &[entry("stranger")], None).err();
+        assert_eq!(child, Some("not_granted".into()));
+        assert_eq!(stranger, child, "refusal reveals the hidden subject's first ref");
+    }
+
+    #[test]
     fn s646_ac1_ac2_ac3_replace_set_is_bounded_and_idempotent() {
         // F-AGT-7 / F-SAF-1: the replacement is a single validated state change.
         let who = "local/rating";
