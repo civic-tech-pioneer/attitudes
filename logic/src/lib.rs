@@ -2133,9 +2133,6 @@ fn replace_agent_set_in_data(
         if entry.prov.source.starts_with("agent-assisted:") {
             return Err("invalid_source".into());
         }
-        if !subject_in_first_ref(data, space, &entry.subject, within)? {
-            return Err("subject_outside_scope".into());
-        }
         access::require(
             data,
             identity,
@@ -2143,11 +2140,14 @@ fn replace_agent_set_in_data(
             &[subject_kind(data, space, &entry.subject)?],
             false,
         )?;
+        if !subject_in_first_ref(data, space, &entry.subject, within)? {
+            return Err("subject_outside_scope".into());
+        }
     }
     let current = current_agent_entries(data, space, &voice)?;
     let mut retract = Vec::new();
     for (subject, kind) in current.keys() {
-        if listed.contains(kind.as_str()) && subject_in_first_ref(data, space, subject, within)? {
+        if listed.contains(kind.as_str()) {
             access::require(
                 data,
                 identity,
@@ -2155,7 +2155,9 @@ fn replace_agent_set_in_data(
                 &[subject_kind(data, space, subject)?],
                 false,
             )?;
-            if !supplied.contains(&(subject.as_str(), kind.as_str())) {
+            if subject_in_first_ref(data, space, subject, within)?
+                && !supplied.contains(&(subject.as_str(), kind.as_str()))
+            {
                 retract.push((subject.clone(), kind.clone()));
             }
         }
@@ -2263,8 +2265,34 @@ fn append_as_write_with(
     named_mod: Option<&str>,
 ) -> Result<String, String> {
     let mut data = read_write_space_checked_with(get, space, identity, &[kind.into()], true, None)?;
+    let (id, _) = append_as_in_data(
+        &mut data, identity, space, subject, kind, value, basis, source, voice, state_name,
+        named_mod, false,
+    )?;
+    save_write_space_with(&data, space, put)?;
+    Ok(id)
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "C1 append fields and shared direct-agent checks"
+)]
+fn append_as_in_data(
+    data: &mut Data,
+    identity: &str,
+    space: &str,
+    subject: &str,
+    kind: &str,
+    value: &[u8],
+    basis: &str,
+    source: &str,
+    voice: &str,
+    state_name: &str,
+    named_mod: Option<&str>,
+    idempotent_agent: bool,
+) -> Result<(String, bool), String> {
     if state_name == "stated" && voice == "self" && identity != "page" {
-        access::require_self_state(&data, identity, space, kind)?;
+        access::require_self_state(data, identity, space, kind)?;
     }
     if basis != "opinion" && basis != "assessment" {
         return Err("invalid_basis".into());
@@ -2275,24 +2303,32 @@ fn append_as_write_with(
     if !kind.contains('.') || (space.starts_with("shared:") && !access::valid_kind(kind)) {
         return Err("invalid_kind".into());
     }
-    access::require(&data, identity, space, &[kind.into()], true)?;
+    access::require(data, identity, space, &[kind.into()], true)?;
     access::require(
-        &data,
+        data,
         identity,
         space,
-        &[subject_kind(&data, space, subject)?],
+        &[subject_kind(data, space, subject)?],
         false,
     )?;
-    let seq = next(&mut data)?;
+    if idempotent_agent
+        && let Some(old) =
+            current_agent_entries(data, space, voice)?.get(&(subject.into(), kind.into()))
+        && old["value"] == json!(value)
+        && old["basis"] == basis
+        && old["prov"]["source"] == source
+    {
+        return Ok((owned(old, "id")?, false));
+    }
+    let seq = next(data)?;
     let id = format!("a:{seq}");
-    array_mut(&mut data, "logs")?.push(
+    array_mut(data, "logs")?.push(
         json!({"id": id, "space": space, "author": "self", "named_mod": named_mod,
         "voice": voice, "subject": subject, "kind": kind, "value": value, "basis": basis,
         "prov": {"capability": identity, "space": space, "source": source},
         "seq": seq, "state": state_name}),
     );
-    save_write_space_with(&data, space, put)?;
-    Ok(id)
+    Ok((id, true))
 }
 
 #[expect(
@@ -2312,36 +2348,46 @@ fn agent_state_as_write_with(
     voice: &str,
     named_mod: Option<&str>,
 ) -> Result<(String, bool), String> {
-    let data = read_write_space_checked_with(get, space, identity, &[kind.into()], true, None)?;
-    if basis != "opinion" && basis != "assessment" {
-        return Err("invalid_basis".into());
-    }
-    if value.len() > 4096 {
-        return Err("value_too_large".into());
-    }
-    if !kind.contains('.') {
-        return Err("invalid_kind".into());
-    }
-    access::require(&data, identity, space, &[kind.into()], true)?;
-    access::require(
-        &data,
-        identity,
-        space,
-        &[subject_kind(&data, space, subject)?],
-        false,
+    let mut data = read_write_space_checked_with(get, space, identity, &[kind.into()], true, None)?;
+    let result = append_as_in_data(
+        &mut data, identity, space, subject, kind, value, basis, source, voice, "stated",
+        named_mod, true,
     )?;
-    if let Some(old) =
-        current_agent_entries(&data, space, voice)?.get(&(subject.into(), kind.into()))
-        && old["value"] == json!(value)
-        && old["basis"] == basis
-        && old["prov"]["source"] == source
-    {
-        return Ok((owned(old, "id")?, false));
+    if result.1 {
+        save_write_space_with(&data, space, put)?;
     }
-    append_as_write_with(
-        get, put, identity, space, subject, kind, value, basis, source, voice, "stated", named_mod,
-    )
-    .map(|id| (id, true))
+    Ok(result)
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "C1 direct statement dispatch fields and injected state seams"
+)]
+fn direct_state_as_write_with(
+    get: &StateReader<'_>,
+    put: &StateWriter<'_>,
+    identity: &str,
+    space: &str,
+    subject: &str,
+    kind: &str,
+    value: &[u8],
+    basis: &str,
+    source: &str,
+    choice: &str,
+    voice: &str,
+    named_mod: Option<&str>,
+) -> Result<(String, bool), String> {
+    if choice == "agent" {
+        agent_state_as_write_with(
+            get, put, identity, space, subject, kind, value, basis, source, voice, named_mod,
+        )
+    } else {
+        append_as_write_with(
+            get, put, identity, space, subject, kind, value, basis, source, voice, "stated",
+            named_mod,
+        )
+        .map(|id| (id, true))
+    }
 }
 
 #[expect(
@@ -2358,20 +2404,37 @@ fn agent_retract_as_write_with(
     voice: &str,
     named_mod: Option<&str>,
 ) -> Result<((), bool), String> {
-    let data = read_write_space_checked_with(get, space, identity, &[kind.into()], true, None)?;
-    access::require(&data, identity, space, &[kind.into()], true)?;
-    access::require(
-        &data,
-        identity,
-        space,
-        &[subject_kind(&data, space, subject)?],
-        false,
+    let mut data = read_write_space_checked_with(get, space, identity, &[kind.into()], true, None)?;
+    let changed = retract_as_in_data(
+        &mut data, identity, space, subject, kind, voice, named_mod, true,
     )?;
-    if !current_agent_entries(&data, space, voice)?.contains_key(&(subject.into(), kind.into())) {
-        return Ok(((), false));
+    if changed {
+        save_write_space_with(&data, space, put)?;
     }
-    retract_as_write_with(get, put, identity, space, subject, kind, voice, named_mod)
-        .map(|()| ((), true))
+    Ok(((), changed))
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "C1 direct retraction dispatch fields and injected state seams"
+)]
+fn direct_retract_as_write_with(
+    get: &StateReader<'_>,
+    put: &StateWriter<'_>,
+    identity: &str,
+    space: &str,
+    subject: &str,
+    kind: &str,
+    choice: &str,
+    voice: &str,
+    named_mod: Option<&str>,
+) -> Result<((), bool), String> {
+    if choice == "agent" {
+        agent_retract_as_write_with(get, put, identity, space, subject, kind, voice, named_mod)
+    } else {
+        retract_as_write_with(get, put, identity, space, subject, kind, voice, named_mod)
+            .map(|()| ((), true))
+    }
 }
 
 #[expect(clippy::too_many_arguments, reason = "Existing C1 internal test seam")]
@@ -2408,23 +2471,48 @@ fn retract_as_write_with(
     named_mod: Option<&str>,
 ) -> Result<(), String> {
     let mut data = read_write_space_checked_with(get, space, identity, &[kind.into()], true, None)?;
+    retract_as_in_data(
+        &mut data, identity, space, subject, kind, voice, named_mod, false,
+    )?;
+    save_write_space_with(&data, space, put)
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "C1 retraction fields and shared direct-agent checks"
+)]
+fn retract_as_in_data(
+    data: &mut Data,
+    identity: &str,
+    space: &str,
+    subject: &str,
+    kind: &str,
+    voice: &str,
+    named_mod: Option<&str>,
+    idempotent_agent: bool,
+) -> Result<bool, String> {
     if voice == "self" && identity != "page" {
-        access::require_self_state(&data, identity, space, kind)?;
+        access::require_self_state(data, identity, space, kind)?;
     }
-    access::require(&data, identity, space, &[kind.into()], true)?;
+    access::require(data, identity, space, &[kind.into()], true)?;
     access::require(
-        &data,
+        data,
         identity,
         space,
-        &[subject_kind(&data, space, subject)?],
+        &[subject_kind(data, space, subject)?],
         false,
     )?;
-    let seq = next(&mut data)?;
-    array_mut(&mut data, "logs")?.push(json!({"id": format!("a:{seq}"), "space": space,
+    if idempotent_agent
+        && !current_agent_entries(data, space, voice)?.contains_key(&(subject.into(), kind.into()))
+    {
+        return Ok(false);
+    }
+    let seq = next(data)?;
+    array_mut(data, "logs")?.push(json!({"id": format!("a:{seq}"), "space": space,
         "subject": subject, "kind": kind, "voice": voice, "author": "self", "named_mod": named_mod,
         "seq": seq, "state": "retracted", "value": [],
         "prov": {"capability": identity, "space": space, "source": "retraction"}}));
-    save_write_space_with(&data, space, put)
+    Ok(true)
 }
 
 fn retract_write_with(
@@ -3346,22 +3434,7 @@ impl api::Guest for Mod {
             return Err("agent_voice_not_shared".into());
         }
         let write = || {
-            if voice == "agent" {
-                return agent_state_as_write_with(
-                    &host_get,
-                    &|k, v| state::put(k, v).map_err(|_| "state_unavailable".into()),
-                    &caller::identity(),
-                    &space,
-                    &subject,
-                    &kind,
-                    &value,
-                    &basis,
-                    &prov.source,
-                    &derived,
-                    named_mod.as_deref(),
-                );
-            }
-            append_as_write_with(
+            direct_state_as_write_with(
                 &host_get,
                 &|k, v| state::put(k, v).map_err(|_| "state_unavailable".into()),
                 &caller::identity(),
@@ -3371,11 +3444,10 @@ impl api::Guest for Mod {
                 &value,
                 &basis,
                 &prov.source,
+                &voice,
                 &derived,
-                "stated",
                 named_mod.as_deref(),
             )
-            .map(|id| (id, true))
         };
         let (id, changed) = retry_changed_write_with(&write, &state::commit)?;
         if changed {
@@ -3480,29 +3552,17 @@ impl api::Guest for Mod {
             return Err("agent_voice_not_shared".into());
         }
         let write = || {
-            if voice == "agent" {
-                return agent_retract_as_write_with(
-                    &host_get,
-                    &|k, v| state::put(k, v).map_err(|_| "state_unavailable".into()),
-                    &caller::identity(),
-                    &space,
-                    &subject,
-                    &kind,
-                    &derived,
-                    named_mod.as_deref(),
-                );
-            }
-            retract_as_write_with(
+            direct_retract_as_write_with(
                 &host_get,
                 &|k, v| state::put(k, v).map_err(|_| "state_unavailable".into()),
                 &caller::identity(),
                 &space,
                 &subject,
                 &kind,
+                &voice,
                 &derived,
                 named_mod.as_deref(),
             )
-            .map(|()| ((), true))
         };
         let ((), changed) = retry_changed_write_with(&write, &state::commit)?;
         if changed {
@@ -4651,12 +4711,31 @@ mod tests {
         access::declare(&mut data, who, vec![item.into()], vec![score.into()]).unwrap();
         access::approve(&mut data, who, "s", vec![item.into()], vec![score.into()]).unwrap();
         let store = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
-        let put = |k: &str, b: &[u8]| { store.borrow_mut().insert(k.into(), b.to_vec()); Ok(()) };
+        let put = |k: &str, b: &[u8]| {
+            store.borrow_mut().insert(k.into(), b.to_vec());
+            Ok(())
+        };
         save_with(&data, &put).unwrap();
         let reads = Cell::new(0);
-        let get = |k: &str| { reads.set(reads.get() + 1); Ok(store.borrow().get(k).cloned()) };
+        let get = |k: &str| {
+            reads.set(reads.get() + 1);
+            Ok(store.borrow().get(k).cloned())
+        };
         let v = "agent:local/rating";
-        agent_state_as_write_with(&get, &put, who, "s", "x", score, &[1], "opinion", "d", v, None).unwrap();
+        agent_state_as_write_with(
+            &get,
+            &put,
+            who,
+            "s",
+            "x",
+            score,
+            &[1],
+            "opinion",
+            "d",
+            v,
+            None,
+        )
+        .unwrap();
         assert_eq!(reads.get(), 4, "changing state-as");
         reads.set(0);
         agent_retract_as_write_with(&get, &put, who, "s", "x", score, v, None).unwrap();
@@ -4674,15 +4753,42 @@ mod tests {
             {"id":"child", "space":"s", "kind":hidden, "refs":["root"]},
             {"id":"stranger", "space":"s", "kind":hidden, "refs":[]}
         ], "logs":[], "claims":[], "declarations":{}, "approvals":{}});
-        access::declare(&mut data, who, vec![item.into(), hidden.into()], vec![score.into()]).unwrap();
+        access::declare(
+            &mut data,
+            who,
+            vec![item.into(), hidden.into()],
+            vec![score.into()],
+        )
+        .unwrap();
         access::approve(&mut data, who, "s", vec![item.into()], vec![score.into()]).unwrap();
-        let entry = |subject: &str| api::ReplacementEntry { subject: subject.into(), kind: score.into(),
-            value: vec![1], basis: "opinion".into(), prov: api::SourceProvenance { source: "direct".into() } };
+        let entry = |subject: &str| api::ReplacementEntry {
+            subject: subject.into(),
+            kind: score.into(),
+            value: vec![1],
+            basis: "opinion".into(),
+            prov: api::SourceProvenance {
+                source: "direct".into(),
+            },
+        };
         let kinds = vec![score.into()];
-        let child = replace_agent_set_in_data(&mut data, who, "s", "root", &kinds, &[entry("child")], None).err();
-        let stranger = replace_agent_set_in_data(&mut data, who, "s", "root", &kinds, &[entry("stranger")], None).err();
+        let child =
+            replace_agent_set_in_data(&mut data, who, "s", "root", &kinds, &[entry("child")], None)
+                .err();
+        let stranger = replace_agent_set_in_data(
+            &mut data,
+            who,
+            "s",
+            "root",
+            &kinds,
+            &[entry("stranger")],
+            None,
+        )
+        .err();
         assert_eq!(child, Some("not_granted".into()));
-        assert_eq!(stranger, child, "refusal reveals the hidden subject's first ref");
+        assert_eq!(
+            stranger, child,
+            "refusal reveals the hidden subject's first ref"
+        );
     }
 
     #[test]
@@ -4758,17 +4864,223 @@ mod tests {
             Some("duplicate_entry".into())
         );
         assert_eq!(data, before);
+        let many: Vec<_> = (0..1025).map(|_| entry("x", 1)).collect();
+        assert_eq!(
+            replace_agent_set_in_data(&mut data, who, "s", "root", &kinds, &many, None).err(),
+            Some("list_too_large".into())
+        );
+        assert_eq!(data, before);
+        let mut new_basis = entry("x", 3);
+        new_basis.basis = "assessment".into();
+        let (basis_result, _) =
+            replace_agent_set_in_data(&mut data, who, "s", "root", &kinds, &[new_basis], None)
+                .unwrap();
+        assert_eq!(basis_result.stated, 1);
+        let mut new_source = entry("x", 3);
+        new_source.basis = "assessment".into();
+        new_source.prov.source = "another source".into();
+        let (source_result, _) =
+            replace_agent_set_in_data(&mut data, who, "s", "root", &kinds, &[new_source], None)
+                .unwrap();
+        assert_eq!(source_result.stated, 1);
+    }
+
+    #[test]
+    fn s646_ac2_ac3_empty_set_retracts_only_its_bound() {
+        // F-AGT-7 / F-SAF-1: voice, kind, first ref and all three read grants hold.
+        let who = "local/rating";
+        let item = "local/rating#subject.item";
+        let hidden = "local/other#subject.secret";
+        let score = "local/rating#rating.score";
+        let other_kind = "local/rating#rating.other";
+        let voice = "agent:local/rating";
+        let named_voice = "agent:local/rating/for:local/other";
+        let mut data = json!({"next":10,"subjects":[
+            {"id":"root","space":"s","kind":item,"refs":[]},
+            {"id":"x","space":"s","kind":item,"refs":["root"]},
+            {"id":"y","space":"s","kind":item,"refs":[]},
+            {"id":"z","space":"s","kind":item,"refs":["root"]}],
+            "logs":[],"claims":[],"declarations":{},"approvals":{}});
+        access::declare(
+            &mut data,
+            who,
+            vec![item.into(), hidden.into()],
+            vec![score.into(), other_kind.into()],
+        )
+        .unwrap();
+        access::approve(
+            &mut data,
+            who,
+            "s",
+            vec![item.into()],
+            vec![score.into(), other_kind.into()],
+        )
+        .unwrap();
+        let row = |id: &str, subject: &str, kind: &str, voice: &str| {
+            json!({
+            "id":id,"space":"s","author":"self","voice":voice,"subject":subject,
+            "kind":kind,"value":[1],"basis":"opinion","state":"stated",
+            "prov":{"capability":who,"space":"s","source":"direct"}})
+        };
+        data["logs"] = json!([
+            row("a:1", "x", score, voice),
+            row("a:2", "x", other_kind, voice),
+            row("a:3", "y", score, voice),
+            row("a:4", "x", score, "self"),
+            row("a:5", "x", score, named_voice),
+            row("a:6", "z", score, named_voice)
+        ]);
+        let initial = data.clone();
+        let (result, changed) =
+            replace_agent_set_in_data(&mut data, who, "s", "root", &[score.into()], &[], None)
+                .unwrap();
+        assert!(changed);
+        assert_eq!(
+            (result.stated, result.retracted, result.unchanged),
+            (0, 1, 0)
+        );
+        let own = current_agent_entries(&data, "s", voice).unwrap();
+        assert!(!own.contains_key(&("x".into(), score.into())));
+        assert!(own.contains_key(&("x".into(), other_kind.into())));
+        assert!(own.contains_key(&("y".into(), score.into())));
+        assert!(
+            current_agent_entries(&data, "s", "self")
+                .unwrap()
+                .contains_key(&("x".into(), score.into()))
+        );
+        let named = current_agent_entries(&data, "s", named_voice).unwrap();
+        assert!(named.contains_key(&("x".into(), score.into())));
+        assert!(named.contains_key(&("z".into(), score.into())));
+
+        let mut denied_within = initial.clone();
+        denied_within["logs"] = json!([]);
+        denied_within["approvals"][who]["s"]["reads"] = json!([]);
+        let before = denied_within.clone();
+        assert_eq!(
+            replace_agent_set_in_data(
+                &mut denied_within,
+                who,
+                "s",
+                "root",
+                &[score.into()],
+                &[],
+                None
+            )
+            .err(),
+            Some("not_granted".into())
+        );
+        assert_eq!(denied_within, before);
+
+        let mut denied_entry = initial.clone();
+        denied_entry["subjects"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({
+            "id":"hidden","space":"s","kind":hidden,"refs":["root"]}));
+        let hidden_entry = api::ReplacementEntry {
+            subject: "hidden".into(),
+            kind: score.into(),
+            value: vec![1],
+            basis: "opinion".into(),
+            prov: api::SourceProvenance {
+                source: "direct".into(),
+            },
+        };
+        let before = denied_entry.clone();
+        assert_eq!(
+            replace_agent_set_in_data(
+                &mut denied_entry,
+                who,
+                "s",
+                "root",
+                &[score.into()],
+                &[hidden_entry],
+                None
+            )
+            .err(),
+            Some("not_granted".into())
+        );
+        assert_eq!(denied_entry, before);
+
+        let mut denied_retraction = denied_entry;
+        denied_retraction["logs"]
+            .as_array_mut()
+            .unwrap()
+            .push(row("a:7", "hidden", score, voice));
+        let before = denied_retraction.clone();
+        assert_eq!(
+            replace_agent_set_in_data(
+                &mut denied_retraction,
+                who,
+                "s",
+                "root",
+                &[score.into()],
+                &[],
+                None
+            )
+            .err(),
+            Some("not_granted".into())
+        );
+        assert_eq!(denied_retraction, before);
+    }
+
+    #[test]
+    fn s646_ac4_identical_agent_state_and_absent_retract_write_nothing() {
+        // F-AGT-7: every compared field matters; no-op calls stage no keys.
+        let who = "local/rating";
+        let item = "local/rating#subject.item";
+        let score = "local/rating#rating.score";
+        let voice = "agent:local/rating";
+        let mut data = json!({"next":1,"subjects":[
+            {"id":"x","space":"s","kind":item,"refs":[]},
+            {"id":"y","space":"s","kind":item,"refs":[]}],
+            "logs":[],"claims":[],"declarations":{},"approvals":{}});
+        access::declare(&mut data, who, vec![item.into()], vec![score.into()]).unwrap();
+        access::approve(&mut data, who, "s", vec![item.into()], vec![score.into()]).unwrap();
+        let store = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
+        let writes = Cell::new(0);
+        let put = |key: &str, bytes: &[u8]| {
+            writes.set(writes.get() + 1);
+            store.borrow_mut().insert(key.into(), bytes.to_vec());
+            Ok(())
+        };
+        let get = |key: &str| Ok(store.borrow().get(key).cloned());
+        save_with(&data, &put).unwrap();
+        let state = |value: &[u8], basis: &str, source: &str| {
+            agent_state_as_write_with(
+                &get, &put, who, "s", "x", score, value, basis, source, voice, None,
+            )
+        };
+        let (first, changed) = state(&[1], "opinion", "direct").unwrap();
+        assert!(changed);
+        writes.set(0);
+        let (same, changed) = state(&[1], "opinion", "direct").unwrap();
+        assert_eq!(same, first);
+        assert!(!changed);
+        assert_eq!(writes.get(), 0);
+        let (value_id, changed) = state(&[2], "opinion", "direct").unwrap();
+        assert!(changed && value_id != first);
+        let (basis_id, changed) = state(&[2], "assessment", "direct").unwrap();
+        assert!(changed && basis_id != value_id);
+        let (source_id, changed) = state(&[2], "assessment", "different").unwrap();
+        assert!(changed && source_id != basis_id);
+        writes.set(0);
+        let ((), changed) =
+            agent_retract_as_write_with(&get, &put, who, "s", "y", score, voice, None).unwrap();
+        assert!(!changed);
+        assert_eq!(writes.get(), 0);
     }
 
     #[test]
     fn s646_ac3_refused_commit_keeps_old_set_whole() {
-        // F-AGT-7: a refused host commit never promotes the staged replacement.
+        // F-AGT-7: a refused transaction drops both its replacement and retraction.
         let who = "local/rating";
         let item = "local/rating#subject.item";
         let score = "local/rating#rating.score";
         let mut initial = json!({"next":1,"subjects":[
             {"id":"root","space":"s","kind":item,"refs":[]},
-            {"id":"x","space":"s","kind":item,"refs":["root"]}],
+            {"id":"x","space":"s","kind":item,"refs":["root"]},
+            {"id":"y","space":"s","kind":item,"refs":["root"]}],
             "logs":[],"claims":[],"declarations":{},"approvals":{}});
         access::declare(&mut initial, who, vec![item.into()], vec![score.into()]).unwrap();
         access::approve(
@@ -4779,39 +5091,83 @@ mod tests {
             vec![score.into()],
         )
         .unwrap();
-        let committed = RefCell::new(initial);
-        let staged = RefCell::new(Data::Null);
-        let entry = api::ReplacementEntry {
-            subject: "x".into(),
+        let committed = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
+        save_with(&initial, &|key, bytes| {
+            committed.borrow_mut().insert(key.into(), bytes.to_vec());
+            Ok(())
+        })
+        .unwrap();
+        let entry = |subject: &str, value: u8| api::ReplacementEntry {
+            subject: subject.into(),
             kind: score.into(),
-            value: vec![1],
+            value: vec![value],
             basis: "opinion".into(),
             prov: api::SourceProvenance {
                 source: "direct".into(),
             },
         };
+        let kinds = vec![score.into()];
+        let old = [entry("x", 1), entry("y", 2)];
+        replace_agent_set_write_with(
+            &|key| Ok(committed.borrow().get(key).cloned()),
+            &|key, bytes| {
+                committed.borrow_mut().insert(key.into(), bytes.to_vec());
+                Ok(())
+            },
+            who,
+            "s",
+            "root",
+            &kinds,
+            &old,
+            None,
+        )
+        .unwrap();
+        let before =
+            read_space_with(&|key| Ok(committed.borrow().get(key).cloned()), "s", who).unwrap();
+        assert_eq!(
+            current_agent_entries(&before, "s", "agent:local/rating")
+                .unwrap()
+                .len(),
+            2
+        );
+        let staged = RefCell::new(BTreeMap::<String, Vec<u8>>::new());
         let result = retry_changed_write_with(
             &|| {
                 *staged.borrow_mut() = committed.borrow().clone();
-                replace_agent_set_in_data(
-                    &mut staged.borrow_mut(),
+                replace_agent_set_write_with(
+                    &|key| Ok(staged.borrow().get(key).cloned()),
+                    &|key, bytes| {
+                        staged.borrow_mut().insert(key.into(), bytes.to_vec());
+                        Ok(())
+                    },
                     who,
                     "s",
                     "root",
-                    &[score.into()],
-                    std::slice::from_ref(&entry),
+                    &kinds,
+                    &[entry("x", 3)],
                     None,
                 )
             },
             &|| {
+                staged.borrow_mut().clear();
                 Err(state::StateError::Refused(
                     watane::host::refusal::Code::Internal,
                 ))
             },
         );
         assert_eq!(result.err(), Some("state_unavailable".into()));
-        assert_eq!(committed.borrow()["logs"].as_array().unwrap().len(), 0);
-        assert_eq!(staged.borrow()["logs"].as_array().unwrap().len(), 1);
+        assert!(
+            staged.borrow().is_empty(),
+            "refused transaction was not dropped"
+        );
+        let after =
+            read_space_with(&|key| Ok(committed.borrow().get(key).cloned()), "s", who).unwrap();
+        assert_eq!(after["logs"], before["logs"]);
+        assert_eq!(after["next"], before["next"]);
+        let current = current_agent_entries(&after, "s", "agent:local/rating").unwrap();
+        assert_eq!(current.len(), 2);
+        assert_eq!(current[&("x".into(), score.into())]["value"], json!([1]));
+        assert_eq!(current[&("y".into(), score.into())]["value"], json!([2]));
     }
 
     #[test]
@@ -5659,22 +6015,10 @@ mod tests {
                 );
             }
         }
-        for (name, changed_helper, legacy_helper) in [
-            (
-                "state_as",
-                "agent_state_as_write_with(",
-                "append_as_write_with(",
-            ),
-            (
-                "retract_as",
-                "agent_retract_as_write_with(",
-                "retract_as_write_with(",
-            ),
-            (
-                "replace_agent_set",
-                "replace_agent_set_write_with(",
-                "replace_agent_set_write_with(",
-            ),
+        for (name, helper) in [
+            ("state_as", "direct_state_as_write_with("),
+            ("retract_as", "direct_retract_as_write_with("),
+            ("replace_agent_set", "replace_agent_set_write_with("),
         ] {
             let function = source
                 .split_once(&format!("    async fn {name}("))
@@ -5683,11 +6027,14 @@ mod tests {
                 .split("    async fn ")
                 .next()
                 .unwrap();
+            let retried = function
+                .split_once("let write = || {")
+                .expect("write closure")
+                .1;
             assert!(
-                function.contains(changed_helper)
-                    && function.contains(legacy_helper)
+                is_closure_body(retried, helper)
                     && function.contains("retry_changed_write_with(&write, &state::commit)?"),
-                "api.{name} must commit changed writes through retry"
+                "api.{name} must retry exactly {helper}"
             );
         }
         let append = source
