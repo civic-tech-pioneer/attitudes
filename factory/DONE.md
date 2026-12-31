@@ -611,3 +611,18 @@ Outcomes:
 - Leaves out: rating, ranking, deliberation, triage, publishing anything, any weaker check.
 - Done 2026-12-30 (PR #246, rebase 1dcc6ad5; builder Codex, reviewer Claude; 3 rounds: r1 4/7, r2 1/7, r3 0/4; about 5.3 hours in flight).
 Digest: mods can be tested as if installed from a publisher, on Linux and without the app; attitudes itself works that way.
+
+### S654: attitudes 0.2.1, ready to publish (for dogfood-triage / T13)
+Main line: the fix for installs from a publisher is merged in all five mods, and none of it reaches a person before new releases. watane refuses to publish a version twice (`publish.version_exists`), and a mod that uses another must hold that provider's exact version in `wit/deps/` (`publish.provider_version`). So all five go up one step, providers first: attitudes 0.2.1, then rating 0.3.1, ranking 0.2.1 and deliberation 0.2.1, then triage 0.2.1. Sketched 2026-12-30 by Deputy Scissors. Builder Codex, reviewer Claude. No adversary: no boundary changes. Small on purpose: it holds up the other four.
+
+Outcomes:
+1. attitudes' own package is `mods:attitudes@0.2.1` everywhere it names itself: `wit/`, code, the tests' own copies, documents that state the current version. Records of earlier versions stay as they are.
+2. A mod built against 0.2.0 still links and runs against 0.2.1, unchanged: the old-consumer checks keep a copy at 0.2.0 and pass.
+3. A home written by attitudes 0.2.0 opens in 0.2.1 as an update and reads the same: shown with the runner's `--home`, as `local/attitudes` and under one publisher key.
+4. Nothing else changes: no call, no stored format, no page. The page's build is unchanged, or the PR says why not.
+5. A short text for the release, in plain words for a person who has it installed: what is new since 0.2.0. Put it in the PR body and in `design/LOG.md`.
+
+- Touches: `wit/`, `logic/` where the version is named, `tests/`, `design/`.
+- Leaves out: publishing (the human's), the other four mods, any other fix.
+- Done 2026-12-31 (PR #251, rebase ccbbdcf8; builder Codex, reviewer Claude; 2 rounds: r1 1/8, r2 0/6; leftovers #252, #253).
+Digest: attitudes 0.2.1 is ready to publish; a home written by the published 0.2.0 reads the same after the update.
