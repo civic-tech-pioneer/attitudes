@@ -4,20 +4,6 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## In flight
 
-### S654: attitudes 0.2.1, ready to publish (for dogfood-triage / T13)
-Main line: the fix for installs from a publisher is merged in all five mods, and none of it reaches a person before new releases. watane refuses to publish a version twice (`publish.version_exists`), and a mod that uses another must hold that provider's exact version in `wit/deps/` (`publish.provider_version`). So all five go up one step, providers first: attitudes 0.2.1, then rating 0.3.1, ranking 0.2.1 and deliberation 0.2.1, then triage 0.2.1. Sketched 2026-12-30 by Deputy Scissors. Builder Codex, reviewer Claude. No adversary: no boundary changes. Small on purpose: it holds up the other four.
-
-Outcomes:
-1. attitudes' own package is `mods:attitudes@0.2.1` everywhere it names itself: `wit/`, code, the tests' own copies, documents that state the current version. Records of earlier versions stay as they are.
-2. A mod built against 0.2.0 still links and runs against 0.2.1, unchanged: the old-consumer checks keep a copy at 0.2.0 and pass.
-3. A home written by attitudes 0.2.0 opens in 0.2.1 as an update and reads the same: shown with the runner's `--home`, as `local/attitudes` and under one publisher key.
-4. Nothing else changes: no call, no stored format, no page. The page's build is unchanged, or the PR says why not.
-5. A short text for the release, in plain words for a person who has it installed: what is new since 0.2.0. Put it in the PR body and in `design/LOG.md`.
-
-- Touches: `wit/`, `logic/` where the version is named, `tests/`, `design/`.
-- Leaves out: publishing (the human's), the other four mods, any other fix.
-
-
 ## Sketched
 
 ## Done
@@ -61,6 +47,7 @@ Outcomes:
 - 2026-12-01 (Deputy Paper, S236 r2 Q2, reverted the same day on the human's word): D001 stands as written: a mod may declare reads of another identity's kinds, approved per space. The human: basic capabilities (rating, ranking, deliberation) do not depend on each other, to avoid cycles; higher-level capabilities compose them. "Never read each other" in the specs is too strong: a spec fix is proposed.
 
 - 2026-12-01 (Deputy Rock, rung 2, Door C, [D001](decisions/D001-fsaf1-declare-and-grant.md)): F-SAF-1 is enforced by a `declare` call in C1 bound to the host caller identity, approved per space by the participant on the attitudes page; kinds owned by full identity; `changed` carries no space or kind. Codex and Claude agreed blind. Undo: cheap until S236 merges, costly once consumers call `declare`.
+- S654 (2026-12-31): attitudes 0.2.1 is additive on the published 0.2.0 (16a2c0d); an approval from before S626 does not cover stating as the person, so each page asks once and never falls back to a draft silently. No migration under a publisher key for rating, ranking, deliberation: their published versions could not write there.
 
 ## Human answers
 - 2026-12-22 (the human, to Deputy Paper, on S608 A1.1, asked "accept the S601 residual and merge?"): "Accept and merge". The residual stands as design/TECHNICAL.md 10 records it (homes indexed by S601's code keep a clock-derived epoch until a rebuild). Undo: a stored epoch-source field that triggers one redraw.
