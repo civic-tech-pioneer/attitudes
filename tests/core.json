@@ -51,6 +51,15 @@
       }
     },
     {
+      "call": "owner.self-identity",
+      "returns": {"ok": "local/attitudes"}
+    },
+    {
+      "call": "owner.draft-dates",
+      "args": {"space": "demo"},
+      "returns": {"ok": []}
+    },
+    {
       "call": "owner.self-state-access",
       "args": {"space": "demo"},
       "returns": {"ok": []}

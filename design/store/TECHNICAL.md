@@ -237,6 +237,7 @@ a kind no listed role has, it keeps asking for an item ID from a listed role.
 Rating and ranking's copied kit pins an earlier index component.
 `copy-ui-kit.py --check` accepts only that exact prior Git blob for those two
 consumers, or the current source, so drift fails.
+The kit's agent voice line shows the mod, role and named for-mod with publisher keys shortened; a Full voice disclosure keeps the exact voice reachable. Its table cell wraps within the available column at phone and desktop widths. Copied kits in other mods update in their next slices.
 
 - **One kit.** A shared UI kit (tokens, components for subjects, authors
   and voices, lens switch, worklist, provenance popover, the inside view)
@@ -313,6 +314,9 @@ consumers, or the current source, so drift fails.
   different mark until the owner sets it there.
 - **Live.** Pages listen to `changed` and recompute; aggregates carry their
   previous value so the page can animate the difference.
+  The owner page serializes refreshes: change events during a call queue one more read after its reply. A result from an earlier read cannot replace a later review state. A background refresh preserves the note shown after an owner action and the bytes the person typed in a draft edit.
+  Access cards lead with consent and unapproved requests, group the complete declared kinds by own read, own write, and other mod, and disclose exact identities and kinds. The page uses the host's self identity for the same-publisher label, never a mod-provided name or a link's text. A `?space=...&mod=<encoded identity>` link scrolls to the matching stored card and focuses its action; an unknown identity opens the ordinary page. Approval sends the kinds shown on that card at click time, and the store validates them against the current declaration.
+  A new draft log entry stores optional `drafted_at` in Unix milliseconds. Entries from older homes without it remain valid. The owner-only `draft-dates(space)` reads these values by immutable draft id; `api.attitude` and its existing calls retain their shapes. The page reads subject titles and current self statements to label drafts and warn when confirming will replace one. Its value and source, including the editable bytes, remain in a disclosure.
   The owner page keeps a local edit by draft id during refresh. It compares the
   incoming draft with the snapshot taken when editing began; if the stored draft
   changed, it flags the edit and disables confirmation until the owner loads the space again.
@@ -382,7 +386,7 @@ subscriber read paired with the bare `changes.changed()` event.
   approvals and agent voice.
 - The attitudes page calls `owner.access(space)`, `owner.approve(space,
   identity, reads, writes)`, `owner.withdraw(space, identity)` and
-  `owner.remove(identity)`. Removal deletes the declaration and its approvals
+  `owner.remove(identity)`. The page also reads `owner.self-identity()` for its authenticated publisher comparison and `owner.draft-dates(space)` for optional draft dates; both are owner-only. Removal deletes the declaration and its approvals
   in every space. Approval is
   per exact identity and space, for a subset of the declaration. Before
   approval, the page shows that exact identity, space, and each selected read
