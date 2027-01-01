@@ -42,7 +42,19 @@ export function VoiceMark(props: { voice: string; decorative?: boolean }) {
   return <span class={`kit-voice-mark ${agent() ? 'kit-voice-mark-agent' : 'kit-voice-mark-person'}`} role={props.decorative ? undefined : 'img'} aria-label={props.decorative ? undefined : agent() ? 'Agent voice' : 'Person voice'} aria-hidden={props.decorative ? 'true' : undefined} />;
 }
 export function AuthorVoice(props: { author: string; voice: string }) {
-  return <span class="kit-voice"><VoiceMark voice={props.voice} decorative /><span><strong>{props.author}</strong><small>{props.voice.startsWith('agent:') ? 'Agent voice' : 'Person'}{props.voice ? ` · ${props.voice}` : ''}</small></span></span>;
+  const identity = (value: string) => {
+    const [publisher, mod] = value.split('/');
+    return mod ? `${mod[0]?.toUpperCase() ?? ''}${mod.slice(1)} (${publisher === 'local' ? 'your build' : `${publisher.slice(0, 8)}…${publisher.slice(-8)}`})` : value;
+  };
+  const summary = () => {
+    if (!props.voice.startsWith('agent:')) return 'Person';
+    const [base, forMod] = props.voice.slice(6).split('/for:');
+    const match = /^([^/]+\/[^/]+)(?:\/([^/]+)\/([^/]+))?(?:\/judge\/([^/]+))?$/.exec(base);
+    if (!match) return 'Agent voice';
+    const [, actor, role, profile, judge] = match;
+    return `${identity(actor)} agent${role ? ` · ${role}${profile ? ` / ${profile}` : ''}` : ''}${judge ? ` · judge ${judge}` : ''}${forMod ? ` for ${identity(forMod)}` : ''}`;
+  };
+  return <span class="kit-voice"><VoiceMark voice={props.voice} decorative /><span><strong>{props.author}</strong><small>{summary()}</small><Show when={props.voice.startsWith('agent:')}><details class="kit-voice-full"><summary>Full voice</summary><code>{props.voice}</code></details></Show></span></span>;
 }
 export function LensSwitch(props: Lens & { onChange: (lens: Lens) => void }) {
   return <fieldset class="kit-lens"><legend>Lens</legend>

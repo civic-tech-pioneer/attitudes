@@ -54,6 +54,9 @@
 .kit-voice { display: inline-flex; align-items: flex-start; gap: .55rem; min-width: 0; }
 .kit-voice > span:last-child { display: flex; flex-direction: column; min-width: 0; }
 .kit-voice small { color: var(--kit-muted); font-size: .8em; }
+.kit-voice-full { max-width: 100%; font-size: .8em; }
+.kit-voice-full summary { cursor: pointer; }
+.kit-voice-full code { display: block; overflow-wrap: anywhere; white-space: normal; }
 .kit-voice-mark { display: inline-block; flex: none; width: 14px; height: 14px; margin-top: .2em; }
 .kit-voice-mark-person { border-radius: 50%; background: var(--kit-accent); }
 .kit-voice-mark-agent { border-radius: 0; border: 2px dashed var(--kit-agent); background: var(--kit-agent-paper); }
@@ -75,13 +78,15 @@
 
 /* Attitude table: Space Mono headings, hairline rows. */
 .kit-table-scroll { max-width: 100%; overflow-x: auto; }
-.kit-table-scroll table { width: 100%; border-collapse: collapse; }
+.kit-table-scroll table { width: 100%; min-width: 680px; border-collapse: collapse; }
+@media (min-width: 760px) { .kit-table-scroll table { min-width: 0; table-layout: fixed; } }
 .kit-table-scroll caption { text-align: left; font: 500 12px/1.3 var(--kit-font-mono); text-transform: uppercase; letter-spacing: .06em; color: var(--kit-muted); padding-bottom: 8px; }
 .kit-table-scroll th, .kit-table-scroll td { border-bottom: 1px solid var(--kit-border); padding: 10px 12px; text-align: left; vertical-align: top; }
 .kit-table-scroll th { color: var(--kit-muted); font: 500 12px/1.3 var(--kit-font-mono); text-transform: uppercase; letter-spacing: .06em; }
-.kit-table-scroll td:nth-child(2) { min-width: 11rem; overflow-wrap: normal; }
-.kit-table-scroll td:nth-child(2) .kit-voice { overflow-wrap: normal; }
-.kit-table-scroll td:nth-child(2) .kit-voice strong, .kit-table-scroll td:nth-child(2) .kit-voice small { white-space: nowrap; }
+.kit-table-scroll td { overflow-wrap: anywhere; }
+.kit-table-scroll td:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
+.kit-table-scroll td:nth-child(2) .kit-voice { overflow-wrap: anywhere; }
+.kit-table-scroll td:nth-child(2) .kit-voice strong, .kit-table-scroll td:nth-child(2) .kit-voice small { white-space: normal; }
 
 /* Screen-reader text: present to assistive technology, not drawn. */
 .kit-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
