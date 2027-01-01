@@ -9976,6 +9976,42 @@ mod tests {
     }
 
     #[test]
+    fn s661_r1_f1_4_confirm_refuses_current_self_statement_and_replace_is_explicit() {
+        // F-AGT-2: a plain confirm never silently replaces the person's current statement.
+        let mut data = draft_data();
+        data["next"] = json!(3);
+        data["logs"].as_array_mut().unwrap().push(json!({
+            "id":"a:2", "space":"demo", "subject":"item:1", "kind":"rating.score",
+            "author":"self", "voice":"self", "value":[7], "basis":"opinion",
+            "prov":{"capability":"page","source":"page"}, "seq":2, "state":"stated"
+        }));
+        let before = data.clone();
+        let decision = owner::DraftDecision { id: "a:1".into(), action: "confirm".into(), value: None };
+        assert_eq!(resolve_drafts(&mut data, "demo", vec![decision]), Err("self_statement_exists".into()));
+        assert_eq!(data, before);
+        let decision = owner::DraftDecision { id: "a:1".into(), action: "replace".into(), value: None };
+        assert_eq!(resolve_drafts(&mut data, "demo", vec![decision]), Ok(()));
+        assert_eq!(data["logs"][2]["voice"], "self");
+    }
+
+    #[test]
+    fn s661_r1_f1_4_rejected_batch_keeps_every_draft_pending() {
+        let mut data = draft_data();
+        data["next"] = json!(4);
+        data["logs"].as_array_mut().unwrap().extend([
+            json!({"id":"a:2", "space":"demo", "subject":"item:2", "kind":"rating.score", "author":"self", "voice":"agent:local/rating", "value":[2], "basis":"opinion", "prov":{"capability":"local/rating","source":"test"}, "seq":2, "state":"draft"}),
+            json!({"id":"a:3", "space":"demo", "subject":"item:2", "kind":"rating.score", "author":"self", "voice":"self", "value":[3], "basis":"opinion", "prov":{"capability":"page","source":"page"}, "seq":3, "state":"stated"}),
+        ]);
+        let before = data.clone();
+        let decisions = vec![
+            owner::DraftDecision { id: "a:1".into(), action: "drop".into(), value: None },
+            owner::DraftDecision { id: "a:2".into(), action: "confirm".into(), value: None },
+        ];
+        assert_eq!(resolve_drafts(&mut data, "demo", decisions), Err("self_statement_exists".into()));
+        assert_eq!(data, before);
+    }
+
+    #[test]
     fn f_agt_2_ac1_confirm_creates_agent_assisted_participant_attitude() {
         // F-AGT-2: confirmation creates an agent-assisted participant attitude.
         let mut data = draft_data();

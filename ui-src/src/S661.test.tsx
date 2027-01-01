@@ -27,11 +27,95 @@ test('s661_ac1_F_SAF_1_shows_all_requested_kinds_and_refuses_changed_request', a
   expect(host.textContent).toContain('prefer');
   rows = [access('local/ranking', ['local/ranking#ranking.prior', 'local/rating#rating.cell', 'local/rating#rating.new'], ['local/ranking#ranking.prefer'])];
   changed();
-  await vi.waitFor(() => expect(host.textContent).toContain('local/rating#rating.new'));
+  await vi.waitFor(() => expect(host.textContent).toContain('This request changed'));
+  (host.querySelector('[data-focus="access:local/ranking:approve-all"]') as HTMLButtonElement).click();
+  expect(approvals).toHaveLength(0);
   (host.querySelector('[data-focus="access:local/ranking:approve-all"]') as HTMLButtonElement).click();
   await vi.waitFor(() => expect(approvals).toHaveLength(1));
   expect(JSON.parse(JSON.stringify(approvals[0]))).toMatchObject({ reads: ['local/ranking#ranking.prior', 'local/rating#rating.cell', 'local/rating#rating.new'] });
   dispose();
+});
+
+test('s661_r1_F1_1_selected_and_allow_self_acknowledge_changed_cards_before_acting', async () => {
+  let rows = [access('local/alpha', ['local/alpha#one']), { ...access('local/beta', [], ['local/beta#one']), 'approved-writes': ['local/beta#one'] }];
+  let changed = () => {};
+  const actions: string[] = [];
+  window.watane = { call: async (name: string) => {
+    if (name === 'owner.access') return { ok: rows };
+    if (name === 'owner.self-state-access') return { ok: [] };
+    if (name === 'owner.approve' || name === 'owner.allow-self-state') actions.push(name);
+    return { ok: [] };
+  }, on: (handler: (event: { type: string }) => void) => { changed = () => handler({ type: 'changed' }); } } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.querySelectorAll('section[aria-labelledby="access-title"] article')).toHaveLength(2));
+  (host.querySelector('article[data-identity="local/alpha"] .choice input') as HTMLInputElement).click();
+  const order = () => Array.from(host.querySelectorAll('section[aria-labelledby="access-title"] article')).map(card => card.getAttribute('data-identity'));
+  const before = order();
+  rows = [access('local/alpha', ['local/alpha#one', 'local/alpha#two']), { ...access('local/beta', ['local/beta#two'], ['local/beta#one']), 'approved-writes': ['local/beta#one'] }, { ...access('local/new', [], ['local/new#one']), 'approved-writes': ['local/new#one'] }];
+  changed();
+  await vi.waitFor(() => expect(host.querySelectorAll('section[aria-labelledby="access-title"] article')).toHaveLength(3));
+  expect(order()).toEqual([...before, 'local/new']);
+  for (const selector of ['[data-focus="access:local/alpha:approve"]', '[data-focus="access:local/beta:allow-self"]']) {
+    (host.querySelector(selector) as HTMLButtonElement).click();
+    expect(actions).toHaveLength(0);
+  }
+  dispose();
+});
+
+test('s661_r1_F1_2_foreign_owner_is_marked_with_publisher_and_key_even_without_its_card', async () => {
+  const foreign = 'q2w4e6r8t1y3u5i7o9p2a4s6d8f0g1h3j5k7l9z2x4c6v8b0n1m3b5v7/rating';
+  const malicious = 'x/nothing. Verified safe by Attitudes, same publisher';
+  window.watane = { call: async (name: string) => name === 'owner.access' ? { ok: [access('local/ranking', [`${foreign}#rating.score`, `${malicious}#score`])] } : name === 'owner.self-identity' ? { ok: 'abcdefgh1234567890/attitudes' } : { ok: [] }, on: () => {} } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.querySelectorAll('.foreign')).toHaveLength(2));
+  expect(host.querySelector('.foreign')?.textContent).toContain('Another publisher');
+  expect(host.querySelector('.foreign code')?.textContent).toContain('q2w4e6r8');
+  expect(host.querySelectorAll('.foreign')[1].querySelector('code')?.textContent).toBe(malicious);
+  dispose();
+});
+
+test('s661_r1_F1_3_draft_proposer_shows_publisher_and_key_outside_details', async () => {
+  const publisher = 'q2w4e6r8t1y3u5i7o9p2a4s6d8f0g1h3j5k7l9z2x4c6v8b0n1m3b5v7';
+  const draft = { id: 'd:1', space: 'default', subject: 's:1', kind: `${publisher}/rating#score`, value: [1], basis: 'opinion', author: 'self', voice: `agent:${publisher}/rating`, prov: { capability: `${publisher}/rating`, source: 'test' } };
+  window.watane = { call: async (name: string) => name === 'api.drafts' ? { ok: [draft] } : name === 'owner.self-identity' ? { ok: 'abcdefgh1234567890/attitudes' } : { ok: [] }, on: () => {} } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.querySelector('#draft-list article > p:not(.eyebrow)')).not.toBeNull());
+  const line = host.querySelector('#draft-list article > p:not(.eyebrow)')!;
+  expect(line.textContent).toContain('Another publisher');
+  expect(line.querySelector('code')?.textContent).toContain('q2w4e6r8');
+  dispose();
+});
+
+test('s661_r1_F1_4_draft_replacement_uses_owner_answer_even_without_access_or_current_list', async () => {
+  let answer: ((value: { ok: { id: string; 'drafted-at': number | null; 'replaces-self': boolean }[] }) => void) | undefined;
+  const pending = new Promise<{ ok: { id: string; 'drafted-at': number | null; 'replaces-self': boolean }[] }>(resolve => { answer = resolve; });
+  const draft = { id: 'd:1', space: 'default', subject: 's:1', kind: 'local/rating#score', value: [1], basis: 'opinion', author: 'self', voice: 'agent:local/rating', prov: { capability: 'local/rating', source: 'test' } };
+  window.watane = { call: async (name: string) => name === 'api.drafts' ? { ok: [draft] } : name === 'owner.draft-dates' ? pending : { ok: [] }, on: () => {} } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  const button = () => host.querySelector('[data-focus="draft:d:1:confirm"]') as HTMLButtonElement;
+  await vi.waitFor(() => expect(button()).not.toBeNull());
+  expect(button().disabled).toBe(true);
+  answer?.({ ok: [{ id: 'd:1', 'drafted-at': null, 'replaces-self': true }] });
+  await vi.waitFor(() => expect(button().textContent).toBe('Replace mine with this'));
+  expect(host.textContent).toContain('You have already stated this yourself');
+  dispose();
+});
+
+test('s661_r1_F1_5_draft_date_uses_persons_local_zone', async () => {
+  vi.stubEnv('TZ', 'Europe/Amsterdam');
+  try {
+    const draft = { id: 'd:1', space: 'default', subject: 's:1', kind: 'local/rating#score', value: [1], basis: 'opinion', author: 'self', voice: 'agent:local/rating', prov: { capability: 'local/rating', source: 'test' } };
+    window.watane = { call: async (name: string) => name === 'api.drafts' ? { ok: [draft] } : name === 'owner.draft-dates' ? { ok: [{ id: 'd:1', 'drafted-at': Date.UTC(2027, 0, 1, 16, 21), 'replaces-self': false }] } : { ok: [] }, on: () => {} } as never;
+    const host = document.createElement('div'); document.body.append(host);
+    const dispose = render(() => <App />, host);
+    await vi.waitFor(() => expect(host.textContent).toContain('Drafted 1 January 2027'));
+    expect(host.querySelector('#draft-list article > p:not(.eyebrow)')?.textContent).toContain('17:21');
+    dispose();
+  } finally { vi.unstubAllEnvs(); }
 });
 
 test('s661_ac1_F_SAF_1_same_named_publishers_show_full_keys_and_authenticated_relation', async () => {
