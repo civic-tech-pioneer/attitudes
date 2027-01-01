@@ -2,7 +2,7 @@
 #![expect(unsafe_code, reason = "wit-bindgen generates component ABI exports")]
 wit_bindgen::generate!({ path: "../wit", world: "s648-probe", generate_all });
 use exports::mods::s648_probe::probe::Guest;
-use mods::attitudes::{api, owner};
+use mods::attitudes::{api, owner, sharing};
 use watane::host::caller;
 
 struct Probe;
@@ -11,6 +11,8 @@ fn own() -> Result<String, String> {
 }
 impl Guest for Probe {
     async fn owner_refusals() -> Vec<String> {
+        // The owner WIT record refers to sharing's shared-batch type; import its interface too.
+        let _ = sharing::spaces().await;
         vec![
             owner::self_identity()
                 .await
