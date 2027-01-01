@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>S661 mockup: access and drafts</title>
+<!-- A static picture for S661, not shipped. It uses the page's own styles; only the rules below are new. Names and keys are made up. -->
+<link rel="stylesheet" href="../../ui-src/src/kit/tokens.css"><link rel="stylesheet" href="../../ui-src/src/styles.css">
+<style>
+.mod-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-bottom:4px}.mod-head h3{margin:0}
+.state{font:500 12px/1.3 var(--kit-font-mono);text-transform:uppercase;letter-spacing:.06em;color:var(--kit-muted)}.state.ask{color:var(--kit-accent)}
+.by{color:var(--kit-muted);font-size:14px}.by code{font-size:12px}
+.asks{list-style:none;padding:0;margin:12px 0}.asks li{padding:10px 0;border-top:1px solid var(--kit-border)}.asks b{font-weight:600}
+.kinds{color:var(--kit-muted)}.foreign{display:inline-block;background:var(--kit-split-paper);color:var(--kit-split-ink);border-radius:var(--kit-r-xs);padding:0 6px;font-size:13px}
+.came{box-shadow:0 0 0 2px var(--kit-accent)}.note{background:var(--kit-hl);color:var(--kit-hl-ink);border-radius:var(--kit-r-sm);padding:10px 12px}
+details{margin-top:12px}summary{cursor:pointer;min-height:32px;display:list-item}.full{font:12px/1.5 var(--kit-font-mono);overflow-wrap:anywhere;color:var(--kit-muted);padding-left:18px}
+#list{list-style:none;padding:0}#list li{margin:16px 0}
+</style></head><body><main>
+<header><p class="eyebrow">Attitudes / owner review</p><h1>Attitudes</h1><p>Space: <b>default</b></p></header>
+
+<section aria-labelledby="access-title"><h2 id="access-title">What mods may do here</h2><p>This holds for the space “default” only. 2 mods ask for access, 1 needs your consent, 1 is approved.</p>
+
+<article class="came"><div class="mod-head"><h3>Rating</h3><span class="state ask">Needs your consent</span></div>
+<p class="by">Same publisher as Attitudes · <code>8h4k2m9x…t3w7q5zd</code></p>
+<p class="note">Rating could not save your score: it may draft for you, but not state as you.</p>
+<p>If you allow it, what you do on Rating's page counts at once. Attitudes does not check that it was you.</p>
+<div class="actions"><button class="pri">Let Rating state as you</button><button>Withdraw access</button></div>
+<details><summary>Everything Rating may do here</summary></details></article>
+
+<article><div class="mod-head"><h3>Ranking</h3><span class="state ask">Asks for access</span></div>
+<p class="by">Same publisher as Attitudes · <code>8h4k2m9x…t3w7q5zd</code></p>
+<ul class="asks">
+<li><b>State its own 11 kinds, as you and as its agent.</b> They count at once; Attitudes does not check that it was you.<br><span class="kinds">entry, frame, include, item, pair, pin, prefer, prior, ranking, tier, worklist</span></li>
+<li><b>Read its own 11 kinds.</b></li>
+<li><b>Read 2 kinds of another mod.</b> <span class="foreign">Rating</span> <span class="kinds">cell, rating</span></li>
+</ul>
+<div class="actions"><button>Approve all of this</button><button>Choose…</button></div>
+<details open><summary>Full names</summary><p class="full">8h4k2m9xv6c1r5n3j7y0p2b8d4f6g9s1a3l5e7u0i2o4t3w7q5zd/ranking<br>…/ranking#ranking.prefer<br>…/ranking#ranking.prior<br>(every kind in full, one per line)</p></details></article>
+
+<article><div class="mod-head"><h3>Ranking</h3><span class="state ask">Asks for access</span></div>
+<p class="by"><span class="foreign">Another publisher</span> <code>q2w4e6r8…m1n3b5v7</code> · not the Ranking above</p>
+<ul class="asks"><li><b>Read 1 kind of another mod.</b> <span class="foreign">Ranking of the publisher above</span> <span class="kinds">prefer</span></li></ul>
+<div class="actions"><button>Approve all of this</button><button>Choose…</button></div><details><summary>Full names</summary></details></article>
+
+<article><div class="mod-head"><h3>Triage</h3><span class="state">Approved, also to state as you</span></div>
+<p class="by">Same publisher as Attitudes · <code>8h4k2m9x…t3w7q5zd</code></p>
+<div class="actions"><button>Withdraw access</button><button>Change…</button></div><details><summary>Everything Triage may do here</summary></details></article>
+</section>
+
+<section><h2 id="drafts">Waiting for your yes (2)</h2><p>A draft changes nothing until you confirm it.</p><ul id="list">
+<li><article><p class="eyebrow">Rating · rating</p><h3>Repair bridge · Impact</h3>
+<p>Proposed by Rating's agent, for Triage. Drafted 28 December 2026, 14:05.</p>
+<p class="note">You have already stated this yourself. If you confirm, this draft replaces what you said.</p>
+<div class="actions"><button>Drop</button><button>Replace mine with this</button></div>
+<details><summary>Value and source</summary><p class="full">value (bytes, as Rating stores it): 19 1b 58<br>source: triage: rating scores@1 …<br>voice: agent:…/rating/for:…/triage</p></details></article></li>
+<li><article><p class="eyebrow">Ranking · prior</p><h3>Restore lights</h3>
+<p>Proposed by Ranking's agent, for Triage. Date not recorded: drafted before this version.</p>
+<div class="actions"><button>Confirm</button><button>Drop</button></div><details><summary>Value and source</summary></details></article></li>
+</ul></section>
+</main></body></html>
