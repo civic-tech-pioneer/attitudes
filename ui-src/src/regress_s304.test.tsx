@@ -78,7 +78,7 @@ test.each(['missing', 'default%E2%80%8B'])('regress_s304_linked_fallback_scrolls
 const button = (host: HTMLElement, text: string) => Array.from(host.querySelectorAll('button')).find(b => b.textContent === text) as HTMLButtonElement;
 test('regress_s304_confirmed_edit_leaves_no_handled_card', async () => {
   let pending = [draft([8])];
-  window.watane = { call: async name => { if (name === 'owner.confirm') { pending = []; return { ok: null }; } return name === 'api.drafts' ? { ok: pending } : { ok: [] }; }, on: () => {} };
+  window.watane = { call: async name => { if (name === 'owner.confirm') { pending = []; return { ok: null }; } return name === 'api.drafts' ? { ok: pending } : name === 'owner.draft-dates' ? { ok: [{ id: 'd1', 'drafted-at': null, 'replaces-self': false }] } : { ok: [] }; }, on: () => {} };
   const host = document.createElement('div'); document.body.append(host);
   const dispose = render(() => <App />, host);
   await vi.waitFor(() => expect(host.querySelector('textarea')).not.toBeNull());
@@ -164,6 +164,7 @@ test('F-AGT-2_ac1_confirm_keeps_shown_bytes_after_unrelated_change', async () =>
   let confirmed: unknown;
   window.watane = { call: async (name, args) => {
     if (name === 'api.drafts') return { ok: extra ? [stored, { ...draft([3]), id: 'd2' }] : [stored] };
+    if (name === 'owner.draft-dates') return { ok: ['d1', 'd2'].map(id => ({ id, 'drafted-at': null, 'replaces-self': false })) };
     if (name === 'owner.confirm') { confirmed = args; return { ok: null }; }
     return { ok: [] };
   }, on: handler => { changed = () => handler({ type: 'changed' }); } };

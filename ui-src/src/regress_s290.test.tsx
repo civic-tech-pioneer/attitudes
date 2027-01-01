@@ -8,7 +8,7 @@ const role = { identity: 'local/rater', name: 'judge', profile: 'p', worklist: '
 const button = (label: string) => Array.from(document.querySelectorAll('button')).find(node => node.textContent === label) as HTMLButtonElement;
 const draft = { id: 'a:1', space: 'default', subject: 'local/rater#subject.item:5', kind: 'local/rater#rating.score', value: [1], basis: 'opinion', author: 'self', voice: 'agent:local/rater', prov: { capability: 'local/rater', source: 'probe' } };
 function mount(call: (name: string) => unknown) {
-  window.watane = { call: async name => call(name) as never, on: () => {} };
+  window.watane = { call: async name => name === 'owner.draft-dates' ? { ok: [{ id: draft.id, 'drafted-at': null, 'replaces-self': false }] } : call(name) as never, on: () => {} };
   const host = document.createElement('div'); document.body.append(host);
   return { host, dispose: render(() => <App />, host) };
 }
@@ -34,12 +34,12 @@ test('regress_S290_access_feedback_cleared_when_another_space_loads', async () =
   const { host, dispose } = mount(name => name === 'owner.access' ? { ok: access } : { ok: [] });
   await vi.waitFor(() => expect(button('Approve selected')?.disabled).toBe(false));
   button('Approve selected').click();
-  await vi.waitFor(() => expect(host.textContent).toContain('Approved access for local/rater in default.'));
+  await vi.waitFor(() => expect(host.textContent).toContain('Approved access for “Rater” (A build of your own · your build) in default.'));
   const input = host.querySelector('#space') as HTMLInputElement;
   input.value = 'other'; input.dispatchEvent(new Event('input', { bubbles: true }));
   button('Load space').click();
   await vi.waitFor(() => expect(button('Approve selected')?.disabled).toBe(false));
-  expect(host.textContent).not.toContain('Approved access for local/rater in default.');
+  expect(host.textContent).not.toContain('Approved access for “Rater” (A build of your own · your build) in default.');
   dispose();
 });
 
@@ -55,7 +55,7 @@ test('regress_S290_withdraw_reports_its_result', async () => {
   const { host, dispose } = mount(name => name === 'owner.access' ? { ok: access } : { ok: [] });
   await vi.waitFor(() => expect(button('Withdraw access')?.disabled).toBe(false));
   button('Withdraw access').click();
-  await vi.waitFor(() => expect(host.textContent).toContain('Withdrew access for local/rater in default.'));
+  await vi.waitFor(() => expect(host.textContent).toContain('Withdrew access for “Rater” (A build of your own · your build) in default.'));
   dispose();
 });
 

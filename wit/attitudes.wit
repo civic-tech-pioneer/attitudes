@@ -188,7 +188,7 @@ interface owner {
     action: string,
     value: option<list<u8>>,
   }
-  record draft-date { id: string, drafted-at: option<u64> }
+  record draft-date { id: string, drafted-at: option<u64>, replaces-self: bool }
   draft-dates: async func(space: string) -> result<list<draft-date>, string>;
   confirm: async func(space: string, decisions: list<draft-decision>) -> result<_, string>;
 }

@@ -30,7 +30,7 @@ test('s290 loads a nonempty space on Enter and reports approval', async () => {
   input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   await vi.waitFor(() => expect(button('Approve selected').disabled).toBe(false));
   button('Approve selected').click();
-  await vi.waitFor(() => expect(host.textContent).toContain('Approved access for local/rater in b.'));
+  await vi.waitFor(() => expect(host.textContent).toContain('Approved access for “Rater” (A build of your own · your build) in b.'));
   expect(calls).toContain('owner.approve');
   dispose();
 });
@@ -56,14 +56,14 @@ test('s626_ac1_ac2_F_AGT_6_old_access_upgrade_and_statement_attribution', async 
   }, on: () => {} };
   const host = document.createElement('div'); document.body.append(host);
   const dispose = render(() => <App />, host);
-  await vi.waitFor(() => expect(host.textContent).toContain('Rating may draft for you, but not state as you.'));
+  await vi.waitFor(() => expect(host.textContent).toContain('This mod may draft for you, but not state as you.'));
   expect(host.textContent).not.toContain('If you approve writing, this mod can also state these as you.');
   expect(host.textContent).toContain('an older approval may still need your consent.');
-  await vi.waitFor(() => expect(host.textContent).toContain('You, stated by local/rating for local/triage'));
-  expect(host.querySelector('.attitude-list .kit-voice')?.textContent).toContain('You, stated by local/rating for local/triage');
-  button('Let Rating state as you').click();
-  await vi.waitFor(() => expect(host.textContent).not.toContain('Rating may draft for you, but not state as you.'));
-  expect(button('Let Rating state as you')).toBeUndefined();
+  await vi.waitFor(() => expect(host.textContent).toContain('You, stated by “Rating” (A build of your own · your build) for “Triage”'));
+  expect(host.querySelector('.attitude-list .kit-voice')?.textContent).toContain('You, stated by “Rating”');
+  button('Let this mod state as you').click();
+  await vi.waitFor(() => expect(host.textContent).not.toContain('This mod may draft for you, but not state as you.'));
+  expect(button('Let this mod state as you')).toBeUndefined();
   expect(document.activeElement).toBe(button('Withdraw access'));
   expect(calls.find(call => call.name === 'owner.allow-self-state')?.args).toEqual({ space: 'default', identity: 'local/rating' });
   dispose();
@@ -80,10 +80,10 @@ test('s626 D1.1 notice appears only before a first write approval', async () => 
   const dispose = render(() => <App />, host);
   await vi.waitFor(() => expect(host.querySelectorAll('section[aria-labelledby="access-title"] article').length).toBe(3));
   const cards = Array.from(host.querySelectorAll('section[aria-labelledby="access-title"] article'));
-  const card = (name: string) => cards.find(item => item.querySelector('h3')?.textContent === name)!;
+  const card = (name: string) => cards.find(item => item.querySelector('.mod-name')?.textContent === name)!;
   expect(card('Fresh').querySelector('.access-warning')?.textContent).toContain('State its own 1 kind');
   expect(card('Old').querySelector('.access-warning')).toBeNull();
-  expect(card('Old').textContent).toContain('Old may draft for you, but not state as you.');
+  expect(card('Old').textContent).toContain('This mod may draft for you, but not state as you.');
   expect(card('Reader').querySelector('.access-warning')).toBeNull();
   dispose();
 });
@@ -196,8 +196,8 @@ test('s626 a confirmed draft names the drafter without calling them the stater',
   }, on: () => {} } as never;
   const host = document.createElement('div'); document.body.append(host);
   const dispose = render(() => <App />, host);
-  await vi.waitFor(() => expect(host.querySelector('.attitude-list .author-line')?.textContent).toContain('You, confirmed from a draft by local/rating'));
-  expect(host.querySelector('.attitude-list .author-line')?.textContent).not.toContain('stated by local/rating');
+  await vi.waitFor(() => expect(host.querySelector('.attitude-list .author-line')?.textContent).toContain('You, confirmed from a draft by “Rating”'));
+  expect(host.querySelector('.attitude-list .author-line')?.textContent).not.toContain('stated by “Rating”');
   dispose();
 });
 
@@ -208,6 +208,7 @@ test('ac2 owner review uses kit while actions stay bound to the loaded space', a
       calls.push({ name, args });
       const space = (args as { space?: string }).space;
       if (name === 'api.drafts') return { ok: [{ id: `${space}-draft`, space, subject: 's:1', kind: 'rating.score', value: [1], basis: 'assessment', author: 'self', voice: 'agent:rater/test', prov: { capability: 'local/rater', source: 'test' } }] };
+      if (name === 'owner.draft-dates') return { ok: [{ id: `${space}-draft`, 'drafted-at': null, 'replaces-self': false }] };
       if (name === 'owner.access') return { ok: [{ identity: 'local/rater', 'declared-reads': ['item'], 'declared-writes': [], 'approved-reads': ['item'], 'approved-writes': [] }] };
       return { ok: null };
     },
@@ -327,6 +328,7 @@ test('ac3_empty_edited_value_cannot_be_confirmed', async () => {
   window.watane = { call: async name => {
     calls.push(name);
     if (name === 'api.drafts') return { ok: [{ id: 'd1', space: 'default', subject: 's:1', kind: 'score', value: [1], basis: 'opinion', author: 'self', voice: '', prov: { capability: 'local/rater', source: 'test' } }] };
+    if (name === 'owner.draft-dates') return { ok: [{ id: 'd1', 'drafted-at': null, 'replaces-self': false }] };
     return { ok: [] };
   }, on: () => {} };
   const host = document.createElement('div'); document.body.append(host);

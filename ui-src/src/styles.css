@@ -40,7 +40,10 @@ section[aria-labelledby="access-title"] article, section[aria-labelledby="roles-
 .access-warning { margin: 12px 0; }
 section[aria-labelledby="access-title"] .actions { margin-top: 12px; }
 .mod-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 4px; }
-.mod-head h3 { margin: 0; }
+.mod-head h3 { margin: 0; min-width: 0; }
+.mod-label { overflow-wrap: anywhere; }
+.mod-label .mod-relation { color: var(--kit-muted); font-size: .75em; font-weight: 400; }
+.mod-label code { overflow-wrap: anywhere; }
 .state { font: 500 12px/1.3 var(--kit-font-mono); text-transform: uppercase; letter-spacing: .06em; color: var(--kit-muted); }
 .state.ask { color: var(--kit-accent); }
 .by { color: var(--kit-muted); font-size: 14px; }
@@ -49,12 +52,14 @@ section[aria-labelledby="access-title"] .actions { margin-top: 12px; }
 .asks li { padding: 10px 0; margin: 0; border-top: 1px solid var(--kit-border); }
 .asks b { font-weight: 600; }
 .kinds { color: var(--kit-muted); }
-.foreign { display: inline-block; background: var(--kit-split-paper); color: var(--kit-split-ink); border-radius: var(--kit-r-xs); padding: 0 6px; font-size: 13px; }
+.foreign { display: inline-block; max-width: 100%; overflow-wrap: anywhere; background: var(--kit-split-paper); color: var(--kit-split-ink); border-radius: var(--kit-r-xs); padding: 0 6px; font-size: 13px; }
 .came { box-shadow: 0 0 0 2px var(--kit-accent), var(--kit-glow); scroll-margin-top: 24px; }
 .note { background: var(--kit-hl); color: var(--kit-hl-ink); border-radius: var(--kit-r-sm); padding: 10px 12px; }
 .full-names, .choose, .draft-value { margin-top: 12px; }
 .full-names summary, .choose summary, .draft-value summary { cursor: pointer; min-height: 32px; }
 .full { font: 12px/1.5 var(--kit-font-mono); overflow-wrap: anywhere; color: var(--kit-muted); padding-left: 18px; }
+.full-names code, .draft-value code { overflow-wrap: anywhere; }
+#draft-list dd { min-width: 0; overflow-wrap: anywhere; }
 #draft-list article { min-width: 0; }
 @media (prefers-reduced-transparency: reduce) { article, .demo-card, .empty { background: var(--kit-surface); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 

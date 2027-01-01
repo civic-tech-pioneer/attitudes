@@ -33,6 +33,13 @@ test('regress_S243_voice_column_keeps_words_in_attitude_table', () => {
   expect(css).toMatch(/@media \(min-width:\s*760px\).*table-layout:\s*fixed/);
 });
 
+test('s661_r1_P1_2_compact_voice_has_exact_label_and_does_not_shorten_short_keys', () => {
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <AuthorVoice author="Rating" voice="agent:abcdefghijklmnop/rating/reviewer/careful/for:qrstuvwxyzabcdef/triage" />, host);
+  expect(host.querySelector('.kit-voice small')?.textContent).toBe('Rating (abcdefghijklmnop) agent · reviewer / careful for Triage (qrstuvwxyzabcdef)');
+  dispose();
+});
+
 test('regress_S243_missing_provenance_voice_has_no_agent_mark', () => {
   const host = document.createElement('div');
   document.body.append(host);
