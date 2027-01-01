@@ -13,9 +13,11 @@ interface probe {
   role-declare: async func() -> string;
   replay: async func(space: string, item: string) -> string;
   role-turn: async func(space: string, item: string) -> string;
+  owner-refusals: async func() -> list<string>;
 }
 world s648-probe {
   import mods:attitudes/api@0.2.1;
+  import mods:attitudes/owner@0.2.1;
   import watane:host/caller@0.2.0;
   export probe;
 }

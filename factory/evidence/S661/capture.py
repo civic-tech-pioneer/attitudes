@@ -17,8 +17,8 @@ const rows=[
  {identity:triage,'declared-reads':[k(triage,'triage.item')],'declared-writes':[k(triage,'triage.item')],'approved-reads':[k(triage,'triage.item')],'approved-writes':[k(triage,'triage.item')]}
 ];
 const drafts=[
- {id:'a:31',space:'default',subject:longSubject,kind:k(rating,'rating.rating'),value:[25],basis:'assessment',author:'self',voice:'agent:'+rating+'/for:'+triage,prov:{capability:rating,source:'triage: rating scores@1'},seq:31,state:'draft'},
- {id:'a:32',space:'default',subject:'item:2',kind:k(ranking,'ranking.prior'),value:[7],basis:'opinion',author:'self',voice:'agent:'+ranking+'/for:'+triage,prov:{capability:ranking,source:'review'},seq:32,state:'draft'}
+ {id:'a:31',space:'default',subject:longSubject,kind:k(rating,'rating.rating'),value:[25],basis:'assessment',author:'self',voice:'agent:'+rating,prov:{capability:rating,source:'triage: rating scores@1'},seq:31,state:'draft'},
+ {id:'a:32',space:'default',subject:'item:2',kind:k(ranking,'ranking.prior'),value:[7],basis:'opinion',author:'self',voice:'agent:'+ranking+'/reviewer/careful',prov:{capability:ranking,source:'review'},seq:32,state:'draft'}
 ];
 window.watane={on:()=>{},call:async(name,args)=>{
  if(name==='api.drafts')return{ok:drafts};
@@ -41,6 +41,15 @@ with sync_playwright() as playwright:
         page.goto("http://127.0.0.1:4173/?space=default&mod=8h4k2m9xv6c1r5n3j7y0p2b8d4f6g9s1a3l5e7u0i2o4t3w7q5zd%2Frating")
         page.locator("#draft-list article").first.wait_for()
         page.locator(".attitude-list article").first.wait_for()
+        ranking_cards = page.locator('section[aria-labelledby="access-title"] article[data-identity$="/ranking"]')
+        assert ranking_cards.count() == 2
+        assert 'Same publisher as Attitudes' in ranking_cards.nth(0).inner_text()
+        assert 'Another publisher' in ranking_cards.nth(1).inner_text()
+        assert '8h4k2m9xv6c1r5n3j7y0p2b8d4f6g9s1a3l5e7u0i2o4t3w7q5zd/ranking' in ranking_cards.nth(0).inner_text()
+        assert 'q2w4e6r8t1y3u5i7o9p2a4s6d8f0g1h3j5k7l9z2x4c6v8b0n1m3b5v7/ranking' in ranking_cards.nth(1).inner_text()
+        ranking_cards.nth(1).locator('summary', has_text='Full names').click()
+        assert ranking_cards.nth(1).locator('.full code').first.inner_text() == 'q2w4e6r8t1y3u5i7o9p2a4s6d8f0g1h3j5k7l9z2x4c6v8b0n1m3b5v7/ranking'
+        ranking_cards.nth(1).locator('summary', has_text='Full names').click()
         page.locator('#draft-list .draft-value > summary').first.click()
         page.screenshot(path=str(HERE / f"page-{width}.png"), full_page=True)
         for label, selector in (("access", 'section[aria-labelledby="access-title"]'), ("drafts", '#draft-list'), ("voice", '.attitude-list')):

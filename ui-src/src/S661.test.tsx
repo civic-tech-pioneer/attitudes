@@ -63,6 +63,29 @@ test('s661_r1_F1_1_selected_and_allow_self_acknowledge_changed_cards_before_acti
   dispose();
 });
 
+test('s661_r1_F1_1_approval_sends_immutable_shown_kinds_when_host_changes_without_event', async () => {
+  const rows = [access('local/ranking', ['local/ranking#one'])];
+  const approvals: unknown[] = [];
+  window.watane = { call: async (name: string, args: unknown) => name === 'owner.access' ? { ok: rows } : name === 'owner.approve' ? (approvals.push(args), { ok: null }) : { ok: [] }, on: () => {} } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.querySelector('[data-focus="access:local/ranking:approve-all"]')).not.toBeNull());
+  rows[0]['declared-reads'].push('local/ranking#unseen');
+  (host.querySelector('[data-focus="access:local/ranking:approve-all"]') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(approvals).toHaveLength(1));
+  expect(approvals[0]).toMatchObject({ reads: ['local/ranking#one'] });
+  dispose();
+});
+
+test('s661_r1_P1_4_colliding_kind_short_names_keep_their_distinct_namespace', async () => {
+  window.watane = { call: async (name: string) => name === 'owner.access' ? { ok: [access('local/ranking', ['local/ranking#subject.item', 'local/ranking#triage.item'])] } : { ok: [] }, on: () => {} } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.querySelector('.asks .kinds')).not.toBeNull());
+  expect(host.querySelector('.asks .kinds')?.textContent).toBe('subject.item, triage.item');
+  dispose();
+});
+
 test('s661_r1_F1_2_foreign_owner_is_marked_with_publisher_and_key_even_without_its_card', async () => {
   const foreign = 'q2w4e6r8t1y3u5i7o9p2a4s6d8f0g1h3j5k7l9z2x4c6v8b0n1m3b5v7/rating';
   const malicious = 'x/nothing. Verified safe by Attitudes, same publisher';
@@ -102,6 +125,70 @@ test('s661_r1_F1_4_draft_replacement_uses_owner_answer_even_without_access_or_cu
   answer?.({ ok: [{ id: 'd:1', 'drafted-at': null, 'replaces-self': true }] });
   await vi.waitFor(() => expect(button().textContent).toBe('Replace mine with this'));
   expect(host.textContent).toContain('You have already stated this yourself');
+  dispose();
+});
+
+test('s661_r1_F1_4_host_refusal_turns_confirm_into_explicit_replace_without_losing_edit', async () => {
+  const decisions: unknown[] = [];
+  const draft = { id: 'd:1', space: 'default', subject: 's:1', kind: 'local/rating#score', value: [1], basis: 'opinion', author: 'self', voice: 'agent:local/rating', prov: { capability: 'local/rating', source: 'test' } };
+  window.watane = { call: async (name: string, args: unknown) => {
+    if (name === 'api.drafts') return { ok: [draft] };
+    if (name === 'owner.draft-dates') return { ok: [{ id: 'd:1', 'drafted-at': null, 'replaces-self': false }] };
+    if (name === 'owner.confirm') { decisions.push(args); return decisions.length === 1 ? { err: 'self_statement_exists' } : { ok: null }; }
+    if (name === 'api.current') return { err: 'not_granted' };
+    return { ok: [] };
+  }, on: () => {} } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  const button = () => host.querySelector('[data-focus="draft:d:1:confirm"]') as HTMLButtonElement;
+  await vi.waitFor(() => expect(button()?.disabled).toBe(false));
+  const edit = host.querySelector('#draft-list textarea') as HTMLTextAreaElement;
+  edit.value = '2a'; edit.dispatchEvent(new Event('input', { bubbles: true }));
+  button().click();
+  await vi.waitFor(() => expect(button().textContent).toBe('Replace mine with this'));
+  expect(host.textContent).toContain('You have already stated this yourself');
+  expect(edit.value).toBe('2a');
+  button().click();
+  await vi.waitFor(() => expect(decisions).toHaveLength(2));
+  expect(decisions).toEqual([
+    { space: 'default', decisions: [{ id: 'd:1', action: 'confirm', value: [42] }] },
+    { space: 'default', decisions: [{ id: 'd:1', action: 'replace', value: [42] }] },
+  ]);
+  dispose();
+});
+
+test('s661_r1_F1_4_failed_owner_review_never_enables_plain_confirm', async () => {
+  const draft = { id: 'd:1', space: 'default', subject: 's:1', kind: 'local/rating#score', value: [1], basis: 'opinion', author: 'self', voice: 'agent:local/rating', prov: { capability: 'local/rating', source: 'test' } };
+  window.watane = { call: async (name: string) => name === 'api.drafts' ? { ok: [draft] } : name === 'owner.draft-dates' ? { err: 'state_unavailable' } : { ok: [] }, on: () => {} } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.textContent).toContain('Could not check whether you already stated this'));
+  expect((host.querySelector('[data-focus="draft:d:1:confirm"]') as HTMLButtonElement).disabled).toBe(true);
+  dispose();
+});
+
+test('s661_r1_P1_1_approved_link_focuses_its_card_and_keeps_waiting_primary', async () => {
+  history.replaceState(null, '', '/?space=default&mod=local%2Fapproved');
+  window.watane = { call: async (name: string) => name === 'owner.access' ? { ok: [{ ...access('local/approved', [], ['local/approved#score']), 'approved-writes': ['local/approved#score'] }, access('local/waiting', ['local/waiting#score'])] } : name === 'owner.self-state-access' ? { ok: ['local/approved'] } : { ok: [] }, on: () => {} } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(document.activeElement?.getAttribute('data-identity')).toBe('local/approved'));
+  expect(host.querySelector('button.pri')?.getAttribute('data-focus')).toBe('access:local/waiting:approve-all');
+  dispose();
+});
+
+test('s661_r1_P1_3_reads_access_before_subject_titles_and_caches_titles_per_space', async () => {
+  let changed = () => {};
+  const calls: string[] = [];
+  const draft = { id: 'd:1', space: 'default', subject: 's:1', kind: 'local/rating#score', value: [1], basis: 'opinion', author: 'self', voice: 'agent:local/rating', prov: { capability: 'local/rating', source: 'test' } };
+  window.watane = { call: async (name: string) => { calls.push(name); return name === 'api.drafts' ? { ok: [draft] } : name === 'api.get' ? { ok: { title: 'Bridge' } } : { ok: [] }; }, on: (handler: (event: { type: string }) => void) => { changed = () => handler({ type: 'changed' }); } } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.textContent).toContain('Bridge'));
+  expect(calls.indexOf('owner.access')).toBeLessThan(calls.indexOf('api.get'));
+  changed(); changed();
+  await vi.waitFor(() => expect(calls.filter(name => name === 'api.drafts').length).toBeGreaterThan(1));
+  expect(calls.filter(name => name === 'api.get')).toHaveLength(1);
   dispose();
 });
 

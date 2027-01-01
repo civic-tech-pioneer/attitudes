@@ -79,6 +79,7 @@ def check(mode, consumers):
                 browser.close()
         for index, consumer in enumerate(probes):
             identity = consumer['identity']
+            assert call(ready, consumer, 'probe.owner-refusals', {}) == ['owner_only', 'owner_only']
             assert call(ready, consumer, 'probe.identity', {}) == identity
             assert call(ready, consumer, 'probe.declare', {}) == 'ok'
             if index == 1:
@@ -96,12 +97,24 @@ def check(mode, consumers):
             assert draft.startswith('a:'), draft
             drafts = ok(ready, owner, 'api.drafts', {'space': 's648'})
             assert draft in {row['id'] for row in drafts}, drafts
+            assert next(row for row in ok(ready, owner, 'owner.draft-dates', {'space': 's648'}) if row['id'] == draft)['replaces-self'] is False
             ok(ready, owner, 'owner.confirm', {'space': 's648', 'decisions': [
                 {'id': draft, 'action': 'confirm', 'value': [8]}]})
             current = ok(ready, owner, 'api.current', {'space': 's648', 'kinds': [kinds[1]], 'subjects': [subject]})
             confirmed = next(row for row in current if row['voice'] == 'self')
             assert confirmed['value'] == [8] and confirmed['prov']['capability'] == identity, confirmed
-            ok(ready, owner, 'owner.retract', {'space': 's648', 'id': confirmed['id']})
+            replacement = call(ready, consumer, 'probe.draft', {'space': 's648', 'subject': subject})
+            assert next(row for row in ok(ready, owner, 'owner.draft-dates', {'space': 's648'}) if row['id'] == replacement)['replaces-self'] is True
+            assert call(ready, owner, 'owner.confirm', {'space': 's648', 'decisions': [
+                {'id': replacement, 'action': 'confirm', 'value': None}]}) == {'err': 'self_statement_exists'}
+            current = ok(ready, owner, 'api.current', {'space': 's648', 'kinds': [kinds[1]], 'subjects': [subject]})
+            assert next(row for row in current if row['voice'] == 'self')['id'] == confirmed['id']
+            ok(ready, owner, 'owner.confirm', {'space': 's648', 'decisions': [
+                {'id': replacement, 'action': 'replace', 'value': [9]}]})
+            current = ok(ready, owner, 'api.current', {'space': 's648', 'kinds': [kinds[1]], 'subjects': [subject]})
+            replaced = next(row for row in current if row['voice'] == 'self')
+            assert replaced['id'] != confirmed['id'] and replaced['value'] == [9]
+            ok(ready, owner, 'owner.retract', {'space': 's648', 'id': replaced['id']})
             current = ok(ready, owner, 'api.current', {'space': 's648', 'kinds': [kinds[1]], 'subjects': [subject]})
             assert all(row['voice'] != 'self' for row in current), current
             assert call(ready, consumer, 'probe.role-declare', {}) == 'ok'

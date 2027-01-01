@@ -1083,7 +1083,7 @@ fn role_attitude_with_label(
     array_mut(data, "logs")?.push(json!({"id":id,"space":space,"author":"self","voice":voice,
         "subject":item,"kind":kind,"value":value,"basis":basis,
         "prov":{"capability":identity,"space":space,"source":source},"seq":seq,"state":mode,
-        "drafted_at": if mode == "draft" { Some(now_ms()?) } else { None }}));
+        "drafted_at": if mode == "draft" { now_ms().ok() } else { None }}));
     Ok(id)
 }
 
@@ -2326,7 +2326,7 @@ fn append_as_in_data(
         "voice": voice, "subject": subject, "kind": kind, "value": value, "basis": basis,
         "prov": {"capability": identity, "space": space, "source": source},
         "seq": seq, "state": state_name,
-        "drafted_at": if state_name == "draft" { Some(now_ms()?) } else { None }}),
+        "drafted_at": if state_name == "draft" { now_ms().ok() } else { None }}),
     );
     Ok((id, true))
 }
@@ -3747,25 +3747,57 @@ impl api::Guest for Mod {
     }
 }
 
+fn has_current_self_statement(
+    data: &Data,
+    space: &str,
+    subject: &str,
+    kind: &str,
+) -> Result<bool, String> {
+    Ok(array(data, "logs")?
+        .iter()
+        .rev()
+        .find(|entry| {
+            entry["space"] == space
+                && entry["subject"] == subject
+                && entry["kind"] == kind
+                && entry["author"] == "self"
+                && entry["voice"] == "self"
+                && (entry["state"] == "stated" || entry["state"] == "retracted")
+        })
+        .is_some_and(|entry| entry["state"] == "stated"))
+}
+
 fn resolve_drafts(
     data: &mut Data,
     space: &str,
     decisions: Vec<owner::DraftDecision>,
 ) -> Result<(), String> {
+    let mut staged = data.clone();
     for decision in decisions {
-        let index = array(data, "logs")?
+        let index = array(&staged, "logs")?
             .iter()
             .position(|e| e["id"] == decision.id && e["space"] == space && e["state"] == "draft")
             .ok_or("draft_missing")?;
-        let draft = array(data, "logs")?[index].clone();
-        if decision.action != "confirm" && decision.action != "drop" {
+        let draft = array(&staged, "logs")?[index].clone();
+        if decision.action != "confirm" && decision.action != "replace" && decision.action != "drop"
+        {
             return Err("invalid_action".into());
         }
-        array_mut(data, "logs")?[index]["state"] = json!("resolved");
-        if decision.action == "confirm" {
+        if decision.action == "confirm"
+            && has_current_self_statement(
+                &staged,
+                space,
+                str_field(&draft, "subject")?,
+                str_field(&draft, "kind")?,
+            )?
+        {
+            return Err("self_statement_exists".into());
+        }
+        array_mut(&mut staged, "logs")?[index]["state"] = json!("resolved");
+        if decision.action != "drop" {
             let draft_id = owned(&draft, "id")?;
             let mut stated = draft;
-            let seq = next(data)?;
+            let seq = next(&mut staged)?;
             stated["id"] = json!(format!("a:{seq}"));
             stated["seq"] = json!(seq);
             stated["state"] = json!("stated");
@@ -3773,9 +3805,10 @@ fn resolve_drafts(
             stated["voice"] = json!("self");
             stated["value"] = json!(decision.value.unwrap_or(bytes(&stated, "value")?));
             stated["prov"]["source"] = json!(format!("agent-assisted:{draft_id}"));
-            array_mut(data, "logs")?.push(stated);
+            array_mut(&mut staged, "logs")?.push(stated);
         }
     }
+    *data = staged;
     Ok(())
 }
 
@@ -3842,6 +3875,12 @@ fn draft_dates(data: &Data, space: &str) -> Result<Vec<owner::DraftDate>, String
             Ok(owner::DraftDate {
                 id: owned(entry, "id")?,
                 drafted_at: entry["drafted_at"].as_u64(),
+                replaces_self: has_current_self_statement(
+                    data,
+                    space,
+                    str_field(entry, "subject")?,
+                    str_field(entry, "kind")?,
+                )?,
             })
         })
         .collect()
@@ -9486,6 +9525,7 @@ mod tests {
         assert_eq!(data["logs"][0]["voice"], "agent:local/rating/rater/careful");
         assert_eq!(data["logs"][0]["basis"], "assessment");
         assert_eq!(data["logs"][0]["state"], "draft");
+        assert!(data["logs"][0]["drafted_at"].as_u64().is_some());
     }
 
     fn judge_store(mode: &str) -> Data {
@@ -9986,10 +10026,21 @@ mod tests {
             "prov":{"capability":"page","source":"page"}, "seq":2, "state":"stated"
         }));
         let before = data.clone();
-        let decision = owner::DraftDecision { id: "a:1".into(), action: "confirm".into(), value: None };
-        assert_eq!(resolve_drafts(&mut data, "demo", vec![decision]), Err("self_statement_exists".into()));
+        let decision = owner::DraftDecision {
+            id: "a:1".into(),
+            action: "confirm".into(),
+            value: None,
+        };
+        assert_eq!(
+            resolve_drafts(&mut data, "demo", vec![decision]),
+            Err("self_statement_exists".into())
+        );
         assert_eq!(data, before);
-        let decision = owner::DraftDecision { id: "a:1".into(), action: "replace".into(), value: None };
+        let decision = owner::DraftDecision {
+            id: "a:1".into(),
+            action: "replace".into(),
+            value: None,
+        };
         assert_eq!(resolve_drafts(&mut data, "demo", vec![decision]), Ok(()));
         assert_eq!(data["logs"][2]["voice"], "self");
     }
@@ -10004,10 +10055,21 @@ mod tests {
         ]);
         let before = data.clone();
         let decisions = vec![
-            owner::DraftDecision { id: "a:1".into(), action: "drop".into(), value: None },
-            owner::DraftDecision { id: "a:2".into(), action: "confirm".into(), value: None },
+            owner::DraftDecision {
+                id: "a:1".into(),
+                action: "drop".into(),
+                value: None,
+            },
+            owner::DraftDecision {
+                id: "a:2".into(),
+                action: "confirm".into(),
+                value: None,
+            },
         ];
-        assert_eq!(resolve_drafts(&mut data, "demo", decisions), Err("self_statement_exists".into()));
+        assert_eq!(
+            resolve_drafts(&mut data, "demo", decisions),
+            Err("self_statement_exists".into())
+        );
         assert_eq!(data, before);
     }
 

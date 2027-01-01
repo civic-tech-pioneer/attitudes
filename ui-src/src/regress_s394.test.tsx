@@ -36,7 +36,7 @@ test('ac1_F_SAF_1_approve_all_requested_grants_exactly_the_declared_kinds', asyn
   const { calls, host, dispose, button } = mount([deliberation(), other()]);
   await vi.waitFor(() => expect(button('local/deliberation', 'Approve all of this')?.disabled).toBe(false));
   button('local/deliberation', 'Approve all of this').click();
-  await vi.waitFor(() => expect(host.textContent).toContain('Approved all requested access for local/deliberation in default.'));
+  await vi.waitFor(() => expect(host.textContent).toContain('Approved all requested access for “Deliberation” (A build of your own · your build) in default.'));
   const approvals = calls.filter(call => call.name === 'owner.approve');
   expect(approvals).toEqual([{ name: 'owner.approve', args: { space: 'default', identity: 'local/deliberation', reads: ['local/deliberation#a', 'local/rating#score'], writes: ['local/deliberation#b'] } }]);
   dispose();
@@ -56,7 +56,7 @@ test('ac3_F_SAF_1_approve_selected_still_grants_a_partial_subset', async () => {
   card('local/deliberation').querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
   await vi.waitFor(() => expect(button('local/deliberation', 'Approve selected').disabled).toBe(false));
   button('local/deliberation', 'Approve selected').click();
-  await vi.waitFor(() => expect(host.textContent).toContain('Approved access for local/deliberation in default.'));
+  await vi.waitFor(() => expect(host.textContent).toContain('Approved access for “Deliberation” (A build of your own · your build) in default.'));
   expect(calls.filter(call => call.name === 'owner.approve').map(call => call.args)).toEqual([{ space: 'default', identity: 'local/deliberation', reads: ['local/deliberation#a'], writes: [] }]);
   dispose();
 });

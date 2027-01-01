@@ -79,9 +79,9 @@ def check(browser, origin):
     for width in (280, 320):
         page = browser.new_page(viewport={'width': width, 'height': 800})
         page.goto(origin + '?space=default')
-        page.locator('.attitude-list p code').first.wait_for()
+        page.locator('.attitude-list article > p code').first.wait_for()
         parts, lines = page.evaluate('''() => {
-          const code = [...document.querySelectorAll('.attitude-list p code')].find(c => c.textContent.includes('attitudes-consumer'));
+          const code = [...document.querySelectorAll('.attitude-list article > p code')].find(c => c.textContent.includes('attitudes-consumer'));
           const range = document.createRange(); const tops = new Map();
           const walk = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
           for (let node = walk.nextNode(); node; node = walk.nextNode())

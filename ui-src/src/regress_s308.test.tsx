@@ -9,7 +9,7 @@ const draft = (id: string, space = 'default') => ({ id, space, subject: `s:${id}
 const role = (enabled: boolean) => ({ identity: 'local/rating', name: 'rater', profile: 'careful', worklist: 'w', 'item-kind': 'k', 'output-kind': 'o', basis: 'opinion', mode: 'draft', enabled });
 const later = <T,>(value: T, ms: number) => new Promise<T>(resolve => setTimeout(() => resolve(value), ms));
 const mount = (call: Call, on: (handler: (event: { type: string }) => void) => void = () => {}) => {
-  window.watane = { call, on };
+  window.watane = { call: (name, args) => name === 'owner.draft-dates' ? Promise.resolve({ ok: ['d1', 'd2', 'd3'].map(id => ({ id, 'drafted-at': null, 'replaces-self': false })) }) : call(name, args), on };
   const host = document.createElement('div'); document.body.append(host);
   const dispose = render(() => <App />, host);
   return { host, dispose };

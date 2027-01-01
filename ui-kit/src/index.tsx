@@ -44,7 +44,7 @@ export function VoiceMark(props: { voice: string; decorative?: boolean }) {
 export function AuthorVoice(props: { author: string; voice: string }) {
   const identity = (value: string) => {
     const [publisher, mod] = value.split('/');
-    return mod ? `${mod[0]?.toUpperCase() ?? ''}${mod.slice(1)} (${publisher === 'local' ? 'your build' : `${publisher.slice(0, 8)}…${publisher.slice(-8)}`})` : value;
+    return mod ? `${mod[0]?.toUpperCase() ?? ''}${mod.slice(1)} (${publisher === 'local' ? 'your build' : publisher.length > 17 ? `${publisher.slice(0, 8)}…${publisher.slice(-8)}` : publisher})` : value;
   };
   const summary = () => {
     if (!props.voice.startsWith('agent:')) return 'Person';

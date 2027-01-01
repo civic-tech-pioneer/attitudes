@@ -59,10 +59,11 @@ def main():
                 page.route("**/watane.js", lambda route: route.fulfill(status=200, content_type="application/javascript", body=MOCK))
                 page.goto(f"http://127.0.0.1:{PORT}/", wait_until="networkidle")
                 access = page.locator('section[aria-labelledby="access-title"] article').first
-                access.get_by_text("may draft for you, but not state as you.", exact=False).wait_for()
+                access.get_by_text("This mod may draft for you, but not state as you.", exact=False).wait_for()
                 statements = page.locator(".attitude-list")
-                statements.get_by_text("You, confirmed from a draft by local/rating", exact=False).wait_for()
-                statements.get_by_text("You, stated by local/rating for local/triage", exact=False).wait_for()
+                statements.get_by_text("You, confirmed from a draft by “Rating”", exact=False).wait_for()
+                statements.get_by_text("You, stated by “Rating”", exact=False).wait_for()
+                statements.get_by_text("for “Triage”", exact=False).wait_for()
                 assert statements.locator('details.full-names').filter(has_text="agent:local/rating/rater/careful/judge/jev").count() == 1
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), f"horizontal overflow at {width}px"
                 access.screenshot(path=str(OUT / f"access-{width}.png"))
