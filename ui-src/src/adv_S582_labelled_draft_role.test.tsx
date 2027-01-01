@@ -10,8 +10,7 @@ test('adv_S582_labelled_draft_shows_declared_role_not_judge', async () => {
   window.watane = { call: async name => name === 'api.drafts' ? { ok: [draft] } : { ok: [] }, on: () => {} };
   const host = document.createElement('div'); document.body.append(host);
   const dispose = render(() => <App />, host);
-  await vi.waitFor(() => expect(host.textContent).toMatch(/Drafted by role/));
-  expect(host.textContent).toContain('Drafted by role advisor');
-  expect(host.textContent).not.toContain('Drafted by role judge');
+  await vi.waitFor(() => expect(host.textContent).toContain("Delib's agent (advisor · judge jev)"));
+  expect(host.textContent).not.toContain('judge jev, for');
   dispose();
 });

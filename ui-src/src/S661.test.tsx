@@ -12,13 +12,13 @@ test('s661_ac1_F_SAF_1_shows_all_requested_kinds_and_refuses_changed_request', a
   let rows = [access('local/ranking', ['local/ranking#ranking.prior', 'local/rating#rating.cell'], ['local/ranking#ranking.prefer'])];
   let changed = () => {};
   const approvals: unknown[] = [];
-  window.watane = { call: async (name, args) => {
+  window.watane = { call: async (name: string, args: unknown) => {
     if (name === 'api.drafts' || name === 'api.roles' || name === 'api.claims') return { ok: [] };
     if (name === 'owner.access') return { ok: rows };
     if (name === 'owner.self-state-access') return { ok: [] };
     if (name === 'owner.approve') { approvals.push(args); return { ok: null }; }
     return { ok: [] };
-  }, on: handler => { changed = () => handler({ type: 'changed' }); } } as never;
+  }, on: (handler: (event: { type: string }) => void) => { changed = () => handler({ type: 'changed' }); } } as never;
   const host = document.createElement('div'); document.body.append(host);
   const dispose = render(() => <App />, host);
   await vi.waitFor(() => expect(host.querySelector('[data-focus="access:local/ranking:approve-all"]')).not.toBeNull());
@@ -27,26 +27,53 @@ test('s661_ac1_F_SAF_1_shows_all_requested_kinds_and_refuses_changed_request', a
   expect(host.textContent).toContain('prefer');
   rows = [access('local/ranking', ['local/ranking#ranking.prior', 'local/rating#rating.cell', 'local/rating#rating.new'], ['local/ranking#ranking.prefer'])];
   changed();
-  await vi.waitFor(() => expect(host.textContent).toContain('new'));
+  await vi.waitFor(() => expect(host.textContent).toContain('local/rating#rating.new'));
   (host.querySelector('[data-focus="access:local/ranking:approve-all"]') as HTMLButtonElement).click();
   await vi.waitFor(() => expect(approvals).toHaveLength(1));
-  expect(approvals[0]).toMatchObject({ reads: ['local/ranking#ranking.prior', 'local/rating#rating.cell', 'local/rating#rating.new'] });
+  expect(JSON.parse(JSON.stringify(approvals[0]))).toMatchObject({ reads: ['local/ranking#ranking.prior', 'local/rating#rating.cell', 'local/rating#rating.new'] });
+  dispose();
+});
+
+test('s661_ac1_F_SAF_1_same_named_publishers_show_full_keys_and_authenticated_relation', async () => {
+  const first = '8h4k2m9xv6c1r5n3j7y0p2b8d4f6g9s1a3l5e7u0i2o4t3w7q5zd';
+  const second = 'q2w4e6r8t1y3u5i7o9p2a4s6d8f0g1h3j5k7l9z2x4c6v8b0n1m3b5v7';
+  window.watane = { call: async (name: string) => name === 'owner.access' ? { ok: [access(`${first}/ranking`, [`${first}/ranking#ranking.prior`]), access(`${second}/ranking`, [`${first}/ranking#ranking.prefer`])] } : name === 'owner.self-identity' ? { ok: `${first}/attitudes` } : { ok: [] }, on: () => {} } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.querySelectorAll('section[aria-labelledby="access-title"] article')).toHaveLength(2));
+  const cards = Array.from(host.querySelectorAll('section[aria-labelledby="access-title"] article'));
+  expect(cards[0].textContent).toContain('Same publisher as Attitudes');
+  expect(cards[1].textContent).toContain('Another publisher');
+  expect(cards[0].textContent).toContain(`${first}/ranking`);
+  expect(cards[1].textContent).toContain(`${second}/ranking`);
   dispose();
 });
 
 test('s661_ac2_F_SAF_1_link_focuses_known_mod_action', async () => {
   history.replaceState(null, '', '/?space=default&mod=local%2Frating');
-  window.watane = { call: async name => name === 'owner.access' ? { ok: [access('local/rating', [], ['local/rating#rating.score'])] } : { ok: [] }, on: () => {} } as never;
+  window.watane = { call: async (name: string) => name === 'owner.access' ? { ok: [access('local/rating', [], ['local/rating#rating.score'])] } : { ok: [] }, on: () => {} } as never;
   const host = document.createElement('div'); document.body.append(host);
   const dispose = render(() => <App />, host);
   await vi.waitFor(() => expect(document.activeElement?.getAttribute('data-focus')).toBe('access:local/rating:approve-all'));
   dispose();
 });
 
+test('s661_ac2_F_SAF_1_unknown_mod_link_uses_stored_page_content_only', async () => {
+  history.replaceState(null, '', '/?space=default&mod=local%2Funknown&label=Impostor');
+  window.watane = { call: async (name: string) => name === 'owner.access' ? { ok: [access('local/rating', ['local/rating#rating.score'])] } : { ok: [] }, on: () => {} } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.querySelector('section[aria-labelledby="access-title"] article')).not.toBeNull());
+  expect(host.textContent).toContain('Rating');
+  expect(host.textContent).not.toContain('Impostor');
+  expect(host.querySelector('.came')).toBeNull();
+  dispose();
+});
+
 test('s661_ac3_F_AGT_2_edit_survives_change_events_before_and_after_action_reply', async () => {
   let changed = () => {};
   const draft = { id: 'd:1', space: 'default', subject: 's:1', kind: 'local/rating#rating.score', value: [1], basis: 'opinion', author: 'self', voice: 'agent:local/rating/for:local/triage', prov: { capability: 'local/rating', source: 'test' }, seq: 1, state: 'draft' };
-  window.watane = { call: async name => name === 'api.drafts' ? { ok: [draft] } : name === 'api.get' ? { ok: { title: 'Bridge' } } : { ok: [] }, on: handler => { changed = () => handler({ type: 'changed' }); } } as never;
+  window.watane = { call: async (name: string) => name === 'api.drafts' ? { ok: [draft] } : name === 'api.get' ? { ok: { title: 'Bridge' } } : { ok: [] }, on: (handler: (event: { type: string }) => void) => { changed = () => handler({ type: 'changed' }); } } as never;
   const host = document.createElement('div'); document.body.append(host);
   const dispose = render(() => <App />, host);
   await vi.waitFor(() => expect(host.querySelector('#draft-list textarea')).not.toBeNull());
@@ -55,6 +82,32 @@ test('s661_ac3_F_AGT_2_edit_survives_change_events_before_and_after_action_reply
   changed(); changed();
   await vi.waitFor(() => expect((host.querySelector('#draft-list textarea') as HTMLTextAreaElement).value).toBe('2a'));
   expect(host.textContent).toContain('Bridge');
+  dispose();
+});
+
+test('s661_ac3_F_AGT_2_action_note_and_typed_number_survive_events_on_both_sides_of_reply', async () => {
+  let changed = () => {};
+  let reply: (() => void) | undefined;
+  const pending = new Promise<void>(resolve => { reply = resolve; });
+  const draft = { id: 'd:1', space: 'default', subject: 's:1', kind: 'local/rating#rating.score', value: [1], basis: 'opinion', author: 'self', voice: 'agent:local/rating', prov: { capability: 'local/rating', source: 'test' }, seq: 1, state: 'draft' };
+  window.watane = { call: async (name: string) => {
+    if (name === 'api.drafts') return { ok: [draft] };
+    if (name === 'owner.access') return { ok: [access('local/rating', [], ['local/rating#rating.score'])] };
+    if (name === 'owner.approve') { await pending; return { ok: null }; }
+    return { ok: [] };
+  }, on: (handler: (event: { type: string }) => void) => { changed = () => handler({ type: 'changed' }); } } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.querySelector('#draft-list textarea')).not.toBeNull());
+  const edit = host.querySelector('#draft-list textarea') as HTMLTextAreaElement;
+  edit.value = '2a'; edit.dispatchEvent(new Event('input', { bubbles: true }));
+  (host.querySelector('[data-focus="access:local/rating:approve-all"]') as HTMLButtonElement).click();
+  changed(); changed();
+  reply?.();
+  await vi.waitFor(() => expect(host.textContent).toContain('Approved all requested access'));
+  changed(); changed();
+  await vi.waitFor(() => expect((host.querySelector('#draft-list textarea') as HTMLTextAreaElement).value).toBe('2a'));
+  expect(host.textContent).toContain('Approved all requested access');
   dispose();
 });
 

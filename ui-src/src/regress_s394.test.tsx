@@ -24,7 +24,7 @@ const mount = (rows: Row[]) => {
   }, on: () => {} };
   const host = document.createElement('div'); document.body.append(host);
   const dispose = render(() => <App />, host);
-  const card = (identity: string) => Array.from(host.querySelectorAll('article')).find(a => a.querySelector('h3')?.textContent === identity) as HTMLElement;
+  const card = (identity: string) => Array.from(host.querySelectorAll('section[aria-labelledby="access-title"] article')).find(a => a.querySelector('.full')?.textContent === identity) as HTMLElement;
   const button = (identity: string, label: string) => Array.from(card(identity).querySelectorAll('button')).find(b => b.textContent === label) as HTMLButtonElement;
   return { calls, host, dispose, card, button };
 };
@@ -34,8 +34,8 @@ const other = (): Row => ({ identity: 'local/other', 'declared-reads': ['local/o
 
 test('ac1_F_SAF_1_approve_all_requested_grants_exactly_the_declared_kinds', async () => {
   const { calls, host, dispose, button } = mount([deliberation(), other()]);
-  await vi.waitFor(() => expect(button('local/deliberation', 'Approve all requested')?.disabled).toBe(false));
-  button('local/deliberation', 'Approve all requested').click();
+  await vi.waitFor(() => expect(button('local/deliberation', 'Approve all of this')?.disabled).toBe(false));
+  button('local/deliberation', 'Approve all of this').click();
   await vi.waitFor(() => expect(host.textContent).toContain('Approved all requested access for local/deliberation in default.'));
   const approvals = calls.filter(call => call.name === 'owner.approve');
   expect(approvals).toEqual([{ name: 'owner.approve', args: { space: 'default', identity: 'local/deliberation', reads: ['local/deliberation#a', 'local/rating#score'], writes: ['local/deliberation#b'] } }]);
@@ -44,7 +44,7 @@ test('ac1_F_SAF_1_approve_all_requested_grants_exactly_the_declared_kinds', asyn
 
 test('ac2_F_SAF_1_nothing_is_granted_before_the_click', async () => {
   const { calls, dispose, card, button } = mount([deliberation()]);
-  await vi.waitFor(() => expect(button('local/deliberation', 'Approve all requested')?.disabled).toBe(false));
+  await vi.waitFor(() => expect(button('local/deliberation', 'Approve all of this')?.disabled).toBe(false));
   expect(calls.some(call => call.name === 'owner.approve')).toBe(false);
   expect(Array.from(card('local/deliberation').querySelectorAll<HTMLInputElement>('input[type="checkbox"]')).map(box => box.checked)).toEqual([false, false, false]);
   dispose();
@@ -52,7 +52,7 @@ test('ac2_F_SAF_1_nothing_is_granted_before_the_click', async () => {
 
 test('ac3_F_SAF_1_approve_selected_still_grants_a_partial_subset', async () => {
   const { calls, host, dispose, card, button } = mount([deliberation()]);
-  await vi.waitFor(() => expect(button('local/deliberation', 'Approve all requested')?.disabled).toBe(false));
+  await vi.waitFor(() => expect(button('local/deliberation', 'Approve all of this')?.disabled).toBe(false));
   card('local/deliberation').querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
   await vi.waitFor(() => expect(button('local/deliberation', 'Approve selected').disabled).toBe(false));
   button('local/deliberation', 'Approve selected').click();
@@ -64,10 +64,10 @@ test('ac3_F_SAF_1_approve_selected_still_grants_a_partial_subset', async () => {
 test('ac4_F_SAF_1_approve_all_is_disabled_for_an_unloaded_space_or_empty_declaration', async () => {
   const empty: Row = { identity: 'local/empty', 'declared-reads': [], 'declared-writes': [], 'approved-reads': [], 'approved-writes': [] };
   const { host, dispose, button } = mount([deliberation(), empty]);
-  await vi.waitFor(() => expect(button('local/deliberation', 'Approve all requested')?.disabled).toBe(false));
-  expect(button('local/empty', 'Approve all requested').disabled).toBe(true);
+  await vi.waitFor(() => expect(button('local/deliberation', 'Approve all of this')?.disabled).toBe(false));
+  expect(button('local/empty', 'Approve all of this')).toBeUndefined();
   const input = host.querySelector('#space') as HTMLInputElement;
   input.value = 'elsewhere'; input.dispatchEvent(new Event('input', { bubbles: true }));
-  await vi.waitFor(() => expect(button('local/deliberation', 'Approve all requested').disabled).toBe(true));
+  await vi.waitFor(() => expect(button('local/deliberation', 'Approve all of this').disabled).toBe(true));
   dispose();
 });

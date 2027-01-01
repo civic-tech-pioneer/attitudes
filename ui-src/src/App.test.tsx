@@ -56,15 +56,15 @@ test('s626_ac1_ac2_F_AGT_6_old_access_upgrade_and_statement_attribution', async 
   }, on: () => {} };
   const host = document.createElement('div'); document.body.append(host);
   const dispose = render(() => <App />, host);
-  await vi.waitFor(() => expect(host.textContent).toContain('This mod can draft for you, but not state as you.'));
+  await vi.waitFor(() => expect(host.textContent).toContain('Rating may draft for you, but not state as you.'));
   expect(host.textContent).not.toContain('If you approve writing, this mod can also state these as you.');
-  expect(host.textContent).toContain('A mod you approve to write can state as you at once.');
+  expect(host.textContent).toContain('an older approval may still need your consent.');
   await vi.waitFor(() => expect(host.textContent).toContain('You, stated by local/rating for local/triage'));
   expect(host.querySelector('.attitude-list .kit-voice')?.textContent).toContain('You, stated by local/rating for local/triage');
-  button('Let it state as you').click();
-  await vi.waitFor(() => expect(host.textContent).not.toContain('This mod can draft for you, but not state as you.'));
-  expect(button('Let it state as you')).toBeUndefined();
-  expect(document.activeElement).toBe(button('Approve selected'));
+  button('Let Rating state as you').click();
+  await vi.waitFor(() => expect(host.textContent).not.toContain('Rating may draft for you, but not state as you.'));
+  expect(button('Let Rating state as you')).toBeUndefined();
+  expect(document.activeElement).toBe(button('Withdraw access'));
   expect(calls.find(call => call.name === 'owner.allow-self-state')?.args).toEqual({ space: 'default', identity: 'local/rating' });
   dispose();
 });
@@ -80,10 +80,11 @@ test('s626 D1.1 notice appears only before a first write approval', async () => 
   const dispose = render(() => <App />, host);
   await vi.waitFor(() => expect(host.querySelectorAll('section[aria-labelledby="access-title"] article').length).toBe(3));
   const cards = Array.from(host.querySelectorAll('section[aria-labelledby="access-title"] article'));
-  expect(cards[0].querySelector('.access-warning')?.textContent).toContain('If you approve writing');
-  expect(cards[1].querySelector('.access-warning')).toBeNull();
-  expect(cards[1].textContent).toContain('This mod can draft for you, but not state as you.');
-  expect(cards[2].querySelector('.access-warning')).toBeNull();
+  const card = (name: string) => cards.find(item => item.querySelector('h3')?.textContent === name)!;
+  expect(card('Fresh').querySelector('.access-warning')?.textContent).toContain('State its own 1 kind');
+  expect(card('Old').querySelector('.access-warning')).toBeNull();
+  expect(card('Old').textContent).toContain('Old may draft for you, but not state as you.');
+  expect(card('Reader').querySelector('.access-warning')).toBeNull();
   dispose();
 });
 
@@ -162,7 +163,7 @@ test('s626 statement rows keep role, profile and judge apart', async () => {
   await vi.waitFor(() => expect(host.querySelectorAll('.attitude-list .author-line').length).toBe(4));
   const lines = Array.from(host.querySelectorAll('.attitude-list .author-line'), node => node.textContent);
   expect(new Set(lines).size).toBe(4);
-  expect(lines.join('\n')).toContain('careful/judge/jev');
+  expect(lines.join('\n')).toContain('careful · judge jev');
   dispose();
 });
 
@@ -224,11 +225,11 @@ test('ac2 owner review uses kit while actions stay bound to the loaded space', a
   input.value = 'b';
   input.dispatchEvent(new Event('input', { bubbles: true }));
   await tick();
-  for (const label of ['Approve selected', 'Withdraw', 'Remove declaration', 'Confirm', 'Drop']) {
+  for (const label of ['Approve selected', 'Withdraw access', 'Remove declaration', 'Confirm', 'Drop']) {
     expect(button(label).disabled).toBe(true);
     button(label).click();
   }
-  expect(calls.every(call => !call.name.startsWith('owner.') || ['owner.access', 'owner.self-state-access', 'owner.followed'].includes(call.name))).toBe(true);
+  expect(calls.every(call => !call.name.startsWith('owner.') || ['owner.access', 'owner.self-identity', 'owner.self-state-access', 'owner.draft-dates', 'owner.followed'].includes(call.name))).toBe(true);
   button('Load space').click();
   await vi.waitFor(() => expect(button('Approve selected').disabled).toBe(false));
   button('Approve selected').click();
@@ -298,12 +299,11 @@ test('s262 r1 F1.1 the page shows at most one primary action', async () => {
   expect(button('Replay cassette')).toBeDefined();
   const primaries = () => Array.from(host.querySelectorAll('button.pri'));
   expect(primaries().length).toBe(1);
-  expect(primaries()[0]).toBe(host.querySelector('li article button'));
-  expect(primaries()[0].textContent).toBe('Confirm');
+  expect(primaries()[0].textContent).toBe('Approve all of this');
   drafts = [];
   button('Load space').click();
-  await vi.waitFor(() => expect(host.querySelector('li')).toBeNull());
-  expect(primaries().map(node => node.textContent)).toEqual(['Load space']);
+  await vi.waitFor(() => expect(host.querySelector('#draft-list li')).toBeNull());
+  expect(primaries().map(node => node.textContent)).toEqual(['Approve all of this']);
   dispose();
 });
 
