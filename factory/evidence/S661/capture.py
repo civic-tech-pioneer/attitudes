@@ -1,0 +1,51 @@
+"""Capture S661 built-page evidence at phone and desktop widths."""
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+HERE = Path(__file__).resolve().parent
+MOCK = """
+const key='8h4k2m9xv6c1r5n3j7y0p2b8d4f6g9s1a3l5e7u0i2o4t3w7q5zd';
+const other='q2w4e6r8t1y3u5i7o9p2a4s6d8f0g1h3j5k7l9z2x4c6v8b0n1m3b5v7';
+const rating=key+'/rating',ranking=key+'/ranking',triage=key+'/triage';
+const k=(id,name)=>id+'#'+name;
+const own='entry frame include item pair pin prefer prior ranking tier worklist'.split(' ').map(x=>k(ranking,'ranking.'+x));
+const rows=[
+ {identity:rating,'declared-reads':[k(rating,'rating.cell')],'declared-writes':[k(rating,'rating.rating')],'approved-reads':[k(rating,'rating.cell')],'approved-writes':[k(rating,'rating.rating')]},
+ {identity:ranking,'declared-reads':[...own,k(rating,'rating.cell'),k(rating,'rating.rating')],'declared-writes':own,'approved-reads':[],'approved-writes':[]},
+ {identity:other+'/ranking','declared-reads':[k(ranking,'ranking.prefer')],'declared-writes':[],'approved-reads':[],'approved-writes':[]},
+ {identity:triage,'declared-reads':[k(triage,'triage.item')],'declared-writes':[k(triage,'triage.item')],'approved-reads':[k(triage,'triage.item')],'approved-writes':[k(triage,'triage.item')]}
+];
+const drafts=[
+ {id:'a:31',space:'default',subject:'item:1',kind:k(rating,'rating.rating'),value:[25],basis:'assessment',author:'self',voice:'agent:'+rating+'/for:'+triage,prov:{capability:rating,source:'triage: rating scores@1'},seq:31,state:'draft'},
+ {id:'a:32',space:'default',subject:'item:2',kind:k(ranking,'ranking.prior'),value:[7],basis:'opinion',author:'self',voice:'agent:'+ranking+'/for:'+triage,prov:{capability:ranking,source:'review'},seq:32,state:'draft'}
+];
+window.watane={on:()=>{},call:async(name,args)=>{
+ if(name==='api.drafts')return{ok:drafts};
+ if(name==='owner.draft-dates')return{ok:[{id:'a:31','drafted-at':1798457100000},{id:'a:32','drafted-at':null}]};
+ if(name==='owner.access')return{ok:rows};
+ if(name==='owner.self-identity')return{ok:key+'/attitudes'};
+ if(name==='owner.self-state-access')return{ok:[triage]};
+ if(name==='api.get')return{ok:{title:args.id==='item:1'?'Repair bridge · Impact':'Restore lights'}};
+ if(name==='api.current')return{ok:[{id:'a:30',space:'default',subject:'item:1',kind:k(rating,'rating.rating'),author:'self',voice:'self',basis:'assessment',value:[20],seq:30,state:'stated',prov:{capability:'page',source:'page'}},{id:'a:29',space:'default',subject:'item:2',kind:k(ranking,'ranking.prior'),author:'self',voice:'agent:'+ranking+'/for:'+triage,basis:'opinion',value:[4],seq:29,state:'stated',prov:{capability:ranking,source:'direct'}}]};
+ return{ok:[]};
+}};
+"""
+
+with sync_playwright() as playwright:
+    browser = playwright.chromium.launch(headless=True, executable_path="/usr/bin/chromium", args=["--no-sandbox"])
+    for width in (375, 1280):
+        page = browser.new_page(viewport={"width": width, "height": 900}, device_scale_factor=1)
+        page.route("**/watane.js", lambda route: route.fulfill(status=200, content_type="text/javascript", body=""))
+        page.add_init_script(MOCK)
+        page.goto("http://127.0.0.1:4173/?space=default&mod=8h4k2m9xv6c1r5n3j7y0p2b8d4f6g9s1a3l5e7u0i2o4t3w7q5zd%2Frating")
+        page.locator("#draft-list article").first.wait_for()
+        page.locator(".attitude-list article").first.wait_for()
+        page.screenshot(path=str(HERE / f"page-{width}.png"), full_page=True)
+        for label, selector in (("access", 'section[aria-labelledby="access-title"]'), ("drafts", '#draft-list'), ("voice", '.attitude-list')):
+            page.locator(selector).screenshot(path=str(HERE / f"{label}-{width}.png"))
+        page.locator('.kit-node[data-node$="ranking.prior"]').first.click()
+        page.locator('.node-detail .kit-table-scroll').screenshot(path=str(HERE / f"kit-voice-{width}.png"))
+        if page.evaluate("document.documentElement.scrollWidth > innerWidth"):
+            raise RuntimeError(f"page overflows at {width}px")
+        page.close()
+    browser.close()

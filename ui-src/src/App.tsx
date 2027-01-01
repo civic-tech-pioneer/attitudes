@@ -11,6 +11,7 @@ type Role = { rowKey: string; identity: string; name: string; profile: string; w
 type Claim = { item: string; worklist: string; holder: string; expires: number };
 type Cassette = { identity: string; space: string; role: string; profile: string; subject: { kind: string; title: string }; answer: number[] };
 type Draft = { id: string; space: string; subject: string; kind: string; value: number[]; basis: string; author: string; voice: string; prov: { capability: string; source: string } };
+type DraftDate = { id: string; 'drafted-at': number | null };
 type Result<T> = { ok: T } | { err: string };
 type Watane = { call: (name: string, args: unknown) => Promise<Result<unknown>>; on: (handler: (event: { type: string }) => void) => void };
 declare global { interface Window { watane: Watane } }
@@ -27,8 +28,21 @@ const distinctKind = (kind: string, kinds: string[]) => kinds.some(other => othe
 const Breakable = (props: { id: string }) => <>{props.id.split(/(?<=[:/#])/).map((part, index) => <>{index ? <wbr /> : null}<span class="id-part">{part}</span></>)}</>;
 const retractError = (reason: unknown) => reason instanceof Error && reason.message === 'attitude_missing' ? 'That attitude is no longer current: it was retracted or replaced. The list shows what is current now.' : displayError(reason);
 const labelRoleKind = (kind: string, identity: string) => kind.startsWith(`${identity}#`) ? labelKind(kind) : kind;
-const roleName = (voice: string) => { const parts = voice.startsWith('agent:') ? voice.slice(6).split('/') : []; return parts.length >= 4 ? parts[2] : ''; };
+const roleName = (voice: string) => { const parts = voice.startsWith('agent:') ? voice.slice(6).split('/') : []; return parts.length >= 4 && !parts[2].startsWith('for:') ? parts[2] : ''; };
 const judgeLabel = (voice: string) => { const parts = voice.startsWith('agent:') ? voice.slice(6).split('/') : []; return parts.length === 6 && parts[4] === 'judge' ? parts[5] : ''; };
+const modName = (identity: string) => (identity.split('/').at(-1) ?? identity).replace(/^./, c => c.toUpperCase());
+const keyName = (identity: string) => identity.split('/')[0] ?? identity;
+const shortKey = (identity: string) => { const key = keyName(identity); return key === 'local' ? 'your build' : key.length > 20 ? `${key.slice(0, 8)}…${key.slice(-8)}` : key; };
+const kindLabel = (kind: string) => labelKind(kind).split('.').at(-1) ?? kind;
+const unique = (values: string[]) => [...new Set(values)];
+const draftDate = (time: number | null | undefined) => time == null ? 'Date not recorded: drafted before this version.' : `Drafted ${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }).format(new Date(time))}.`;
+const forMod = (voice: string) => voice.split('/for:')[1];
+const voiceSummary = (voice: string) => {
+  if (!voice.startsWith('agent:')) return '';
+  const parts = voice.slice(6).split('/');
+  const identity = parts.slice(0, 2).join('/');
+  return `${modName(identity)} (${shortKey(identity)}) agent${roleName(voice) ? ` · ${roleName(voice)} / ${parts[3]}` : ''}${judgeLabel(voice) ? ` · judge ${judgeLabel(voice)}` : ''}${forMod(voice) ? ` for ${modName(forMod(voice))} (${shortKey(forMod(voice))})` : ''}`;
+};
 
 
 
@@ -37,6 +51,7 @@ export default function App() {
   const linkedSpace = linkParams.get('space')?.trim();
   const linkedSubject = linkParams.get('subject');
   const linkedKind = linkParams.get('kind');
+  const linkedMod = linkParams.get('mod');
   const linkedAttitude = linkedSubject !== null && linkedKind !== null;
   const linkIncomplete = (linkedSubject !== null) !== (linkedKind !== null);
   const invalidLinkedSpace = !!linkedSpace && /[\p{Cc}\p{Cf}]/u.test(linkedSpace);
@@ -44,13 +59,27 @@ export default function App() {
   let fallbackScrollPending = invalidLinkedSpace;
   let foregroundRefresh: Promise<void> | null = null;
   let backgroundWaiting = false;
+  let backgroundRefresh: Promise<void> | null = null;
+  let linkedModPending = !!linkedMod;
   let listSpace: string | null = null;
   const [space, setSpace] = createSignal(linkedSpace && !invalidLinkedSpace ? linkedSpace : 'default');
   const [linkNote, setLinkNote] = createSignal(invalidLinkedSpace ? 'Linked space could not be opened. Showing default instead.' : '');
   const [loadedSpace, setLoadedSpace] = createSignal<string | null>(null);
   const [drafts, setDrafts] = createStore<Draft[]>([]);
+  const [draftDates, setDraftDates] = createSignal<Record<string, number | null>>({});
+  const [draftTitles, setDraftTitles] = createSignal<Record<string, string>>({});
   const [access, setAccess] = createStore<Access[]>([]);
   const [selfStateAccess, setSelfStateAccess] = createSignal<string[]>([]);
+  const [selfIdentity, setSelfIdentity] = createSignal('');
+  const awaiting = (row: Access) => row['declared-reads'].some(kind => !row['approved-reads'].includes(kind)) || row['declared-writes'].some(kind => !row['approved-writes'].includes(kind));
+  const consentNeeded = (row: Access) => row['approved-writes'].length > 0 && !selfStateAccess().includes(row.identity);
+  const orderedAccess = createMemo(() => [...access].sort((a, b) => Number(consentNeeded(b)) - Number(consentNeeded(a)) || Number(awaiting(b)) - Number(awaiting(a)) || a.identity.localeCompare(b.identity)));
+  const primaryMod = createMemo(() => linkedMod && access.some(row => row.identity === linkedMod) ? linkedMod : orderedAccess().find(row => consentNeeded(row) || awaiting(row))?.identity);
+  const sameNamed = (identity: string) => access.some(row => row.identity !== identity && modName(row.identity) === modName(identity));
+  const publisherLabel = (identity: string) => keyName(identity) === 'local' ? 'A build of your own' : selfIdentity() && keyName(selfIdentity()) === keyName(identity) ? 'Same publisher as Attitudes' : selfIdentity() ? 'Another publisher' : 'Publisher key';
+  const ownKinds = (row: Access, field: 'declared-reads' | 'declared-writes') => row[field].filter(kind => kind.startsWith(`${row.identity}#`) || !kind.includes('#'));
+  const foreignGroups = (row: Access, field: 'declared-reads' | 'declared-writes') => unique(row[field].filter(kind => kind.includes('#') && !kind.startsWith(`${row.identity}#`)).map(kind => kind.split('#')[0])).map(identity => ({ identity, kinds: row[field].filter(kind => kind.startsWith(`${identity}#`)) }));
+  const accessState = (row: Access) => consentNeeded(row) ? 'Needs your consent' : awaiting(row) ? 'Asks for access' : selfStateAccess().includes(row.identity) ? 'Approved, also to state as you' : 'Approved';
   const [roles, setRoles] = createStore<Role[]>([]);
   const [rolesError, setRolesError] = createSignal('');
   const [claims, setClaims] = createSignal<Claim[]>([]);
@@ -58,7 +87,7 @@ export default function App() {
   const restoreFocus = (button: HTMLButtonElement) => queueMicrotask(() => {
     const key = button.dataset.focus;
     const current = key ? Array.from(document.querySelectorAll<HTMLButtonElement>('button[data-focus]')).find(row => row.dataset.focus === key) : null;
-    const card = key?.endsWith(':allow-self') ? Array.from(document.querySelectorAll<HTMLButtonElement>('button[data-focus]')).find(row => row.dataset.focus === key.replace(/:allow-self$/, ':approve')) : null;
+    const card = key?.endsWith(':allow-self') ? Array.from(document.querySelectorAll<HTMLButtonElement>('button[data-focus]')).find(row => row.dataset.focus === key.replace(/:allow-self$/, ':withdraw')) : null;
     (current ?? card ?? (button.isConnected ? button : document.querySelector<HTMLInputElement>('#space')))?.focus();
   });
   const focusAfterDraft = (button: HTMLButtonElement, position: number) => queueMicrotask(() => {
@@ -195,12 +224,12 @@ export default function App() {
   };
 
   const refresh = (background = false): Promise<void> => {
-    if (background && foregroundRefresh) {
+    if (background && (foregroundRefresh || backgroundRefresh)) {
       backgroundWaiting = true;
-      return foregroundRefresh;
+      return foregroundRefresh ?? backgroundRefresh!;
     }
     const run = async () => {
-    const target = space().trim();
+    const target = (background ? loadedSpace() ?? space() : space()).trim();
     const openingLinked = linkedLoadPending && !background && target === linkedSpace;
     if (openingLinked) linkedLoadPending = false;
     try {
@@ -219,7 +248,7 @@ export default function App() {
         setEditSources({});
         setChangedEdits({});
       }
-      setSpace(target);
+      if (!background) setSpace(target);
       if (!background) setLoadedSpace(null);
       const result = await window.watane.call('api.drafts', { space: target });
       if ('err' in result) throw new Error(result.err);
@@ -243,9 +272,27 @@ export default function App() {
       });
       setDrafts(reconcile(nextDrafts, { key: 'id' }));
       listSpace = target;
+      try {
+        const dates = await window.watane.call('owner.draft-dates', { space: target });
+        if ('ok' in dates && Array.isArray(dates.ok)) setDraftDates(Object.fromEntries((dates.ok as DraftDate[]).map(row => [row.id, row['drafted-at']])));
+        else setDraftDates({});
+      } catch { setDraftDates({}); }
+      const names: Record<string, string> = {};
+      for (const draft of incoming) {
+        if (names[draft.subject]) continue;
+        try {
+          const found = await window.watane.call('api.get', { id: draft.subject });
+          if ('ok' in found && found.ok && typeof (found.ok as { title?: unknown }).title === 'string') names[draft.subject] = (found.ok as { title: string }).title;
+        } catch { /* The subject id remains available if its title cannot be read. */ }
+      }
+      setDraftTitles(names);
       const permissions = await window.watane.call('owner.access', { space: target });
       if ('err' in permissions) throw new Error(permissions.err);
       const rows = permissions.ok as Access[];
+      try {
+        const own = await window.watane.call('owner.self-identity', null);
+        if ('ok' in own && typeof own.ok === 'string') setSelfIdentity(own.ok);
+      } catch { /* The full identity on each card still distinguishes publishers. */ }
       setAccess(reconcile(rows, { key: 'identity' }));
       const selfState = await window.watane.call('owner.self-state-access', { space: target });
       if ('err' in selfState) throw new Error(selfState.err);
@@ -263,8 +310,17 @@ export default function App() {
         setClaims(Array.isArray(active.ok) ? active.ok as Claim[] : []);
         setClaimsError('');
       } catch (reason) { setClaims([]); setClaimsError(`Claims could not be loaded: ${displayError(reason)}`); }
-      setSelected(Object.fromEntries(rows.map(row => [row.identity, { reads: row['approved-reads'], writes: row['approved-writes'] }])));
+      if (!background) setSelected(Object.fromEntries(rows.map(row => [row.identity, { reads: row['approved-reads'], writes: row['approved-writes'] }])));
       setLoadedSpace(target);
+      if (linkedModPending && rows.some(row => row.identity === linkedMod)) {
+        linkedModPending = false;
+        queueMicrotask(() => {
+          const action = rows.find(item => item.identity === linkedMod)?.['approved-writes'].length && !selfStateAccess().includes(linkedMod!) ? 'allow-self' : 'approve-all';
+          const button = Array.from(document.querySelectorAll<HTMLButtonElement>('button[data-focus]')).find(row => row.dataset.focus === `access:${linkedMod}:${action}`);
+          button?.closest('article')?.scrollIntoView?.();
+          button?.focus({ preventScroll: true });
+        });
+      }
       setDemoReady(localStorage.getItem(`attitudes-demo:${target}`) === 'true');
       setError('');
       if (!background && !fallbackScrollPending) setLinkNote('');
@@ -285,8 +341,17 @@ export default function App() {
       } else reportError(reason);
     }
     };
-    if (background) return run();
-    const pending = Promise.resolve().then(run);
+    if (background) {
+      const pending = run();
+      backgroundRefresh = pending;
+      void pending.finally(() => {
+        if (backgroundRefresh !== pending) return;
+        backgroundRefresh = null;
+        if (backgroundWaiting && !foregroundRefresh) { backgroundWaiting = false; void refresh(true); }
+      });
+      return pending;
+    }
+    const pending = Promise.resolve().then(async () => { if (backgroundRefresh) await backgroundRefresh; await run(); });
     foregroundRefresh = pending;
     void pending.finally(() => {
       if (foregroundRefresh !== pending) return;
@@ -439,20 +504,22 @@ export default function App() {
   const [sharedChange, setSharedChange] = createSignal(0);
   onMount(() => { void refresh(); window.watane.on(event => { if (event.type === 'changed') { void refresh(true); setSharedChange(value => value + 1); } }); });
   return <main>
-    <header><p class="eyebrow">Attitudes / owner review</p><h1>Attitudes</h1><p>Draft proposals count as yours only after you confirm them. A mod you approve to write can state as you at once.</p><Legend /></header>
-    <section class="controls"><label for="space">Space</label><input id="space" value={space()} onInput={event => { setSpace(event.currentTarget.value); setDemoReady(false); setReplayStatus(''); setActionStatus(''); }} onKeyDown={event => { if (event.key === 'Enter') void refresh(); }} /><button classList={{ pri: drafts.length === 0 }} onClick={() => void refresh()}>Load space</button></section>
+    <header><p class="eyebrow">Attitudes / owner review</p><h1>Attitudes</h1><p>Space: <b>{loadedSpace() ?? space()}</b></p><p>Draft proposals count as yours only after you confirm them. A new write approval can let a mod state as you at once; an older approval may still need your consent.</p><Legend /></header>
+    <section class="controls"><label for="space">Space</label><input id="space" value={space()} onInput={event => { setSpace(event.currentTarget.value); setDemoReady(false); setReplayStatus(''); setActionStatus(''); }} onKeyDown={event => { if (event.key === 'Enter') void refresh(); }} /><button classList={{ pri: !primaryMod() && drafts.length === 0 }} onClick={() => void refresh()}>Load space</button></section>
     <SharedSpaces changed={sharedChange()} />
     <Show when={linkNote()}><p role="status">{linkNote()}</p></Show>
     <Show when={loadedSpace() !== space()}><p role="status">Load space before taking action.</p></Show>
     <Show when={error()}><p role="alert" class="error">{error()}</p></Show>
     <Show when={actionStatus()}><p role="status">{actionStatus()}</p></Show>
-    <section aria-labelledby="access-title"><h2 id="access-title">Capability access</h2><p>Approval and withdrawal apply only to the space shown above. Removing a declaration revokes its approvals in every space. A declaration gives no access until you approve it.</p>
-      <For each={access}>{row => <article><h3>{row.identity}</h3>
-        <p class="eyebrow">Read kinds</p><For each={row['declared-reads']}>{kind => <label class="choice"><input type="checkbox" checked={(selected()[row.identity]?.reads ?? []).includes(kind)} onChange={() => toggle(row.identity, 'reads', kind)} />{kind}</label>}</For>
+    <section aria-labelledby="access-title"><h2 id="access-title">What mods may do here</h2><p>This holds for the space “{loadedSpace() ?? space()}” only. {access.filter(row => awaiting(row)).length} mods ask for access, {access.filter(row => consentNeeded(row)).length} need your consent, {access.filter(row => !awaiting(row) && !consentNeeded(row)).length} are approved.</p>
+      <For each={orderedAccess()}>{row => <article data-identity={row.identity} classList={{ came: linkedMod === row.identity }}><div class="mod-head"><h3>{modName(row.identity)}</h3><span classList={{ state: true, ask: awaiting(row) || consentNeeded(row) }}>{accessState(row)}</span></div><p class="by">{publisherLabel(row.identity)} · <code>{sameNamed(row.identity) ? row.identity : shortKey(row.identity)}</code><Show when={sameNamed(row.identity)}> · not the other {modName(row.identity)}</Show></p>
+        <Show when={awaiting(row)}><ul class="asks"><Show when={ownKinds(row, 'declared-writes').length}><li classList={{ 'access-warning': row['approved-writes'].length === 0 }}><b>State its own {ownKinds(row, 'declared-writes').length} {ownKinds(row, 'declared-writes').length === 1 ? 'kind' : 'kinds'}, as you and as its agent.</b> They count at once; Attitudes does not check that it was you.<br/><span class="kinds">{ownKinds(row, 'declared-writes').map(kindLabel).join(', ')}</span></li></Show><Show when={ownKinds(row, 'declared-reads').length}><li><b>Read its own {ownKinds(row, 'declared-reads').length} {ownKinds(row, 'declared-reads').length === 1 ? 'kind' : 'kinds'}.</b><Show when={ownKinds(row, 'declared-reads').some(kind => !ownKinds(row, 'declared-writes').includes(kind))}><br/><span class="kinds">{ownKinds(row, 'declared-reads').map(kindLabel).join(', ')}</span></Show></li></Show><For each={foreignGroups(row, 'declared-reads')}>{group => <li><b>Read {group.kinds.length} {group.kinds.length === 1 ? 'kind' : 'kinds'} of another mod.</b> <span class="foreign">{modName(group.identity)} {sameNamed(group.identity) ? shortKey(group.identity) : ''}</span> <span class="kinds">{group.kinds.map(kindLabel).join(', ')}</span></li>}</For><For each={foreignGroups(row, 'declared-writes')}>{group => <li><b>State {group.kinds.length} {group.kinds.length === 1 ? 'kind' : 'kinds'} of another mod.</b> <span class="foreign">{modName(group.identity)}</span> <span class="kinds">{group.kinds.map(kindLabel).join(', ')}</span></li>}</For></ul></Show>
+        <Show when={consentNeeded(row)}><p class="note">{modName(row.identity)} may draft for you, but not state as you.</p><p>If you allow it, what you do on {modName(row.identity)}'s page counts at once. Attitudes does not check that it was you.</p></Show>
+        <div class="actions"><Show when={consentNeeded(row)}><button classList={{ pri: primaryMod() === row.identity }} disabled={blocked(`access:${row.identity}:allow-self`, loadedSpace() !== space())} aria-disabled={running(`access:${row.identity}:allow-self`)} data-focus={`access:${row.identity}:allow-self`} onClick={event => void changeAccess(row.identity, 'allow-self', event.currentTarget)}>Let {modName(row.identity)} state as you</button></Show><Show when={awaiting(row)}><button classList={{ pri: primaryMod() === row.identity && !consentNeeded(row) }} disabled={blocked(`access:${row.identity}:approve-all`, loadedSpace() !== space())} aria-disabled={running(`access:${row.identity}:approve-all`)} data-focus={`access:${row.identity}:approve-all`} onClick={(event) => void changeAccess(row.identity, 'approve-all', event.currentTarget)}>Approve all of this</button></Show><button disabled={blocked(`access:${row.identity}:withdraw`, loadedSpace() !== space())} aria-disabled={running(`access:${row.identity}:withdraw`)} data-focus={`access:${row.identity}:withdraw`} onClick={(event) => void changeAccess(row.identity, 'withdraw', event.currentTarget)}>Withdraw access</button></div>
+        <details class="choose"><summary>{awaiting(row) ? 'Choose…' : 'Change…'}</summary><p class="eyebrow">Read kinds</p><For each={row['declared-reads']}>{kind => <label class="choice"><input type="checkbox" checked={(selected()[row.identity]?.reads ?? []).includes(kind)} onChange={() => toggle(row.identity, 'reads', kind)} />{kind}</label>}</For>
         <p class="eyebrow">Write kinds</p><For each={row['declared-writes']}>{kind => <label class="choice"><input type="checkbox" checked={(selected()[row.identity]?.writes ?? []).includes(kind)} onChange={() => toggle(row.identity, 'writes', kind)} />{kind}</label>}</For>
-        <Show when={row['declared-writes'].length > 0 && row['approved-writes'].length === 0}><p class="access-warning">If you approve writing, this mod can also state these as you. They count at once, and Attitudes does not check that you made them.</p></Show>
-        <Show when={row['approved-writes'].length > 0 && !selfStateAccess().includes(row.identity)}><p>This mod can draft for you, but not state as you.</p><button disabled={blocked(`access:${row.identity}:allow-self`, loadedSpace() !== space())} aria-disabled={running(`access:${row.identity}:allow-self`)} data-focus={`access:${row.identity}:allow-self`} onClick={event => void changeAccess(row.identity, 'allow-self', event.currentTarget)}>Let it state as you</button></Show>
-        <div class="actions"><button disabled={blocked(`access:${row.identity}:approve`, loadedSpace() !== space() || ((selected()[row.identity]?.reads.length ?? 0) + (selected()[row.identity]?.writes.length ?? 0) === 0))} aria-disabled={running(`access:${row.identity}:approve`)} data-focus={`access:${row.identity}:approve`} onClick={(event) => void changeAccess(row.identity, 'approve', event.currentTarget)}>Approve selected</button><button disabled={blocked(`access:${row.identity}:approve-all`, loadedSpace() !== space() || row['declared-reads'].length + row['declared-writes'].length === 0)} aria-disabled={running(`access:${row.identity}:approve-all`)} data-focus={`access:${row.identity}:approve-all`} onClick={(event) => void changeAccess(row.identity, 'approve-all', event.currentTarget)}>Approve all requested</button><button disabled={blocked(`access:${row.identity}:withdraw`, loadedSpace() !== space())} aria-disabled={running(`access:${row.identity}:withdraw`)} data-focus={`access:${row.identity}:withdraw`} onClick={(event) => void changeAccess(row.identity, 'withdraw', event.currentTarget)}>Withdraw</button><button disabled={blocked(`access:${row.identity}:remove`, loadedSpace() !== space())} aria-disabled={running(`access:${row.identity}:remove`)} class="danger" data-focus={`access:${row.identity}:remove`} onClick={(event) => void changeAccess(row.identity, 'remove', event.currentTarget)}>Remove declaration</button></div>
+        <button disabled={blocked(`access:${row.identity}:approve`, loadedSpace() !== space() || ((selected()[row.identity]?.reads.length ?? 0) + (selected()[row.identity]?.writes.length ?? 0) === 0))} data-focus={`access:${row.identity}:approve`} onClick={event => void changeAccess(row.identity, 'approve', event.currentTarget)}>Approve selected</button> <button class="danger" disabled={blocked(`access:${row.identity}:remove`, loadedSpace() !== space())} data-focus={`access:${row.identity}:remove`} onClick={event => void changeAccess(row.identity, 'remove', event.currentTarget)}>Remove declaration</button></details>
+        <details class="full-names"><summary>{awaiting(row) ? 'Full names' : `Everything ${modName(row.identity)} may do here`}</summary><p class="full">{row.identity}</p><For each={unique([...row['declared-reads'], ...row['declared-writes']])}>{kind => <p class="full">{kind}</p>}</For></details>
       </article>}</For>
     </section>
     <section aria-labelledby="roles-title"><h2 id="roles-title">Agent roles</h2><Show when={rolesError()}><p role="alert" class="error">{rolesError()}</p></Show><p>Enable a role for this space to allow it to take work and produce its stated or draft output.</p>
@@ -470,13 +537,14 @@ export default function App() {
       <Show when={demoWork().length === 0 && !demoHint()}><p class="empty">Enter an item ID from a listed role to see its demo work.</p></Show>
       <Show when={replayStatus()}><p role="status">{replayStatus()}</p></Show>
     </section>
-    <h2 id="drafts" tabindex="-1">Pending drafts</h2><Show when={drafts.length === 0}><p class="empty">No pending drafts in this space.</p></Show><ul id="draft-list"><For each={drafts}>{(draft, index) => <li><article>
-      <p class="eyebrow">Agent-assisted proposal</p><span class="kit-voice"><VoiceMark voice={draft.voice} decorative /><span><strong>{draft.author}</strong><small>{roleName(draft.voice) ? `Drafted by role ${roleName(draft.voice)}${judgeLabel(draft.voice) ? ` · judge ${judgeLabel(draft.voice)}` : ''}` : draft.voice.startsWith('agent:') ? 'Agent voice' : 'Person'}</small></span></span><h3>{labelKind(draft.kind)}</h3>
-      <dl><dt>Subject</dt><dd><code><Breakable id={draft.subject} /></code></dd><dt>Basis</dt><dd>{draft.basis}</dd><dt>Source</dt><dd><Provenance capability={draft.prov.capability} source={draft.prov.source} voice={draft.voice} /></dd></dl>
+    <h2 id="drafts" tabindex="-1">Waiting for your yes ({drafts.length})</h2><p>A draft changes nothing until you confirm it.</p><Show when={drafts.length === 0}><p class="empty">No pending drafts in this space.</p></Show><ul id="draft-list"><For each={drafts}>{(draft, index) => <li><article>
+      <p class="eyebrow">{modName(draft.prov.capability)} · {kindLabel(draft.kind)}</p><h3>{draftTitles()[draft.subject] ?? draft.subject}</h3><p>Proposed by {modName(draft.prov.capability)}'s agent{roleName(draft.voice) ? ` (${roleName(draft.voice)}${judgeLabel(draft.voice) ? ` · judge ${judgeLabel(draft.voice)}` : ''})` : ''}, for {forMod(draft.voice) ? modName(forMod(draft.voice)) : modName(draft.prov.capability)}. {draftDate(draftDates()[draft.id])}</p>
+      <Show when={attitudes().some(row => row.subject === draft.subject && row.kind === draft.kind && row.author === 'self' && row.voice === 'self')}><p class="note">You have already stated this yourself. If you confirm, this draft replaces what you said.</p></Show>
+      <details class="draft-value"><summary>Value and source</summary><dl><Show when={draftTitles()[draft.subject]}><dt>Subject</dt><dd><code><Breakable id={draft.subject} /></code></dd></Show><dt>Basis</dt><dd>{draft.basis}</dd><dt>Source</dt><dd><Provenance capability={draft.prov.capability} source={draft.prov.source} voice={draft.voice} /></dd></dl>
       <details class="kit-provenance"><summary>Technical details</summary><p>Voice <code>{draft.voice}</code></p></details>
-      <label for={`value-${draft.id}`}>Value (hex bytes)</label><textarea id={`value-${draft.id}`} rows={2} value={edits()[draft.id] ?? displayValue(draft.value)} onInput={event => { setEdits({ ...edits(), [draft.id]: event.currentTarget.value }); if (!editSources()[draft.id]) setEditSources({ ...editSources(), [draft.id]: JSON.stringify(draft) }); }} />
+      <label for={`value-${draft.id}`}>Value (hex bytes)</label><textarea id={`value-${draft.id}`} rows={2} value={edits()[draft.id] ?? displayValue(draft.value)} onInput={event => { setEdits({ ...edits(), [draft.id]: event.currentTarget.value }); if (!editSources()[draft.id]) setEditSources({ ...editSources(), [draft.id]: JSON.stringify(draft) }); }} /></details>
       <Show when={changedEdits()[draft.id]}><p role="alert">{changedEdits()[draft.id]}</p></Show>
-      <div class="actions"><button disabled={blocked(`draft:${draft.id}:confirm`, loadedSpace() !== space() || !!changedEdits()[draft.id])} aria-disabled={running(`draft:${draft.id}:confirm`)} data-focus={`draft:${draft.id}:confirm`} classList={{ pri: index() === 0 }} onClick={(event) => void decide(draft.id, 'confirm', event.currentTarget)}>Confirm</button><button disabled={blocked(`draft:${draft.id}:drop`, loadedSpace() !== space())} aria-disabled={running(`draft:${draft.id}:drop`)} data-focus={`draft:${draft.id}:drop`} onClick={(event) => void decide(draft.id, 'drop', event.currentTarget)}>Drop</button></div>
+      <div class="actions"><button disabled={blocked(`draft:${draft.id}:confirm`, loadedSpace() !== space() || !!changedEdits()[draft.id])} aria-disabled={running(`draft:${draft.id}:confirm`)} data-focus={`draft:${draft.id}:confirm`} classList={{ pri: index() === 0 && !primaryMod() }} onClick={(event) => void decide(draft.id, 'confirm', event.currentTarget)}>{attitudes().some(row => row.subject === draft.subject && row.kind === draft.kind && row.author === 'self' && row.voice === 'self') ? 'Replace mine with this' : 'Confirm'}</button><button disabled={blocked(`draft:${draft.id}:drop`, loadedSpace() !== space())} aria-disabled={running(`draft:${draft.id}:drop`)} data-focus={`draft:${draft.id}:drop`} onClick={(event) => void decide(draft.id, 'drop', event.currentTarget)}>Drop</button></div>
     </article></li>}</For></ul>
     <section class="space-view" aria-labelledby="attitudes-title">
       <LensSwitch {...lens()} onChange={setLens} />
@@ -495,7 +563,8 @@ export default function App() {
       <Show when={listError()}><p class="list-feedback error" role="alert">{listError()}</p></Show>
       <Show when={lensFilter(attitudes(), lens()).length} fallback={<p class="empty">{attitudes().length ? 'No stated attitudes under this lens.' : 'No stated attitudes in this space yet.'}</p>}>
         <ul class="attitude-list"><For each={sortAttitudes() ? [...lensFilter(attitudes(), lens())].sort((a, b) => a.author.localeCompare(b.author) || a.voice.localeCompare(b.voice)) : lensFilter(attitudes(), lens())}>{row => <li id={`attitude-${row.id}`} classList={{ 'linked-attitude': linkedAttitude && row.subject === linkedSubject && row.kind === linkedKind }}><article tabindex={linkedAttitude && row.subject === linkedSubject && row.kind === linkedKind ? -1 : undefined}>
-          <h3>{titles()[row.subject] ?? row.subject}</h3><p class="author-line">{kindName(row.kind)} · <span class="kit-voice"><VoiceMark voice={row.voice} decorative /><span><strong>{row.author === 'self' ? row.voice === 'self' ? 'You' : 'Agent voice' : row.author}</strong><small>{row.voice === 'self' && row.prov.source.startsWith('agent-assisted:') ? `, confirmed from a draft by ${row.prov.capability}` : row.prov.capability !== 'page' ? `, stated by ${row.prov.capability}` : ' · Person'}{row.voice.startsWith('agent:') ? ` · ${row.voice}` : ''}{row.namedMod ? ` for ${row.namedMod} (named, not checked)` : ''}</small></span></span> · {row.basis} · {row.state}</p>
+          <h3>{titles()[row.subject] ?? row.subject}</h3><p class="author-line">{kindName(row.kind)} · <span class="kit-voice"><VoiceMark voice={row.voice} decorative /><span><strong>{row.author === 'self' ? row.voice === 'self' ? 'You' : 'Agent voice' : row.author}</strong><small>{row.voice === 'self' && row.prov.source.startsWith('agent-assisted:') ? `, confirmed from a draft by ${row.prov.capability}` : row.prov.capability !== 'page' ? `, stated by ${row.prov.capability}` : ' · Person'}{row.voice.startsWith('agent:') ? ` · ${voiceSummary(row.voice)}` : ''}{row.namedMod ? ` for ${row.namedMod} (named, not checked)` : ''}</small></span></span> · {row.basis} · {row.state}</p>
+          <Show when={row.voice.startsWith('agent:')}><details class="full-names"><summary>Full voice</summary><code>{row.voice}</code></details></Show>
           <p>Subject <code><Breakable id={row.subject} /></code> · Value (bytes) <code>{row.value.join(' ')}</code></p>
           <p><Provenance capability={row.prov.capability} source={row.prov.source} voice={row.voice} /></p>
           <Show when={row.author === 'self'}><button class="danger" aria-label={`Retract ${kindName(row.kind)} for ${titles()[row.subject] ?? row.subject} (${row.subject}), ${row.voice}`} disabled={blocked(`retract:${row.id}`, loadedSpace() !== space())} aria-disabled={running(`retract:${row.id}`)} data-focus={`retract:${row.id}`} onKeyDown={guardRetractKey} onKeyUp={guardRetractKey} onClick={event => void retractAttitude(row, event.currentTarget)}>Retract</button></Show>
