@@ -27,8 +27,9 @@ test('ac1 kit exposes subjects, voices, lenses, work, provenance, attitudes and 
 
 test('regress_S243_voice_column_keeps_words_in_attitude_table', () => {
   const tableRule = /\.kit-table-scroll\s+td:nth-child\(2\)\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
-  expect(tableRule).toMatch(/min-width:\s*11rem/);
-  expect(tableRule).toMatch(/overflow-wrap:\s*normal/);
+  expect(tableRule).toMatch(/min-width:\s*0/);
+  expect(tableRule).toMatch(/overflow-wrap:\s*anywhere/);
+  expect(css).toMatch(/@media \(min-width:\s*760px\).*table-layout:\s*fixed/);
 });
 
 test('regress_S243_missing_provenance_voice_has_no_agent_mark', () => {
