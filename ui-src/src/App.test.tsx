@@ -307,6 +307,21 @@ test('s262 r1 F1.1 the page shows at most one primary action', async () => {
   dispose();
 });
 
+test('s661_r1_F1_8_first_draft_then_load_space_is_primary_without_waiting_access', async () => {
+  let drafts = [{ id: 'd1', space: 'default', subject: 's:1', kind: 'local/rating#score', value: [1], basis: 'opinion', author: 'self', voice: 'agent:local/rating', prov: { capability: 'local/rating', source: 'test' } }];
+  window.watane = { call: async (name: string) => name === 'api.drafts' ? { ok: drafts } : name === 'owner.access' ? { ok: [{ identity: 'local/rating', 'declared-reads': [], 'declared-writes': ['local/rating#score'], 'approved-reads': [], 'approved-writes': ['local/rating#score'] }] } : name === 'owner.self-state-access' ? { ok: ['local/rating'] } : { ok: [] }, on: () => {} } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  const primaries = () => Array.from(host.querySelectorAll<HTMLButtonElement>('button.pri')).map(button => button.textContent);
+  await vi.waitFor(() => expect(host.querySelector('#draft-list li')).not.toBeNull());
+  expect(primaries()).toEqual(['Confirm']);
+  drafts = [];
+  button('Load space').click();
+  await vi.waitFor(() => expect(host.querySelector('#draft-list li')).toBeNull());
+  expect(primaries()).toEqual(['Load space']);
+  dispose();
+});
+
 test('ac3_empty_edited_value_cannot_be_confirmed', async () => {
   const calls: string[] = [];
   window.watane = { call: async name => {
