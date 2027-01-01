@@ -1082,7 +1082,8 @@ fn role_attitude_with_label(
     }
     array_mut(data, "logs")?.push(json!({"id":id,"space":space,"author":"self","voice":voice,
         "subject":item,"kind":kind,"value":value,"basis":basis,
-        "prov":{"capability":identity,"space":space,"source":source},"seq":seq,"state":mode}));
+        "prov":{"capability":identity,"space":space,"source":source},"seq":seq,"state":mode,
+        "drafted_at": if mode == "draft" { Some(now_ms()?) } else { None }}));
     Ok(id)
 }
 
@@ -2324,7 +2325,8 @@ fn append_as_in_data(
         json!({"id": id, "space": space, "author": "self", "named_mod": named_mod,
         "voice": voice, "subject": subject, "kind": kind, "value": value, "basis": basis,
         "prov": {"capability": identity, "space": space, "source": source},
-        "seq": seq, "state": state_name}),
+        "seq": seq, "state": state_name,
+        "drafted_at": if state_name == "draft" { Some(now_ms()?) } else { None }}),
     );
     Ok((id, true))
 }
@@ -3832,7 +3834,32 @@ fn join_write_with(
     save_with(&data, put)
 }
 
+fn draft_dates(data: &Data, space: &str) -> Result<Vec<owner::DraftDate>, String> {
+    array(data, "logs")?
+        .iter()
+        .filter(|entry| entry["space"] == space && entry["state"] == "draft")
+        .map(|entry| {
+            Ok(owner::DraftDate {
+                id: owned(entry, "id")?,
+                drafted_at: entry["drafted_at"].as_u64(),
+            })
+        })
+        .collect()
+}
+
 impl owner::Guest for Mod {
+    async fn self_identity() -> Result<String, String> {
+        if !page_caller(&caller::who(), &caller::identity()) {
+            return Err("owner_only".into());
+        }
+        host_caller::self_identity().map_err(|_| "identity_unavailable".into())
+    }
+    async fn draft_dates(space: String) -> Result<Vec<owner::DraftDate>, String> {
+        if !page_caller(&caller::who(), &caller::identity()) {
+            return Err("owner_only".into());
+        }
+        draft_dates(&read_space(&space)?, &space)
+    }
     async fn followed() -> Result<Vec<owner::FollowedKey>, String> {
         if caller::identity() != "page" {
             return Err("owner_only".into());
@@ -5531,6 +5558,15 @@ mod tests {
             state("agent:local/rating", "draft")
                 .unwrap()
                 .starts_with("a:")
+        );
+        // F-AGT-2: a freshly stored proposal carries a date; old entries may omit it.
+        let dated = load_with(&get).unwrap();
+        assert!(
+            dated["logs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["state"] == "draft" && entry["drafted_at"].as_u64().is_some())
         );
         assert_eq!(
             state("self", "stated"),
@@ -9923,6 +9959,20 @@ mod tests {
             "prov": {"capability": "local/rating", "source": "note:4"},
             "seq": 1, "state": "draft"
         }]})
+    }
+
+    #[test]
+    fn s661_ac1_f_agt_2_old_draft_date_is_optional() {
+        let mut data = draft_data();
+        assert_eq!(draft_dates(&data, "demo").unwrap()[0].drafted_at, None);
+        data["logs"][0]["drafted_at"] = json!(1_798_500_000_000_u64);
+        assert_eq!(
+            draft_dates(&data, "demo").unwrap()[0].drafted_at,
+            Some(1_798_500_000_000)
+        );
+        assert!(draft_dates(&data, "other").unwrap().is_empty());
+        data["logs"][0]["prov"]["space"] = json!("demo");
+        assert_eq!(api_attitude(&data["logs"][0]).unwrap().id, "a:1");
     }
 
     #[test]
