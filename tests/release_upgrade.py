@@ -1,7 +1,6 @@
 """Upgrade a home from the published source (TECHNICAL 1; store TECHNICAL 7)."""
 import json
 import os
-import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -41,16 +40,6 @@ def build_published(folder: Path) -> tuple[Path, Path, Path]:
     command('watane-dev', 'test', '--dir', str(consumer))
     old_probe = folder / 'old-probe'
     copy_mod(CONSUMER, old_probe)
-    # This fixture is rebuilt against the published 0.2.0 interface. The S661
-    # owner-only probe exercises calls introduced later and cannot be imported there.
-    world = old_probe / 'wit/world.wit'
-    world.write_text(world.read_text().replace('  owner-refusals: async func() -> list<string>;\n', '')
-                     .replace('  import mods:attitudes/owner@0.2.1;\n', '')
-                     .replace('  import mods:attitudes/sharing@0.2.1;\n', ''))
-    logic = old_probe / 'logic/src/lib.rs'
-    logic.write_text(re.sub(r'    async fn owner_refusals\(\) -> Vec<String> \{.*?^    \}\n', '',
-                            logic.read_text().replace('use mods::attitudes::{api, owner, sharing};', 'use mods::attitudes::api;'),
-                            flags=re.MULTILINE | re.DOTALL))
     (old_probe / 'wit/deps/attitudes/attitudes.wit').write_bytes(old_wit)
     for relative in ('wit/world.wit', 'wit/deps/attitudes/world.wit'):
         path = old_probe / relative

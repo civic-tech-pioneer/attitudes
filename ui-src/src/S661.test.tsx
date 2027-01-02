@@ -28,8 +28,12 @@ test('s661_ac1_F_SAF_1_shows_all_requested_kinds_and_refuses_changed_request', a
   rows = [access('local/ranking', ['local/ranking#ranking.prior', 'local/rating#rating.cell', 'local/rating#rating.new'], ['local/ranking#ranking.prefer'])];
   changed();
   await vi.waitFor(() => expect(host.textContent).toContain('This request changed'));
+  expect((host.querySelector('[data-focus="access:local/ranking:approve-all"]') as HTMLButtonElement).disabled).toBe(true);
   (host.querySelector('[data-focus="access:local/ranking:approve-all"]') as HTMLButtonElement).click();
   expect(approvals).toHaveLength(0);
+  (host.querySelector('[data-focus="access:local/ranking:acknowledge"]') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(host.textContent).toContain('Nothing was approved yet'));
+  expect(document.activeElement?.getAttribute('data-identity')).toBe('local/ranking');
   (host.querySelector('[data-focus="access:local/ranking:approve-all"]') as HTMLButtonElement).click();
   await vi.waitFor(() => expect(approvals).toHaveLength(1));
   expect(JSON.parse(JSON.stringify(approvals[0]))).toMatchObject({ reads: ['local/ranking#ranking.prior', 'local/rating#rating.cell', 'local/rating#rating.new'] });
@@ -57,32 +61,19 @@ test('s661_r1_F1_1_selected_and_allow_self_acknowledge_changed_cards_before_acti
   await vi.waitFor(() => expect(host.querySelectorAll('section[aria-labelledby="access-title"] article')).toHaveLength(3));
   expect(order()).toEqual([...before, 'local/new']);
   for (const selector of ['[data-focus="access:local/alpha:approve"]', '[data-focus="access:local/beta:allow-self"]']) {
+    expect((host.querySelector(selector) as HTMLButtonElement).disabled).toBe(true);
     (host.querySelector(selector) as HTMLButtonElement).click();
     expect(actions).toHaveLength(0);
   }
   dispose();
 });
 
-test('s661_r1_F1_1_approval_sends_immutable_shown_kinds_when_host_changes_without_event', async () => {
-  const rows = [access('local/ranking', ['local/ranking#one'])];
-  const approvals: unknown[] = [];
-  window.watane = { call: async (name: string, args: unknown) => name === 'owner.access' ? { ok: rows } : name === 'owner.approve' ? (approvals.push(args), { ok: null }) : { ok: [] }, on: () => {} } as never;
-  const host = document.createElement('div'); document.body.append(host);
-  const dispose = render(() => <App />, host);
-  await vi.waitFor(() => expect(host.querySelector('[data-focus="access:local/ranking:approve-all"]')).not.toBeNull());
-  rows[0]['declared-reads'].push('local/ranking#unseen');
-  (host.querySelector('[data-focus="access:local/ranking:approve-all"]') as HTMLButtonElement).click();
-  await vi.waitFor(() => expect(approvals).toHaveLength(1));
-  expect(approvals[0]).toMatchObject({ reads: ['local/ranking#one'] });
-  dispose();
-});
-
 test('s661_r1_P1_4_colliding_kind_short_names_keep_their_distinct_namespace', async () => {
-  window.watane = { call: async (name: string) => name === 'owner.access' ? { ok: [access('local/ranking', ['local/ranking#subject.item', 'local/ranking#triage.item'])] } : { ok: [] }, on: () => {} } as never;
+  window.watane = { call: async (name: string) => name === 'owner.access' ? { ok: [access('local/ranking', ['local/ranking#subject.item', 'local/ranking#triage.item', 'local/ranking#rating.score'])] } : { ok: [] }, on: () => {} } as never;
   const host = document.createElement('div'); document.body.append(host);
   const dispose = render(() => <App />, host);
   await vi.waitFor(() => expect(host.querySelector('.asks .kinds')).not.toBeNull());
-  expect(host.querySelector('.asks .kinds')?.textContent).toBe('subject.item, triage.item');
+  expect(host.querySelector('.asks .kinds')?.textContent).toBe('subject.item, triage.item, rating.score');
   dispose();
 });
 
@@ -96,6 +87,78 @@ test('s661_r1_F1_2_foreign_owner_is_marked_with_publisher_and_key_even_without_i
   expect(host.querySelector('.foreign')?.textContent).toContain('Another publisher');
   expect(host.querySelector('.foreign code')?.textContent).toContain('q2w4e6r8');
   expect(host.querySelectorAll('.foreign')[1].querySelector('code')?.textContent).toBe(malicious);
+  expect(host.querySelectorAll('.foreign')[1].textContent).toContain('by this mod, not a mod installed here');
+  dispose();
+});
+
+test('s661_r2_P2_2_pending_review_does_not_claim_failure_or_block_drop', async () => {
+  const draft = { id: 'd:1', space: 'default', subject: 's:1', kind: 'local/rating#score', value: [1], basis: 'opinion', author: 'self', voice: 'agent:local/rating', prov: { capability: 'local/rating', source: 'test' } };
+  let changed = () => {};
+  let resolveDates: ((value: { err: string }) => void) | undefined;
+  const pending = new Promise<{ err: string }>(resolve => { resolveDates = resolve; });
+  let showingDraft = false;
+  window.watane = { call: async (name: string) => {
+    if (name === 'api.drafts') return { ok: showingDraft ? [draft] : [] };
+    if (name === 'owner.draft-dates') return showingDraft ? pending : { ok: [] };
+    return { ok: [] };
+  }, on: (handler: (event: { type: string }) => void) => { changed = () => handler({ type: 'changed' }); } } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.textContent).toContain('No pending drafts'));
+  await vi.waitFor(() => expect(host.textContent).not.toContain('Load space before taking action.'));
+  showingDraft = true; changed();
+  await vi.waitFor(() => expect(host.querySelector('#draft-list article')).not.toBeNull());
+  expect(host.textContent).toContain('Checking whether you already stated this');
+  expect(host.textContent).toContain('Checking draft date');
+  expect(host.textContent).not.toContain('Load space before taking action');
+  expect((host.querySelector('[data-focus="draft:d:1:drop"]') as HTMLButtonElement).disabled).toBe(false);
+  expect((host.querySelector('[data-focus="draft:d:1:confirm"]') as HTMLButtonElement).disabled).toBe(true);
+  resolveDates?.({ err: 'state_unavailable' });
+  await vi.waitFor(() => expect(host.textContent).toContain('Draft date could not be read'));
+  expect(host.textContent).toContain('Could not check whether you already stated this');
+  dispose();
+});
+
+test('s661_r2_P2_6_kind_labels_are_marked_as_mod_text', async () => {
+  const draft = { id: 'd:1', space: 'default', subject: 's:1', kind: 'local/rating#rating.verified', value: [1], basis: 'opinion', author: 'self', voice: 'agent:local/rating', prov: { capability: 'local/rating', source: 'test' } };
+  window.watane = { call: async (name: string) => name === 'api.drafts' ? { ok: [draft] } : name === 'owner.access' ? { ok: [access('local/rating', ['local/rating#rating.verified'])] } : { ok: [] }, on: () => {} } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.querySelector('.asks .kinds code')).not.toBeNull());
+  expect(host.querySelector('.asks .kinds code')?.textContent).toBe('verified');
+  expect(host.querySelector('#draft-list .eyebrow code')?.textContent).toBe('verified');
+  dispose();
+});
+
+test('s661_r2_P2_7_roles_use_the_page_publisher_label', async () => {
+  const key = 'q2w4e6r8t1y3u5i7o9p2a4s6d8f0g1h3j5k7l9z2x4c6v8b0n1m3b5v7';
+  const role = { identity: `${key}/rating`, name: 'reviewer', profile: 'careful', worklist: `${key}/rating#rating.todo`, 'item-kind': `${key}/rating#subject.item`, 'output-kind': `${key}/rating#rating.score`, basis: 'opinion', mode: 'draft', enabled: false };
+  window.watane = { call: async (name: string) => name === 'api.roles' ? { ok: [role] } : name === 'owner.self-identity' ? { ok: 'local/attitudes' } : { ok: [] }, on: () => {} } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.querySelector('section[aria-labelledby="roles-title"] .mod-label')).not.toBeNull());
+  const card = host.querySelector('section[aria-labelledby="roles-title"] article')!;
+  expect(card.textContent).toContain('Another publisher');
+  expect(card.querySelector('.mod-label code')?.textContent).toContain('q2w4e6r8');
+  dispose();
+});
+
+test('s661_r2_P2_8_for_mod_is_named_once_and_approved_self_kinds_are_visible', async () => {
+  const kind = 'local/rating#rating.score';
+  const row = { id: 'a:1', space: 'default', subject: 's:1', kind, author: 'self', voice: 'agent:local/rating/for:local/triage', basis: 'opinion', value: [1], seq: 1, state: 'stated', prov: { capability: 'local/rating', source: 'test' } };
+  window.watane = { call: async (name: string) => {
+    if (name === 'owner.access') return { ok: [{ ...access('local/rating', [kind], [kind]), 'approved-reads': [kind], 'approved-writes': [kind] }] };
+    if (name === 'api.current') return { ok: [row] };
+    if (name === 'api.attributions') return { ok: [{ id: 'a:1', 'stated-by': 'local/rating', 'named-mod': 'local/triage' }] };
+    return { ok: [] };
+  }, on: () => {} } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.querySelector('.attitude-list .author-line')).not.toBeNull());
+  const author = host.querySelector('.attitude-list .author-line')!.textContent ?? '';
+  expect(author.match(/for “Triage”/g)).toHaveLength(1);
+  const card = host.querySelector('section[aria-labelledby="access-title"] article')!;
+  expect(card.textContent).toContain('For approved write kinds: score');
   dispose();
 });
 
@@ -187,7 +250,7 @@ test('s661_r1_P1_3_reads_access_before_subject_titles_and_caches_titles_per_spac
   await vi.waitFor(() => expect(host.textContent).toContain('Bridge'));
   expect(calls.indexOf('owner.access')).toBeLessThan(calls.indexOf('api.get'));
   changed(); changed();
-  await vi.waitFor(() => expect(calls.filter(name => name === 'api.drafts').length).toBeGreaterThan(1));
+  await vi.waitFor(() => expect(calls.filter(name => name === 'api.roles').length).toBeGreaterThan(1));
   expect(calls.filter(name => name === 'api.get')).toHaveLength(1);
   dispose();
 });

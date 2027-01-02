@@ -1,0 +1,11 @@
+package mods:s661-owner-probe@0.2.0;
+interface probe {
+  ping: async func() -> bool;
+  owner-refusals: async func() -> list<string>;
+}
+world s661-owner-probe {
+  import mods:attitudes/api@0.2.1;
+  import mods:attitudes/sharing@0.2.1;
+  import mods:attitudes/owner@0.2.1;
+  export probe;
+}

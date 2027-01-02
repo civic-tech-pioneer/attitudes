@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = ROOT / 'runner/target/debug/attitudes-release-runner'
 CONSUMER = ROOT / 'tests/fixtures/s648/consumer'
+OWNER_PROBE = ROOT / 'tests/fixtures/s661/owner-refusals'
 AGENT = Path(os.environ.get('AGENT_MOCK_DIR', ROOT.parent / 'agentic-harness/mock'))
 
 
@@ -53,13 +54,14 @@ def ok(ready, mod, fn, args):
 
 
 def check(mode, consumers):
-    process, ready = start(mode, [AGENT, ROOT] + [CONSUMER] * consumers)
+    process, ready = start(mode, [AGENT, ROOT] + [CONSUMER] * consumers + [OWNER_PROBE])
     try:
         mods = ready['mods']
-        assert len(mods) == consumers + 2, mods
+        assert len(mods) == consumers + 3, mods
         owner = next(mod for mod in mods if mod['local'] == 'attitudes')
         agent = next(mod for mod in mods if mod['local'] == 'agent')
         probes = [mod for mod in mods if mod['local'].startswith('s648-probe')]
+        owner_probe = next(mod for mod in mods if mod['local'] == 's661-owner-probe')
         # F-SAF-1: the host supplies the exact local or publisher identity to every mod.
         key = owner['identity'].split('/')[0]
         assert (key == 'local') == (mode == 'local'), mods
@@ -77,9 +79,9 @@ def check(mode, consumers):
                 page.get_by_role('heading', name='Attitudes', exact=True).wait_for()
             finally:
                 browser.close()
+        assert call(ready, owner_probe, 'probe.owner-refusals', {}) == ['owner_only', 'owner_only']
         for index, consumer in enumerate(probes):
             identity = consumer['identity']
-            assert call(ready, consumer, 'probe.owner-refusals', {}) == ['owner_only', 'owner_only']
             assert call(ready, consumer, 'probe.identity', {}) == identity
             assert call(ready, consumer, 'probe.declare', {}) == 'ok'
             if index == 1:

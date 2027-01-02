@@ -16,7 +16,7 @@ use exports::mods::attitudes::{api, owner, sharing as sharing_api};
 use mods::agent::sessions;
 use mods::attitudes::changes;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 use watane::host::{
     caller as host_caller, followed_keys, followed_read, identity_sign, picked_folder, state,
@@ -3772,43 +3772,60 @@ fn resolve_drafts(
     space: &str,
     decisions: Vec<owner::DraftDecision>,
 ) -> Result<(), String> {
-    let mut staged = data.clone();
+    // Validate the entire list before changing a log entry. A confirmed draft in
+    // this list counts as current for a later decision on the same pair.
+    let mut planned_current: HashMap<(String, String), bool> = HashMap::new();
+    let mut seen_ids = HashSet::new();
+    let mut next_id = data["next"].as_u64().ok_or("corrupt_store")?;
+    let mut ready = Vec::with_capacity(decisions.len());
     for decision in decisions {
-        let index = array(&staged, "logs")?
+        if !seen_ids.insert(decision.id.clone()) {
+            return Err("draft_missing".into());
+        }
+        let index = array(data, "logs")?
             .iter()
             .position(|e| e["id"] == decision.id && e["space"] == space && e["state"] == "draft")
             .ok_or("draft_missing")?;
-        let draft = array(&staged, "logs")?[index].clone();
+        let draft = &array(data, "logs")?[index];
         if decision.action != "confirm" && decision.action != "replace" && decision.action != "drop"
         {
             return Err("invalid_action".into());
         }
-        if decision.action == "confirm"
-            && has_current_self_statement(
-                &staged,
-                space,
-                str_field(&draft, "subject")?,
-                str_field(&draft, "kind")?,
-            )?
-        {
-            return Err("self_statement_exists".into());
-        }
-        array_mut(&mut staged, "logs")?[index]["state"] = json!("resolved");
+        let pair = (owned(draft, "subject")?, owned(draft, "kind")?);
         if decision.action != "drop" {
-            let draft_id = owned(&draft, "id")?;
+            let current = match planned_current.get(&pair) {
+                Some(current) => *current,
+                None => has_current_self_statement(data, space, &pair.0, &pair.1)?,
+            };
+            if decision.action == "confirm" && current {
+                return Err("self_statement_exists".into());
+            }
+            planned_current.insert(pair, true);
+            next_id = next_id.checked_add(1).ok_or("id_exhausted")?;
+        }
+        let value = if decision.action == "drop" {
+            None
+        } else {
+            Some(decision.value.unwrap_or(bytes(draft, "value")?))
+        };
+        ready.push((index, owned(draft, "id")?, value));
+    }
+    for (index, draft_id, value) in ready {
+        let draft = array(data, "logs")?[index].clone();
+        array_mut(data, "logs")?[index]["state"] = json!("resolved");
+        if let Some(value) = value {
             let mut stated = draft;
-            let seq = next(&mut staged)?;
+            let seq = next(data)?;
             stated["id"] = json!(format!("a:{seq}"));
             stated["seq"] = json!(seq);
             stated["state"] = json!("stated");
             stated["author"] = json!("self");
             stated["voice"] = json!("self");
-            stated["value"] = json!(decision.value.unwrap_or(bytes(&stated, "value")?));
+            stated["value"] = json!(value);
             stated["prov"]["source"] = json!(format!("agent-assisted:{draft_id}"));
-            array_mut(&mut staged, "logs")?.push(stated);
+            array_mut(data, "logs")?.push(stated);
         }
     }
-    *data = staged;
     Ok(())
 }
 
@@ -3868,19 +3885,28 @@ fn join_write_with(
 }
 
 fn draft_dates(data: &Data, space: &str) -> Result<Vec<owner::DraftDate>, String> {
-    array(data, "logs")?
-        .iter()
+    let logs = array(data, "logs")?;
+    let mut current: HashMap<(&str, &str), bool> = HashMap::new();
+    for entry in logs {
+        if entry["space"] == space
+            && entry["author"] == "self"
+            && entry["voice"] == "self"
+            && (entry["state"] == "stated" || entry["state"] == "retracted")
+            && let (Some(subject), Some(kind)) = (entry["subject"].as_str(), entry["kind"].as_str())
+        {
+            current.insert((subject, kind), entry["state"] == "stated");
+        }
+    }
+    logs.iter()
         .filter(|entry| entry["space"] == space && entry["state"] == "draft")
         .map(|entry| {
             Ok(owner::DraftDate {
                 id: owned(entry, "id")?,
                 drafted_at: entry["drafted_at"].as_u64(),
-                replaces_self: has_current_self_statement(
-                    data,
-                    space,
-                    str_field(entry, "subject")?,
-                    str_field(entry, "kind")?,
-                )?,
+                replaces_self: current
+                    .get(&(str_field(entry, "subject")?, str_field(entry, "kind")?))
+                    .copied()
+                    .unwrap_or(false),
             })
         })
         .collect()
@@ -10016,6 +10042,22 @@ mod tests {
     }
 
     #[test]
+    fn s661_r2_p2_1_draft_replaces_self_tracks_statement_and_retraction() {
+        let mut data = draft_data();
+        assert!(!draft_dates(&data, "demo").unwrap()[0].replaces_self);
+        data["logs"].as_array_mut().unwrap().push(json!({
+            "id":"a:2", "space":"demo", "subject":"item:1", "kind":"rating.score",
+            "author":"self", "voice":"self", "state":"stated"
+        }));
+        assert!(draft_dates(&data, "demo").unwrap()[0].replaces_self);
+        data["logs"].as_array_mut().unwrap().push(json!({
+            "id":"a:3", "space":"demo", "subject":"item:1", "kind":"rating.score",
+            "author":"self", "voice":"self", "state":"retracted"
+        }));
+        assert!(!draft_dates(&data, "demo").unwrap()[0].replaces_self);
+    }
+
+    #[test]
     fn s661_r1_f1_4_confirm_refuses_current_self_statement_and_replace_is_explicit() {
         // F-AGT-2: a plain confirm never silently replaces the person's current statement.
         let mut data = draft_data();
@@ -10068,6 +10110,37 @@ mod tests {
         ];
         assert_eq!(
             resolve_drafts(&mut data, "demo", decisions),
+            Err("self_statement_exists".into())
+        );
+        assert_eq!(data, before);
+    }
+
+    #[test]
+    fn s661_r2_p2_9_same_pair_twice_is_refused_before_any_change() {
+        let mut data = draft_data();
+        data["logs"].as_array_mut().unwrap().push(json!({
+            "id":"a:2", "space":"demo", "subject":"item:1", "kind":"rating.score",
+            "author":"self", "voice":"agent:local/rating", "value":[3], "basis":"opinion",
+            "prov":{"capability":"local/rating","source":"test"}, "state":"draft"
+        }));
+        let before = data.clone();
+        assert_eq!(
+            resolve_drafts(
+                &mut data,
+                "demo",
+                vec![
+                    owner::DraftDecision {
+                        id: "a:1".into(),
+                        action: "confirm".into(),
+                        value: None
+                    },
+                    owner::DraftDecision {
+                        id: "a:2".into(),
+                        action: "confirm".into(),
+                        value: None
+                    },
+                ],
+            ),
             Err("self_statement_exists".into())
         );
         assert_eq!(data, before);
