@@ -626,3 +626,26 @@ Outcomes:
 - Leaves out: publishing (the human's), the other four mods, any other fix.
 - Done 2026-12-31 (PR #251, rebase ccbbdcf8; builder Codex, reviewer Claude; 2 rounds: r1 1/8, r2 0/6; leftovers #252, #253).
 Digest: attitudes 0.2.1 is ready to publish; a home written by the published 0.2.0 reads the same after the update.
+
+### S661: a person sees what they approve, and which draft is out of date (#247, #254, #252)
+Main line (dogfood-triage, first use of the published mods): the rehearsals of 2026-12-30 and 2027-01-01 met this page three times before the first board worked. Sketched 2027-01-01 by Deputy Scissors. Builder Codex, reviewer Claude. The adversary runs: this page is where a person gives a mod access (F-SAF-1).
+Who: Merlijn, who just installed a mod, or comes from a mod's page that refused to save. He wants to know in a few seconds who asks for what, say yes or no, and go back. Later he finds old drafts here and wants to know which ones to drop.
+
+Outcomes:
+1. Each mod has one card: its name, whether it has the same publisher as Attitudes, is a build of one's own, or comes from another publisher, and a shortened key. Below it, in groups: what it may state, what it may read of its own, and what it asks to read or state of another mod, with that mod named and marked. Every kind it asks for is named on the card; the publisher's key is not repeated before each one. Nothing that is asked for is left out or only counted, unless the same kinds stand in the group above it.
+2. The exact identity and every kind in full are one click away on the same card ("Full names"). When two mods share a name, or a mod uses the name of a mod of another publisher, each of their cards shows the whole key without a click and says that they are not the same.
+3. The card says what state it is in: asks for access, needs the person's consent to state as them, approved, approved also to state as them. Cards that wait for the person come first. "Approve all" approves exactly what the card shows, and a request that changes while the person reads is not approved unseen. An approval from before S626 is not described as able to state as the person (#252).
+4. A person who comes from a refusal lands on the card of that mod, with the button in view at 375 px, and the focus there. The link only names the space and the mod; what the card says about it comes from what Attitudes itself stores, never from text in the link. A link that names an unknown mod opens the page as usual.
+5. A waiting draft names the item by its title, its kind, which mod's agent proposed it and for which mod, and when it was drafted. A draft from before this version says that its date was not recorded. When the person has already stated this kind on this item themselves, the card says that confirming replaces it, and the button says so too. Value and source stay one click away, and so does editing the value.
+6. Wherever the shared kit shows who spoke, a person reads the mod, the role and "for <mod>"; two publishers with the same mod name stay apart; the full voice is one click away. Nothing leaves its card at 375 px or pushes a column out of view at 1280 px. The other mods take the new kit with their own next slice.
+7. What is approved, asked and refused stays as it is: same checks, same grants, same calls. The added date is optional in the store; a store written by 0.2.0 and 0.2.1 opens unchanged.
+
+- Design: `design/mockups/S661-access-and-drafts.html` with its screenshots at 375 and 1280 px; `deputy compares`. It uses the page's own styles (`ui-src/src/styles.css`, the kit's tokens). Copy the structure and the words; names and keys in it are made up. Roles, demo replay, the inside view and the list of statements stay where they are, below.
+- At most one primary button on the page: the one the person came for, else the first card that waits.
+- A mod chooses its own name, so a name is never the only thing that tells two mods apart. No text that a mod wrote appears as if Attitudes said it.
+- Touches: `ui-src/`, `ui-kit/`, `ui/`, `logic/` (the draft's date, and what the page needs to read), `tests/`, `design/` (store FUNCTIONAL and TECHNICAL, TECHNICAL 6, LOG).
+- Rides along: the two corrections of the 0.2.1 release text in `design/LOG.md` (#253, P2.1 and P2.2).
+- Leaves out: a readable value for each draft (only the proposing mod knows what its bytes mean; that needs a call of its own), the links in the other mods, and #255.
+- The version stays 0.2.1 in this PR. Release 0.2.1 is the commit ccbbdcf8; this slice belongs to the next one. It may merge before that is published.
+- Done 2027-01-02 (PR #258, rebase d6c8c0e4; builder Codex, reviewer Claude; 3 rounds: r1 8/8, r2 1/10, r3 0/7; leftovers #260).
+Digest: a person sees who asks for what before approving, and is warned before an old draft replaces their own answer. Not published yet; the next attitudes release.
