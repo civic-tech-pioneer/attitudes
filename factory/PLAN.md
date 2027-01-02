@@ -4,6 +4,21 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## In flight
 
+### S665: attitudes 0.2.2, ready to publish (for dogfood-triage)
+Main line: the new access and drafts page (S661) is merged and reaches nobody before a release. The product owner signs vault 0.2.1, attitudes 0.2.2 and the next triage in one sitting, before 2027-01-05 if it can be done. Sketched 2027-01-02 by Deputy Scissors. Builder Codex, reviewer Claude. No adversary: no boundary changes. Small on purpose.
+
+Outcomes:
+1. attitudes' own package is `mods:attitudes@0.2.2` everywhere it names itself: `wit/`, code, the tests' own copies, documents that state the current version. Records of earlier versions stay as they are.
+2. A mod built against the published 0.2.1, and one built against 0.2.0, link and run against 0.2.2 unchanged: the published rating 0.3.1, ranking 0.2.1, deliberation 0.2.1 and triage 0.3.0 are what people have. The old-consumer checks keep copies at both versions, pinned by digest, and pass.
+3. A home written by the published 0.2.1 (commit ccbbdcf8) opens in 0.2.2 as an update and reads the same: spaces, statements, approvals, the consent to state as the person, drafts, roles. The same for a 0.2.0 home, as now. An old draft shows that its date was not recorded.
+4. Of #260, P3.1 to P3.4 and P3.6, each with its test; A3.1 and A3.2 recorded. P3.5 if it stays small; say so if not.
+5. A release text in plain words for a person who has 0.2.1, in the PR body and in `design/LOG.md`: what they see that is new (the cards, what "This request changed" means, which draft replaces their own answer), what did not change, and nothing to do. For mod makers one line: the page's own interface grew, `api` did not.
+6. Nothing else changes: no call of `api`, no stored format.
+
+- Touches: `wit/`, `logic/`, `ui-src/`, `ui/`, `tests/`, `design/`, pins in `.github/workflows/`.
+- Leaves out: publishing (the product owner's), the kit and the links in the other mods, #255, #257, #259.
+
+
 ## Sketched
 
 ## Done
