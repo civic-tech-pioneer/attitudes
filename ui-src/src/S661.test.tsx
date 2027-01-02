@@ -213,6 +213,7 @@ test('s661_r1_F1_4_host_refusal_turns_confirm_into_explicit_replace_without_losi
   expect(edit.value).toBe('2a');
   button().click();
   await vi.waitFor(() => expect(decisions).toHaveLength(2));
+  await vi.waitFor(() => expect(host.textContent).toContain('Your statement was replaced by the draft.'));
   expect(decisions).toEqual([
     { space: 'default', decisions: [{ id: 'd:1', action: 'confirm', value: [42] }] },
     { space: 'default', decisions: [{ id: 'd:1', action: 'replace', value: [42] }] },
@@ -353,5 +354,106 @@ test('s661_ac1_F_SHW_7_compact_voice_keeps_full_identity_one_click_away', () => 
   expect(host.querySelector('.kit-voice small')?.textContent).not.toContain(voice);
   const detail = host.querySelector('details');
   expect(detail?.textContent).toContain(voice);
+  dispose();
+});
+
+test('s665_p31_bare_kind_has_no_false_owner', async () => {
+  const kind = 'rating.score';
+  const row = { id: 'a:1', space: 'default', subject: 's:1', kind, author: 'self', voice: 'self', basis: 'opinion', value: [1], seq: 1, state: 'stated', prov: { capability: 'local/rating', source: 'test' } };
+  const draft = { ...row, id: 'd:1', state: 'draft', voice: 'agent:local/rating' };
+  window.watane = { call: async (name: string) => name === 'api.current' ? { ok: [row] } : name === 'api.drafts' ? { ok: [draft] } : name === 'owner.access' ? { ok: [access('local/rating', [kind])] } : { ok: [] }, on: () => {} } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.querySelector('.attitude-list .author-line')).not.toBeNull());
+  expect(host.querySelector('#draft-list .eyebrow')?.textContent).not.toContain('an owner named');
+  expect(host.querySelector('.attitude-list .author-line')?.textContent).not.toContain('an owner named');
+  dispose();
+});
+
+test('s665_p32_consent_uses_card_kind_spelling', async () => {
+  const kinds = ['local/ranking#subject.item', 'local/ranking#triage.item'];
+  const row = { ...access('local/ranking', kinds, kinds), 'approved-writes': [kinds[1]] };
+  window.watane = { call: async (name: string) => name === 'owner.access' ? { ok: [row] } : { ok: [] }, on: () => {} } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  await vi.waitFor(() => expect(host.querySelector('.actions .kinds')).not.toBeNull());
+  expect(host.querySelector('.asks .kinds')?.textContent).toBe('subject.item, triage.item');
+  expect(host.querySelector('.actions .kinds')?.textContent).toBe('For approved write kinds: triage.item');
+  dispose();
+});
+
+test('s665_p35_focus_and_status_move_to_new_change_note', async () => {
+  let rows = [access('local/ranking', ['local/ranking#one'])];
+  let changed = () => {};
+  window.watane = { call: async (name: string) => name === 'owner.access' ? { ok: rows } : { ok: [] }, on: (handler: (event: { type: string }) => void) => { changed = () => handler({ type: 'changed' }); } } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  const approve = () => host.querySelector('[data-focus="access:local/ranking:approve-all"]') as HTMLButtonElement;
+  await vi.waitFor(() => expect(approve()).not.toBeNull());
+  approve().focus();
+  rows = [access('local/ranking', ['local/ranking#one', 'local/ranking#two'])]; changed();
+  await vi.waitFor(() => expect(host.textContent).toContain('This request changed'));
+  expect(document.activeElement?.getAttribute('data-focus')).toBe('access:local/ranking:acknowledge');
+  (document.activeElement as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(host.textContent).toContain('Nothing was approved yet'));
+  rows = [access('local/ranking', ['local/ranking#one', 'local/ranking#two', 'local/ranking#three'])]; changed();
+  await vi.waitFor(() => expect(host.textContent).toContain('This request changed'));
+  expect(host.textContent).not.toContain('Nothing was approved yet');
+  dispose();
+});
+
+for (const before of [0, 1, 2, 3]) {
+  test(`s665_F_AGT_2_${before}_events_before_reply_preserve_note_and_typed_number`, async () => {
+    let changed = () => {};
+    let reply: (() => void) | undefined;
+    const pending = new Promise<void>(resolve => { reply = resolve; });
+    const draft = { id: 'd:1', space: 'default', subject: 's:1', kind: 'local/rating#rating.score', value: [1], basis: 'opinion', author: 'self', voice: 'agent:local/rating', prov: { capability: 'local/rating', source: 'test' }, seq: 1, state: 'draft' };
+    let reads = 0;
+    window.watane = { call: async (name: string) => {
+      if (name === 'api.drafts') { reads++; return { ok: [draft] }; }
+      if (name === 'owner.access') return { ok: [access('local/rating', [], ['local/rating#rating.score'])] };
+      if (name === 'owner.approve') { await pending; return { ok: null }; }
+      return { ok: [] };
+    }, on: (handler: (event: { type: string }) => void) => { changed = () => handler({ type: 'changed' }); } } as never;
+    const host = document.createElement('div'); document.body.append(host);
+    const dispose = render(() => <App />, host);
+    await vi.waitFor(() => expect(host.querySelector('#draft-list textarea')).not.toBeNull());
+    const edit = host.querySelector('#draft-list textarea') as HTMLTextAreaElement;
+    edit.value = '2a'; edit.dispatchEvent(new Event('input', { bubbles: true }));
+    (host.querySelector('[data-focus="access:local/rating:approve-all"]') as HTMLButtonElement).click();
+    for (let i = 0; i < before; i++) changed();
+    reply?.();
+    await vi.waitFor(() => expect(host.textContent).toContain('Approved all requested access'));
+    for (let i = before; i < 3; i++) changed();
+    await vi.waitFor(() => expect(reads).toBeGreaterThanOrEqual(2));
+    await vi.waitFor(() => expect((host.querySelector('#draft-list textarea') as HTMLTextAreaElement).value).toBe('2a'));
+    expect(host.textContent).toContain('Approved all requested access');
+    dispose();
+  });
+}
+
+
+test('s665_p33_same_space_reload_keeps_shown_access_action_and_waits_for_draft_check', async () => {
+  const draft = { id: 'd:1', space: 'default', subject: 's:1', kind: 'local/rating#score', value: [1], basis: 'opinion', author: 'self', voice: 'agent:local/rating', prov: { capability: 'local/rating', source: 'test' } };
+  let finish: ((result: { ok: typeof draft[] }) => void) | undefined;
+  const pending = new Promise<{ ok: typeof draft[] }>(resolve => { finish = resolve; });
+  let reload = false;
+  window.watane = { call: async (name: string) => {
+    if (name === 'api.drafts') return reload ? pending : { ok: [draft] };
+    if (name === 'owner.access') return { ok: [access('local/rating', [], ['local/rating#score'])] };
+    if (name === 'owner.draft-dates') return { ok: [{ id: 'd:1', 'drafted-at': null, 'replaces-self': false }] };
+    return { ok: [] };
+  }, on: () => {} } as never;
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => <App />, host);
+  const approve = () => host.querySelector('[data-focus="access:local/rating:approve-all"]') as HTMLButtonElement;
+  const confirm = () => host.querySelector('[data-focus="draft:d:1:confirm"]') as HTMLButtonElement;
+  await vi.waitFor(() => expect(confirm()?.disabled).toBe(false));
+  reload = true;
+  (host.querySelector('.controls button') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(confirm().disabled).toBe(true));
+  expect(approve().disabled).toBe(false);
+  finish?.({ ok: [draft] });
+  await vi.waitFor(() => expect(confirm().disabled).toBe(false));
   dispose();
 });

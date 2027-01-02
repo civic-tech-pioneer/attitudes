@@ -1,4 +1,5 @@
 """Upgrade a home from the published source (TECHNICAL 1; store TECHNICAL 7)."""
+import hashlib
 import json
 import os
 import subprocess
@@ -8,7 +9,8 @@ from pathlib import Path
 from role_mock import copy_mod
 from s648_served import AGENT, CONSUMER, ROOT, call, ok, start, stop
 
-PUBLISHED = '16a2c0de5734a6125f17f0d3cbc0ae8819293ba7'
+PUBLISHED = {'0.2.0': ('16a2c0de5734a6125f17f0d3cbc0ae8819293ba7', '3023618981d3aff2645a73a5b58c6f44e6187f6eed4b7c09f7298a0bff5e9a77', '3023618981d3aff2645a73a5b58c6f44e6187f6eed4b7c09f7298a0bff5e9a77'),
+             '0.2.1': ('ccbbdcf8a6f477039ddf9254bc3983af56562809', 'cb2962c6b72009a2e016b5091f63320cbe8435ba1dd3c5d3a5e2fda21571896c', '44cd5fb6a9ae2c448e070ccffcb6923fd08c7373530cafe656d0f6f5686e17a0')}
 CURRENT_PROBE = ROOT / 'tests/fixtures/release-upgrade/consumer'
 
 
@@ -17,11 +19,13 @@ def command(*args: str, cwd: Path | None = None) -> str:
     return result.stdout.strip()
 
 
-def build_published(folder: Path) -> tuple[Path, Path, Path]:
+def build_published(folder: Path, version: str) -> tuple[Path, Path, Path]:
+    folder.mkdir()
     source = folder / 'source'
     source.mkdir()
-    assert command('git', 'rev-parse', PUBLISHED, cwd=ROOT) == PUBLISHED
-    archive = subprocess.Popen(['git', '-C', str(ROOT), 'archive', PUBLISHED], stdout=subprocess.PIPE)
+    commit, digest, consumer_digest = PUBLISHED[version]
+    assert command('git', 'rev-parse', commit, cwd=ROOT) == commit
+    archive = subprocess.Popen(['git', '-C', str(ROOT), 'archive', commit], stdout=subprocess.PIPE)
     assert archive.stdout is not None
     try:
         extracted = subprocess.run(['tar', '-x', '-C', str(source)], stdin=archive.stdout, timeout=180)
@@ -32,9 +36,13 @@ def build_published(folder: Path) -> tuple[Path, Path, Path]:
     copy_mod(source, old)
     old_wit = (old / 'wit/attitudes.wit').read_bytes()
     consumer = old / 'tests/fixtures/consumer'
-    assert old_wit.startswith(b'package mods:attitudes@0.2.0;\n')
+    assert old_wit.startswith(f'package mods:attitudes@{version};\n'.encode())
+    assert hashlib.sha256(old_wit).hexdigest() == digest
     # F0.2: this consumer carries the actual published interface, not a later 0.2.0 copy.
-    assert (consumer / 'wit/deps/attitudes/attitudes.wit').read_bytes() == old_wit
+    consumer_wit = (consumer / 'wit/deps/attitudes/attitudes.wit').read_bytes()
+    assert consumer_wit.startswith(f'package mods:attitudes@{version};\n'.encode())
+    assert hashlib.sha256(consumer_wit).hexdigest() == consumer_digest
+    if version == '0.2.0': assert consumer_wit == old_wit
     (old / '.watane-dev.json').write_text(json.dumps({'local_providers': {'agent': str(AGENT)}}))
     command('watane-dev', 'test', '--dir', str(old))
     command('watane-dev', 'test', '--dir', str(consumer))
@@ -43,8 +51,8 @@ def build_published(folder: Path) -> tuple[Path, Path, Path]:
     (old_probe / 'wit/deps/attitudes/attitudes.wit').write_bytes(old_wit)
     for relative in ('wit/world.wit', 'wit/deps/attitudes/world.wit'):
         path = old_probe / relative
-        path.write_text(path.read_text().replace('mods:attitudes/api@0.2.1', 'mods:attitudes/api@0.2.0')
-                        .replace('package mods:attitudes@0.2.1;', 'package mods:attitudes@0.2.0;'))
+        path.write_text(path.read_text().replace('mods:attitudes/api@0.2.2', f'mods:attitudes/api@{version}')
+                        .replace('package mods:attitudes@0.2.2;', f'package mods:attitudes@{version};'))
     command('watane-dev', 'test', '--dir', str(old_probe))
     return old, consumer, old_probe
 
@@ -96,8 +104,25 @@ def page_allows_self(ready: dict, owner: dict, identity: str, space: str, subjec
             browser.close()
 
 
-def check_upgrade(mode: str, old: Path, old_consumer: Path, old_s648: Path, home: Path) -> None:
-    space = f's654-published-{mode}'
+def page_has_undated_draft(owner: dict, space: str) -> None:
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as playwright:
+        system_chromium = Path('/usr/bin/chromium')
+        browser = playwright.chromium.launch(
+            executable_path=str(system_chromium) if system_chromium.is_file() else None,
+            args=['--no-sandbox', '--host-resolver-rules=MAP *.localhost 127.0.0.1'])
+        try:
+            page = browser.new_page()
+            page.goto(owner['url'])
+            page.locator('#space').fill(space)
+            page.get_by_role('button', name='Load space').click()
+            page.locator('#draft-list').get_by_text('Date not recorded: drafted before this version.', exact=False).wait_for()
+        finally:
+            browser.close()
+
+
+def check_upgrade(mode: str, version: str, old: Path, old_consumer: Path, old_s648: Path, home: Path) -> None:
+    space = f's665-published-{version}-{mode}'
     first, ready = start(mode, [AGENT, old, old_consumer, old_s648], home)
     try:
         owner = mod(ready, 'attitudes')
@@ -133,6 +158,8 @@ def check_upgrade(mode: str, old: Path, old_consumer: Path, old_s648: Path, home
         shared = ok(ready, owner, 'owner.create-shared', {
             'title': 'S654 upgrade', 'nonce': '00112233445566778899aabbccddeeff', 'members': []})
         before = saved(ready, owner, space, subject, kinds[1], shared)
+        consent_before = ok(ready, owner, 'owner.self-state-access', {'space': space}) if version == '0.2.1' else []
+        if version == '0.2.1': assert identity in consent_before, consent_before
         assert before['subject']['id'] == subject, before['subject']
         assert len(before['history']) >= 2, before['history']
         assert any(row['identity'] == identity and row['approved-writes'] == sorted(kinds)
@@ -160,10 +187,17 @@ def check_upgrade(mode: str, old: Path, old_consumer: Path, old_s648: Path, home
         if mode == 'local':
             assert call(ready, old_probe2, 'probe.history-check', {'space': 's236-conformance'}) == old_before
         assert saved(ready, owner2, space, subject, kinds[1], shared) == before
+        if version == '0.2.1': assert ok(ready, owner2, 'owner.self-state-access', {'space': space}) == consent_before
         # F-AGT-6: an approval written by 0.2.0 gives no consent to the new self path.
-        assert identity not in ok(ready, owner2, 'owner.self-state-access', {'space': space})
-        assert call(ready, probe2, 'probe.self-state', {'space': space, 'subject': subject}) == 'error:self_state_not_granted'
-        page_allows_self(ready, owner2, identity, space, subject)
+        dates = ok(ready, owner2, 'owner.draft-dates', {'space': space})
+        assert any(row['id'] == pending and row['drafted-at'] is None for row in dates), dates
+        page_has_undated_draft(owner2, space)
+        if version == '0.2.0':
+            assert identity not in ok(ready, owner2, 'owner.self-state-access', {'space': space})
+            assert call(ready, probe2, 'probe.self-state', {'space': space, 'subject': subject}) == 'error:self_state_not_granted'
+            page_allows_self(ready, owner2, identity, space, subject)
+        else:
+            assert identity in ok(ready, owner2, 'owner.self-state-access', {'space': space})
         assert identity in ok(ready, owner2, 'owner.self-state-access', {'space': space})
         stated = call(ready, probe2, 'probe.self-state', {'space': space, 'subject': subject})
         assert stated.startswith('a:'), stated
@@ -177,10 +211,11 @@ def main() -> None:
     assert os.environ.get('AGENT_MOCK_DIR'), 'the gate must supply its built agent fixture'
     with tempfile.TemporaryDirectory(dir=ROOT.parent, prefix='.release-upgrade-') as scratch:
         folder = Path(scratch)
-        old, old_consumer, old_s648 = build_published(folder)
-        for mode in ('local', 'shared'):
-            check_upgrade(mode, old, old_consumer, old_s648, folder / f'{mode}-home')
-            print(f'{mode}: published 0.2.0 home and consumer updated to 0.2.1')
+        for version in ('0.2.0', '0.2.1'):
+            old, old_consumer, old_s648 = build_published(folder / version, version)
+            for mode in ('local', 'shared'):
+                check_upgrade(mode, version, old, old_consumer, old_s648, folder / f'{version}-{mode}-home')
+                print(f'{mode}: published {version} home and consumer updated to 0.2.2')
 
 
 if __name__ == '__main__':

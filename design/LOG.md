@@ -1,5 +1,13 @@
 # Design change log
 
+## 2027-01-02: attitudes 0.2.2 release note
+
+The access page now groups each mod's requests on one card, names every kind it asks for, and shows its publisher. “Full names” shows the exact identity and kinds. If a request changes while you read it, “This request changed” asks you to review the new list before approving. The drafts list shows when a draft was made, or says that an older draft's date was not recorded. It tells you when confirming a draft would replace a statement you made yourself, and asks you to choose “Replace mine with this” for that case.
+
+Your existing spaces, statements, approvals, drafts and roles stay as they were. You need do nothing for this update.
+
+For mod makers: the page's own interface grew; `api` did not change.
+
 ## 2026-12-30: attitudes 0.2.1 release note
 
 Your spaces, attitudes, drafts, and enabled roles remain after updating from 0.2.0.
