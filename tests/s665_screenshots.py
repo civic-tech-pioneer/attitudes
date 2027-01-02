@@ -15,7 +15,9 @@ MOCK = r'''
 window.__access = [{identity:'local/ranking',
  'declared-reads':['local/ranking#subject.item','local/ranking#triage.item'],
  'declared-writes':['local/ranking#subject.item','local/ranking#triage.item'],
- 'approved-reads':[], 'approved-writes':['local/ranking#triage.item']}];
+ 'approved-reads':['local/ranking#subject.item'], 'approved-writes':['local/ranking#triage.item']},
+ {identity:'local/probe', 'declared-reads':['local/probe#rating.score'], 'declared-writes':[],
+ 'approved-reads':['local/probe#rating.score'], 'approved-writes':[]}];
 window.watane = {
  on(handler) { window.__changed = () => handler({type:'changed'}); },
  async call(name) {
@@ -56,13 +58,16 @@ def main():
                 page.locator('.attitude-list .author-line').wait_for()
                 assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
                 access.screenshot(path=str(OUT / f'access-{width}.png'))
+                approved_only = page.locator('article[data-identity="local/probe"]')
+                assert approved_only.locator('.asks, [data-focus$=":approve-all"]').count() == 0
+                approved_only.screenshot(path=str(OUT / f'approved-only-{width}.png'))
                 page.locator('#draft-list article').first.screenshot(path=str(OUT / f'draft-{width}.png'))
                 page.locator('.attitude-list article').first.screenshot(path=str(OUT / f'statement-{width}.png'))
                 page.get_by_role('button', name='Replace mine with this').click()
-                status = page.get_by_role('status').filter(has_text='Your statement was replaced by the draft.')
+                status = page.get_by_role('status').filter(has_text='Draft confirmed. If your statement was still current, this draft replaced it.')
                 status.wait_for()
                 status.screenshot(path=str(OUT / f'replacement-status-{width}.png'))
-                page.evaluate("window.__access = [{...window.__access[0], 'declared-reads':[...window.__access[0]['declared-reads'], 'local/ranking#new.kind']}]; window.__changed()")
+                page.evaluate("window.__access = [{...window.__access[0], 'declared-reads':[...window.__access[0]['declared-reads'], 'local/ranking#new.kind']}, window.__access[1]]; window.__changed()")
                 access.get_by_text('This request changed').wait_for()
                 access.screenshot(path=str(OUT / f'changed-request-{width}.png'))
                 page.close()

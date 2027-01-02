@@ -188,7 +188,7 @@ def check(browser, origin):
         assert card.get_by_text('This request changed', exact=False).count() == 1, f'held Enter acknowledged unread at {width}px'
         page.wait_for_timeout(350)
         page.keyboard.press('Enter')
-        card.get_by_text('Nothing was approved yet', exact=False).wait_for()
+        page.get_by_role('status').filter(has_text='Nothing was approved yet').wait_for()
         assert page.evaluate('window.approvals.length') == 0
         page.close()
 

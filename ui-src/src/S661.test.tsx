@@ -213,7 +213,7 @@ test('s661_r1_F1_4_host_refusal_turns_confirm_into_explicit_replace_without_losi
   expect(edit.value).toBe('2a');
   button().click();
   await vi.waitFor(() => expect(decisions).toHaveLength(2));
-  await vi.waitFor(() => expect(host.textContent).toContain('Your statement was replaced by the draft.'));
+  await vi.waitFor(() => expect(host.textContent).toContain('Draft confirmed. If your statement was still current, this draft replaced it.'));
   expect(decisions).toEqual([
     { space: 'default', decisions: [{ id: 'd:1', action: 'confirm', value: [42] }] },
     { space: 'default', decisions: [{ id: 'd:1', action: 'replace', value: [42] }] },
@@ -377,7 +377,8 @@ test('s665_p32_consent_uses_card_kind_spelling', async () => {
   const host = document.createElement('div'); document.body.append(host);
   const dispose = render(() => <App />, host);
   await vi.waitFor(() => expect(host.querySelector('.actions .kinds')).not.toBeNull());
-  expect(host.querySelector('.asks .kinds')?.textContent).toBe('subject.item, triage.item');
+  expect(host.querySelector('.asks .kinds')?.textContent).toBe('subject.item');
+  expect(host.querySelector('.approved .kinds')?.textContent).toContain('triage.item');
   expect(host.querySelector('.actions .kinds')?.textContent).toBe('For approved write kinds: triage.item');
   dispose();
 });
@@ -408,10 +409,9 @@ for (const before of [0, 1, 2, 3]) {
     let reply: (() => void) | undefined;
     const pending = new Promise<void>(resolve => { reply = resolve; });
     const draft = { id: 'd:1', space: 'default', subject: 's:1', kind: 'local/rating#rating.score', value: [1], basis: 'opinion', author: 'self', voice: 'agent:local/rating', prov: { capability: 'local/rating', source: 'test' }, seq: 1, state: 'draft' };
-    let completed = 0;
+    let reads = 0;
     window.watane = { call: async (name: string) => {
-      if (name === 'api.drafts') return { ok: [draft] };
-      if (name === 'api.claims') { completed++; return { ok: [] }; }
+      if (name === 'api.drafts') { reads++; return { ok: [draft] }; }
       if (name === 'owner.access') return { ok: [access('local/rating', [], ['local/rating#rating.score'])] };
       if (name === 'owner.approve') { await pending; return { ok: null }; }
       return { ok: [] };
@@ -426,7 +426,7 @@ for (const before of [0, 1, 2, 3]) {
     reply?.();
     await vi.waitFor(() => expect(host.textContent).toContain('Approved all requested access'));
     for (let i = before; i < 3; i++) changed();
-    await vi.waitFor(() => expect(completed).toBeGreaterThanOrEqual(2 + Number(before > 0 && before < 3)));
+    await vi.waitFor(() => expect(reads).toBeGreaterThanOrEqual([4, 5, 5, 4][before]));
     await vi.waitFor(() => expect((host.querySelector('#draft-list textarea') as HTMLTextAreaElement).value).toBe('2a'));
     expect(host.textContent).toContain('Approved all requested access');
     dispose();

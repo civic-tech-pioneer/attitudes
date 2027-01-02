@@ -71,7 +71,9 @@ export default function App() {
   const [access, setAccess] = createStore<Access[]>([]);
   const [selfStateAccess, setSelfStateAccess] = createSignal<string[]>([]);
   const [selfIdentity, setSelfIdentity] = createSignal('');
-  const awaiting = (row: Access) => row['declared-reads'].some(kind => !row['approved-reads'].includes(kind)) || row['declared-writes'].some(kind => !row['approved-writes'].includes(kind));
+  const newReads = (row: Access) => row['declared-reads'].filter(kind => !row['approved-reads'].includes(kind));
+  const newWrites = (row: Access) => row['declared-writes'].filter(kind => !row['approved-writes'].includes(kind));
+  const awaiting = (row: Access) => newReads(row).length > 0 || newWrites(row).length > 0;
   const consentNeeded = (row: Access) => row['approved-writes'].length > 0 && !selfStateAccess().includes(row.identity);
   const [accessOrder, setAccessOrder] = createSignal<string[]>([]);
   const [requestChanged, setRequestChanged] = createSignal<Record<string, boolean>>({});
@@ -93,8 +95,8 @@ export default function App() {
     const parts = voice.slice(6).split('/');
     return `agent${roleName(voice) ? ` · ${roleName(voice)} / ${parts[3]}` : ''}${judgeLabel(voice) ? ` · judge ${judgeLabel(voice)}` : ''}${forMod(voice) && !namedMod ? ` for ${modInfo(forMod(voice)).text}` : ''}`;
   };
-  const ownKinds = (row: Access, field: 'declared-reads' | 'declared-writes') => row[field].filter(kind => kind.startsWith(`${row.identity}#`) || !kind.includes('#'));
-  const foreignGroups = (row: Access, field: 'declared-reads' | 'declared-writes') => unique(row[field].filter(kind => kind.includes('#') && !kind.startsWith(`${row.identity}#`)).map(kind => kind.split('#')[0])).map(identity => ({ identity, kinds: row[field].filter(kind => kind.startsWith(`${identity}#`)) }));
+  const ownKindsFrom = (row: Access, kinds: string[]) => kinds.filter(kind => kind.startsWith(`${row.identity}#`) || !kind.includes('#'));
+  const foreignGroupsFrom = (row: Access, kinds: string[]) => unique(kinds.filter(kind => kind.includes('#') && !kind.startsWith(`${row.identity}#`)).map(kind => kind.split('#')[0])).map(identity => ({ identity, kinds: kinds.filter(kind => kind.startsWith(`${identity}#`)) }));
   const accessState = (row: Access) => consentNeeded(row) ? 'Needs your consent' : awaiting(row) ? 'Asks for access' : selfStateAccess().includes(row.identity) ? 'Approved, also to state as you' : 'Approved';
   const accessKinds = (row: Access) => unique([...row['declared-reads'], ...row['declared-writes']]);
   const KindLabels = (props: { kinds: string[]; all: string[] }) => <>{props.kinds.map((kind, index) => <>{index ? ', ' : ''}<code>{displayKind(kind, props.all)}</code></>)}</>;
@@ -157,6 +159,17 @@ export default function App() {
   // When focus last moved to a Retract by itself: a key press that lands within KEY_GUARD_MS of it is ignored (#88 P3.3).
   let retractFocusMovedAt = -Infinity;
   const KEY_GUARD_MS = 300;
+  let ackFocusMovedAt = -Infinity;
+  const suppressedAckKeys = new Set<string>();
+  const guardAckKey = (event: KeyboardEvent) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    if (event.type === 'keyup') {
+      if (suppressedAckKeys.delete(event.key) || performance.now() - ackFocusMovedAt < KEY_GUARD_MS) event.preventDefault();
+    } else if (event.repeat || performance.now() - ackFocusMovedAt < KEY_GUARD_MS) {
+      suppressedAckKeys.add(event.key);
+      event.preventDefault();
+    }
+  };
   const guardRetractKey = (event: KeyboardEvent) => {
     if ((event.key === 'Enter' || event.key === ' ') && performance.now() - retractFocusMovedAt < KEY_GUARD_MS) event.preventDefault();
   };
@@ -316,7 +329,8 @@ export default function App() {
       if (newlyChanged.length && actionStatus().startsWith('You have read the new request from ')) setActionStatus('');
       setAccess(reconcile(rows, { key: 'identity' }));
       if (focusedApproval && newlyChanged.includes(focusedApproval)) queueMicrotask(() => {
-        Array.from(document.querySelectorAll<HTMLButtonElement>('button[data-focus]')).find(button => button.dataset.focus === `access:${focusedApproval}:acknowledge`)?.focus({ preventScroll: true });
+        const note = Array.from(document.querySelectorAll<HTMLButtonElement>('button[data-focus]')).find(button => button.dataset.focus === `access:${focusedApproval}:acknowledge`);
+        if (note) { note.focus({ preventScroll: true }); ackFocusMovedAt = performance.now(); }
       });
       if (background && previousLoadedSpace === target && accessOrder().length) {
         setAccessOrder(current => [...current.filter(identity => rows.some(row => row.identity === identity)), ...rows.map(row => row.identity).filter(identity => !current.includes(identity))]);
@@ -426,7 +440,7 @@ export default function App() {
       setEditSources(current => { const next = { ...current }; delete next[id]; return next; });
       setChangedEdits(current => { const next = { ...current }; delete next[id]; return next; });
       await refresh();
-      setActionStatus(gone ? 'That draft was already handled elsewhere; it is no longer listed.' : action === 'confirm' ? decision === 'replace' ? 'Your statement was replaced by the draft.' : 'Draft confirmed.' : 'Draft dropped.');
+      setActionStatus(gone ? 'That draft was already handled elsewhere; it is no longer listed.' : action === 'confirm' ? decision === 'replace' ? 'Draft confirmed. If your statement was still current, this draft replaced it.' : 'Draft confirmed.' : 'Draft dropped.');
     } catch (reason) {
       if (reason instanceof Error && reason.message === 'self_statement_exists') setDraftReviews(current => ({ ...current, [id]: { date: current[id]?.date ?? null, replaces: true } }));
       reportError(reason);
@@ -578,8 +592,9 @@ export default function App() {
       countText(access.filter(row => !awaiting(row) && !consentNeeded(row)).length, 'mod is approved', 'mods are approved'),
     ].filter(Boolean).join(', ') || 'No mods have requested access'}.</p>
       <For each={orderedAccess()}>{row => <article tabindex="-1" data-identity={row.identity} classList={{ came: linkedMod === row.identity }}><div class="mod-head"><h3><ModLabel identity={row.identity} exactCollision /></h3><span classList={{ state: true, ask: awaiting(row) || consentNeeded(row) }}>{accessState(row)}</span></div><Show when={sameNamed(row.identity)}><p class="by">This is not the other mod with the same name.</p></Show>
-        <Show when={requestChanged()[row.identity]}><div class="note" role="status"><p>This request changed. Review the new request before approving.</p><button data-focus={`access:${row.identity}:acknowledge`} onClick={event => acknowledgeRequest(row.identity, event.currentTarget)}>I have read the new request</button></div></Show>
-        <Show when={awaiting(row)}><ul class="asks"><Show when={ownKinds(row, 'declared-writes').length}><li classList={{ 'access-warning': row['approved-writes'].length === 0 }}><b>State its own {ownKinds(row, 'declared-writes').length} {ownKinds(row, 'declared-writes').length === 1 ? 'kind' : 'kinds'}, as you and as its agent.</b> They count at once; Attitudes does not check that it was you.<br/><span class="kinds"><KindLabels kinds={ownKinds(row, 'declared-writes')} all={accessKinds(row)} /></span></li></Show><Show when={ownKinds(row, 'declared-reads').length}><li><b>Read its own {ownKinds(row, 'declared-reads').length} {ownKinds(row, 'declared-reads').length === 1 ? 'kind' : 'kinds'}.</b><Show when={ownKinds(row, 'declared-reads').some(kind => !ownKinds(row, 'declared-writes').includes(kind))}><br/><span class="kinds"><KindLabels kinds={ownKinds(row, 'declared-reads')} all={accessKinds(row)} /></span></Show></li></Show><For each={foreignGroups(row, 'declared-reads')}>{group => <li><b>Read {group.kinds.length} {group.kinds.length === 1 ? 'kind' : 'kinds'} of another mod.</b> <span class="foreign"><ModLabel identity={group.identity} /></span> <span class="kinds"><KindLabels kinds={group.kinds} all={accessKinds(row)} /></span></li>}</For><For each={foreignGroups(row, 'declared-writes')}>{group => <li><b>State {group.kinds.length} {group.kinds.length === 1 ? 'kind' : 'kinds'} of another mod.</b> <span class="foreign"><ModLabel identity={group.identity} /></span> <span class="kinds"><KindLabels kinds={group.kinds} all={accessKinds(row)} /></span></li>}</For></ul></Show>
+        <Show when={requestChanged()[row.identity]}><div class="note" role="status"><p>This request changed. Review the new request before approving.</p><button data-focus={`access:${row.identity}:acknowledge`} onKeyDown={guardAckKey} onKeyUp={guardAckKey} onClick={event => acknowledgeRequest(row.identity, event.currentTarget)}>I have read the new request</button></div></Show>
+        <Show when={awaiting(row)}><ul class="asks"><Show when={ownKindsFrom(row, newWrites(row)).length}><li classList={{ 'access-warning': row['approved-writes'].length === 0 }}><b>State its own {ownKindsFrom(row, newWrites(row)).length} {ownKindsFrom(row, newWrites(row)).length === 1 ? 'kind' : 'kinds'}, as you and as its agent.</b> They count at once; Attitudes does not check that it was you.<br/><span class="kinds"><KindLabels kinds={ownKindsFrom(row, newWrites(row))} all={accessKinds(row)} /></span></li></Show><Show when={ownKindsFrom(row, newReads(row)).length}><li><b>Read its own {ownKindsFrom(row, newReads(row)).length} {ownKindsFrom(row, newReads(row)).length === 1 ? 'kind' : 'kinds'}.</b><br/><span class="kinds"><KindLabels kinds={ownKindsFrom(row, newReads(row))} all={accessKinds(row)} /></span></li></Show><For each={foreignGroupsFrom(row, newReads(row))}>{group => <li><b>Read {group.kinds.length} {group.kinds.length === 1 ? 'kind' : 'kinds'} of another mod.</b> <span class="foreign"><ModLabel identity={group.identity} /></span> <span class="kinds"><KindLabels kinds={group.kinds} all={accessKinds(row)} /></span></li>}</For><For each={foreignGroupsFrom(row, newWrites(row))}>{group => <li><b>State {group.kinds.length} {group.kinds.length === 1 ? 'kind' : 'kinds'} of another mod.</b> <span class="foreign"><ModLabel identity={group.identity} /></span> <span class="kinds"><KindLabels kinds={group.kinds} all={accessKinds(row)} /></span></li>}</For></ul></Show>
+        <Show when={row['approved-reads'].length || row['approved-writes'].length}><div class="approved"><p class="eyebrow">Already approved</p><Show when={row['approved-reads'].length}><p>Read: <span class="kinds"><KindLabels kinds={row['approved-reads']} all={accessKinds(row)} /></span></p></Show><Show when={row['approved-writes'].length}><p>State: <span class="kinds"><KindLabels kinds={row['approved-writes']} all={accessKinds(row)} /></span></p></Show></div></Show>
         <Show when={consentNeeded(row)}><p class="note">This mod may draft for you, but not state as you.</p><p>If you allow it, what you do on this mod's page counts at once. Attitudes does not check that it was you.</p></Show>
         <div class="actions"><Show when={consentNeeded(row)}><button classList={{ pri: primaryMod() === row.identity }} disabled={blocked(`access:${row.identity}:allow-self`, loadedSpace() !== space() || !!requestChanged()[row.identity])} aria-disabled={running(`access:${row.identity}:allow-self`)} data-focus={`access:${row.identity}:allow-self`} onClick={event => void changeAccess(row.identity, 'allow-self', event.currentTarget)}>Let this mod state as you</button><span class="kinds">For approved write kinds: <KindLabels kinds={row['approved-writes']} all={accessKinds(row)} /></span></Show><Show when={awaiting(row)}><button classList={{ pri: primaryMod() === row.identity && !consentNeeded(row) }} disabled={blocked(`access:${row.identity}:approve-all`, loadedSpace() !== space() || !!requestChanged()[row.identity])} aria-disabled={running(`access:${row.identity}:approve-all`)} data-focus={`access:${row.identity}:approve-all`} onClick={(event) => void changeAccess(row.identity, 'approve-all', event.currentTarget)}>Approve all of this</button></Show><Show when={row['approved-reads'].length || row['approved-writes'].length}><button disabled={blocked(`access:${row.identity}:withdraw`, loadedSpace() !== space())} aria-disabled={running(`access:${row.identity}:withdraw`)} data-focus={`access:${row.identity}:withdraw`} onClick={(event) => void changeAccess(row.identity, 'withdraw', event.currentTarget)}>Withdraw access</button></Show></div>
         <details class="choose"><summary>{awaiting(row) ? 'Choose…' : 'Change…'}</summary><p class="eyebrow">Read kinds</p><For each={row['declared-reads']}>{kind => <label class="choice"><input type="checkbox" checked={(selected()[row.identity]?.reads ?? []).includes(kind)} onChange={() => toggle(row.identity, 'reads', kind)} />{kind}</label>}</For>

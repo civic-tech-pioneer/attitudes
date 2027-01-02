@@ -38,7 +38,7 @@ def build_published(folder: Path, version: str) -> tuple[Path, Path, Path]:
     consumer = old / 'tests/fixtures/consumer'
     assert old_wit.startswith(f'package mods:attitudes@{version};\n'.encode())
     assert hashlib.sha256(old_wit).hexdigest() == digest
-    # F0.2: this consumer carries the actual published interface, not a later 0.2.0 copy.
+    # F0.2: this consumer carries the actual published interface, not a later copy.
     consumer_wit = (consumer / 'wit/deps/attitudes/attitudes.wit').read_bytes()
     assert consumer_wit.startswith(f'package mods:attitudes@{version};\n'.encode())
     assert hashlib.sha256(consumer_wit).hexdigest() == consumer_digest
@@ -157,9 +157,13 @@ def check_upgrade(mode: str, version: str, old: Path, old_consumer: Path, old_s6
         ok(ready, owner, 'owner.enable-role', {'space': space, 'identity': identity, 'name': 'rater', 'enabled': True})
         shared = ok(ready, owner, 'owner.create-shared', {
             'title': 'S654 upgrade', 'nonce': '00112233445566778899aabbccddeeff', 'members': []})
+        read_only_space = f'{space}-read-only'
+        ok(ready, owner, 'owner.approve', {'space': read_only_space, 'identity': identity, 'reads': kinds, 'writes': []})
         before = saved(ready, owner, space, subject, kinds[1], shared)
         consent_before = ok(ready, owner, 'owner.self-state-access', {'space': space}) if version == '0.2.1' else []
-        if version == '0.2.1': assert identity in consent_before, consent_before
+        if version == '0.2.1':
+            assert identity in consent_before, consent_before
+            assert identity not in ok(ready, owner, 'owner.self-state-access', {'space': read_only_space})
         assert before['subject']['id'] == subject, before['subject']
         assert len(before['history']) >= 2, before['history']
         assert any(row['identity'] == identity and row['approved-writes'] == sorted(kinds)
@@ -188,16 +192,17 @@ def check_upgrade(mode: str, version: str, old: Path, old_consumer: Path, old_s6
             assert call(ready, old_probe2, 'probe.history-check', {'space': 's236-conformance'}) == old_before
         assert saved(ready, owner2, space, subject, kinds[1], shared) == before
         if version == '0.2.1': assert ok(ready, owner2, 'owner.self-state-access', {'space': space}) == consent_before
-        # F-AGT-6: an approval written by 0.2.0 gives no consent to the new self path.
+        assert identity not in ok(ready, owner2, 'owner.self-state-access', {'space': read_only_space})
+        assert any(row['identity'] == identity and row['approved-reads'] == sorted(kinds) and row['approved-writes'] == []
+                   for row in ok(ready, owner2, 'owner.access', {'space': read_only_space}))
         dates = ok(ready, owner2, 'owner.draft-dates', {'space': space})
-        assert any(row['id'] == pending and row['drafted-at'] is None for row in dates), dates
+        assert any(row['id'] == pending and row['drafted-at'] is None and row['replaces-self'] is True for row in dates), dates
         page_has_undated_draft(owner2, space)
         if version == '0.2.0':
+            # F-AGT-6: an approval written by 0.2.0 gives no consent to the new self path.
             assert identity not in ok(ready, owner2, 'owner.self-state-access', {'space': space})
             assert call(ready, probe2, 'probe.self-state', {'space': space, 'subject': subject}) == 'error:self_state_not_granted'
             page_allows_self(ready, owner2, identity, space, subject)
-        else:
-            assert identity in ok(ready, owner2, 'owner.self-state-access', {'space': space})
         assert identity in ok(ready, owner2, 'owner.self-state-access', {'space': space})
         stated = call(ready, probe2, 'probe.self-state', {'space': space, 'subject': subject})
         assert stated.startswith('a:'), stated
@@ -208,6 +213,8 @@ def check_upgrade(mode: str, version: str, old: Path, old_consumer: Path, old_s6
 
 
 def main() -> None:
+    # The current old-consumer probe is pinned to the published 0.2.1 WIT.
+    assert hashlib.sha256((CURRENT_PROBE / 'wit/deps/attitudes/attitudes.wit').read_bytes()).hexdigest() == PUBLISHED['0.2.1'][1]
     assert os.environ.get('AGENT_MOCK_DIR'), 'the gate must supply its built agent fixture'
     with tempfile.TemporaryDirectory(dir=ROOT.parent, prefix='.release-upgrade-') as scratch:
         folder = Path(scratch)
