@@ -4,33 +4,12 @@ Kept by the deputy (`/deputy`). The factory's process: `.claude/factory/README.m
 
 ## In flight
 
-### S661: a person sees what they approve, and which draft is out of date (#247, #254, #252)
-Main line (dogfood-triage, first use of the published mods): the rehearsals of 2026-12-30 and 2027-01-01 met this page three times before the first board worked. Sketched 2027-01-01 by Deputy Scissors. Builder Codex, reviewer Claude. The adversary runs: this page is where a person gives a mod access (F-SAF-1).
-Who: Merlijn, who just installed a mod, or comes from a mod's page that refused to save. He wants to know in a few seconds who asks for what, say yes or no, and go back. Later he finds old drafts here and wants to know which ones to drop.
-
-Outcomes:
-1. Each mod has one card: its name, whether it has the same publisher as Attitudes, is a build of one's own, or comes from another publisher, and a shortened key. Below it, in groups: what it may state, what it may read of its own, and what it asks to read or state of another mod, with that mod named and marked. Every kind it asks for is named on the card; the publisher's key is not repeated before each one. Nothing that is asked for is left out or only counted, unless the same kinds stand in the group above it.
-2. The exact identity and every kind in full are one click away on the same card ("Full names"). When two mods share a name, or a mod uses the name of a mod of another publisher, each of their cards shows the whole key without a click and says that they are not the same.
-3. The card says what state it is in: asks for access, needs the person's consent to state as them, approved, approved also to state as them. Cards that wait for the person come first. "Approve all" approves exactly what the card shows, and a request that changes while the person reads is not approved unseen. An approval from before S626 is not described as able to state as the person (#252).
-4. A person who comes from a refusal lands on the card of that mod, with the button in view at 375 px, and the focus there. The link only names the space and the mod; what the card says about it comes from what Attitudes itself stores, never from text in the link. A link that names an unknown mod opens the page as usual.
-5. A waiting draft names the item by its title, its kind, which mod's agent proposed it and for which mod, and when it was drafted. A draft from before this version says that its date was not recorded. When the person has already stated this kind on this item themselves, the card says that confirming replaces it, and the button says so too. Value and source stay one click away, and so does editing the value.
-6. Wherever the shared kit shows who spoke, a person reads the mod, the role and "for <mod>"; two publishers with the same mod name stay apart; the full voice is one click away. Nothing leaves its card at 375 px or pushes a column out of view at 1280 px. The other mods take the new kit with their own next slice.
-7. What is approved, asked and refused stays as it is: same checks, same grants, same calls. The added date is optional in the store; a store written by 0.2.0 and 0.2.1 opens unchanged.
-
-- Design: `design/mockups/S661-access-and-drafts.html` with its screenshots at 375 and 1280 px; `deputy compares`. It uses the page's own styles (`ui-src/src/styles.css`, the kit's tokens). Copy the structure and the words; names and keys in it are made up. Roles, demo replay, the inside view and the list of statements stay where they are, below.
-- At most one primary button on the page: the one the person came for, else the first card that waits.
-- A mod chooses its own name, so a name is never the only thing that tells two mods apart. No text that a mod wrote appears as if Attitudes said it.
-- Touches: `ui-src/`, `ui-kit/`, `ui/`, `logic/` (the draft's date, and what the page needs to read), `tests/`, `design/` (store FUNCTIONAL and TECHNICAL, TECHNICAL 6, LOG).
-- Rides along: the two corrections of the 0.2.1 release text in `design/LOG.md` (#253, P2.1 and P2.2).
-- Leaves out: a readable value for each draft (only the proposing mod knows what its bytes mean; that needs a call of its own), the links in the other mods, and #255.
-- The version stays 0.2.1 in this PR. Release 0.2.1 is the commit ccbbdcf8; this slice belongs to the next one. It may merge before that is published.
-
-
 ## Sketched
 
 ## Done
 
 ## Deputy decisions
+- 2027-01-02 (Deputy Scissors) S661 merged on r3 approve (r1 8/8, r2 1/10, r3 0/7; adversary BREACHED r1 (3) and r2 (1 blocking), HELD r3; user-sim REJECTED r1 (4) and r2 (1, polish), ACCEPTED r3). Decided: an approval holds for what the card showed, and a changed request must first be acknowledged in its note; `owner.confirm` refuses to replace the person's own statement unless the action is `replace`. Accepted A1.1 to A1.3, A2.1, A2.2, A2.4 (recorded), A3.1, A3.2 (to record, #260). Undo: cheap.
 - 2026-12-30 (Deputy Scissors) S648 merged on r3 approve (r1 4/7, r2 1/7, r3 0/4; adversary BREACHED r1 (1), fixed; user-sim REJECTED r1 (2) and r2 (2), ACCEPTED r3). In `per-mod` a null provider pin becomes the publishing key, as a real publish writes it; `--pick-providers` stands for a person who picks. Accepted A1.1 to A1.3 (no source in the package, no withheld grants, SIGKILL leaves the home; TECHNICAL 10). Undo: cheap, it is test code.
 - 2026-12-30 (Deputy Scissors, rung 2, triage D001) S646 merged on r2 approve (r1 2/5, r2 0/2; adversary BREACHED r1 (1), HELD r2; user-sim ACCEPTED r1). `replace-agent-set` is a new public call, only for the caller's own agent voice, bound by the first ref of a subject; refusals do not name the entry. The merge hold for the human's answer is lifted: Door C, not H. Undo: revert #243 while ranking does not use it.
 - 2026-12-26 (Deputy Scissors) S626 merged on r2 approve (r1 5/9, r2 0/5; adversary BREACHED r1 (1), HELD r2; user-sim REJECTED r1 (1), ACCEPTED r2). An approval turns on statements as the person only when no write was approved in that space before (D1.1). Accepted A1.1, A2.1 to A2.4; A2.1 to A2.4 are recorded with their cheap fixes in the leftovers issue. Undo: cheap.
