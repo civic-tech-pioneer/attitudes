@@ -3791,8 +3791,8 @@ fn resolve_drafts(
         {
             return Err("invalid_action".into());
         }
-        let pair = (owned(draft, "subject")?, owned(draft, "kind")?);
         if decision.action != "drop" {
+            let pair = (owned(draft, "subject")?, owned(draft, "kind")?);
             let current = match planned_current.get(&pair) {
                 Some(current) => *current,
                 None => has_current_self_statement(data, space, &pair.0, &pair.1)?,
@@ -10185,6 +10185,20 @@ mod tests {
         };
         assert_eq!(resolve_drafts(&mut dropped, "demo", vec![decision]), Ok(()));
         assert_eq!(dropped["logs"].as_array().map(Vec::len), Some(1));
+    }
+
+    #[test]
+    fn s665_p34_drop_corrupt_draft_without_reading_its_pair() {
+        let mut data = draft_data();
+        data["logs"][0]["subject"] = json!(null);
+        data["logs"][0]["kind"] = json!(null);
+        let drop = owner::DraftDecision {
+            id: "a:1".into(),
+            action: "drop".into(),
+            value: None,
+        };
+        assert_eq!(resolve_drafts(&mut data, "demo", vec![drop]), Ok(()));
+        assert_eq!(data["logs"][0]["state"], "resolved");
     }
 
     #[test]

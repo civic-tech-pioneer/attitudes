@@ -1,4 +1,4 @@
-package mods:attitudes@0.2.1;
+package mods:attitudes@0.2.2;
 
 interface api {
   record origin {

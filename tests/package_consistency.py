@@ -1,6 +1,7 @@
 """Keep the package's current identity consistent (TECHNICAL 1; store TECHNICAL 7)."""
 from pathlib import Path
 import re
+import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,6 +16,14 @@ def declarations(text: str) -> str:
 
 
 class PackageConsistency(unittest.TestCase):
+    def test_s665_public_consumer_interfaces_match_published_0_2_1(self):
+        # S665 outcome 6: published api, sharing and changes signatures are unchanged.
+        published = subprocess.check_output(['git', 'show', 'ccbbdcf8a6f477039ddf9254bc3983af56562809:wit/attitudes.wit'], cwd=ROOT, text=True)
+        current = (ROOT / 'wit/attitudes.wit').read_text()
+        for name in ('api', 'sharing', 'changes'):
+            block = lambda text: text.split(f'interface {name} {{', 1)[1].split('\n}', 1)[0]
+            self.assertEqual(block(current), block(published), name)
+
     def test_package_files_and_current_design_agree(self):
         package_files = (ROOT / 'wit/attitudes.wit', ROOT / 'wit/world.wit')
         versions = []
@@ -24,6 +33,7 @@ class PackageConsistency(unittest.TestCase):
             versions.extend(matches)
         self.assertEqual(len(set(versions)), 1, versions)
         version = versions[0]
+        self.assertEqual(version, '0.2.2')  # S665 outcome 1: the release has this exact identity.
         for path in (ROOT / 'design/store/TECHNICAL.md', ROOT / 'design/sharing/TECHNICAL.md'):
             current = CURRENT.findall(path.read_text())
             self.assertTrue(current, path)

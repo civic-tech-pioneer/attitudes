@@ -171,6 +171,27 @@ def check(browser, origin):
         assert page.evaluate('window.approvals.length') == 0, f'held Enter approved at {width}px'
         page.close()
 
+    # S665 F1.1: automatic focus must not turn a held approval key into an acknowledgement.
+    for width in (375, 1280):
+        page = browser.new_page(viewport={'width': width, 'height': 900})
+        page.route('**/watane.js', lambda route: route.fulfill(status=200, content_type='application/javascript', body=LONG_STUB))
+        page.goto(origin + '?space=default')
+        card = page.locator(f'article[data-identity="{KEY1}/probe"]')
+        approve = card.locator('[data-focus$=":approve-all"]')
+        approve.wait_for()
+        approve.focus()
+        page.evaluate('window.changeRequest()')
+        page.wait_for_function('() => document.activeElement?.dataset.focus?.endsWith(":acknowledge")')
+        page.keyboard.down('Enter')
+        page.keyboard.press('Enter')
+        page.keyboard.up('Enter')
+        assert card.get_by_text('This request changed', exact=False).count() == 1, f'held Enter acknowledged unread at {width}px'
+        page.wait_for_timeout(350)
+        page.keyboard.press('Enter')
+        page.get_by_role('status').filter(has_text='Nothing was approved yet').wait_for()
+        assert page.evaluate('window.approvals.length') == 0
+        page.close()
+
 
 def main():
     server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
