@@ -211,7 +211,7 @@ test('regress_S340_81 ids wrap only after ":", "/" and "#"', async () => {
   const draft = { id: 'd:1', space: 'default', subject: id, kind: 'rating#score', value: [1], basis: 'opinion', author: 'self', voice: 'agent:rating/r/p', prov: { capability: 'rating', source: 't' } };
   const { host, dispose, controls } = mount([{ id: 'a:1', subject: id }], { drafts: [draft] });
   await vi.waitFor(() => expect(controls().length).toBe(1));
-  for (const code of [host.querySelector('.attitude-list article > p code')!, host.querySelector('#draft-list dd code')!]) {
+  for (const code of [host.querySelector('.attitude-list article > p:not(.author-line) code')!, host.querySelector('#draft-list dd code')!]) {
     expect(code.textContent).toBe(id);
     expect(code.querySelectorAll('wbr').length).toBe(3);
     expect(Array.from(code.querySelectorAll('wbr')).map(wbr => wbr.previousSibling?.textContent?.at(-1))).toEqual(['/', '#', ':']);

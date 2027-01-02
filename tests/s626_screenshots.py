@@ -62,8 +62,7 @@ def main():
                 access.get_by_text("This mod may draft for you, but not state as you.", exact=False).wait_for()
                 statements = page.locator(".attitude-list")
                 statements.get_by_text("You, confirmed from a draft by “Rating”", exact=False).wait_for()
-                statements.get_by_text("You, stated by “Rating”", exact=False).wait_for()
-                statements.get_by_text("for “Triage”", exact=False).wait_for()
+                statements.locator('.author-line').filter(has_text='You, stated by “Rating”').filter(has_text='for “Triage”').wait_for()
                 assert statements.locator('details.full-names').filter(has_text="agent:local/rating/rater/careful/judge/jev").count() == 1
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), f"horizontal overflow at {width}px"
                 access.screenshot(path=str(OUT / f"access-{width}.png"))
